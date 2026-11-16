@@ -1,6 +1,6 @@
 import { unilandInput } from '../fixtures/uniland-input.mjs';
 import { exportRawReading } from '../../raw-export.js';
-import { test, expect } from './fixtures.js';
+import { test, expect, modernWorkspace } from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 import { createDraft, calculateDraft, generateFullIndonesiaReport } from '../../engine.js';
 import { legacyDraft, legacyText } from '../fixtures/legacy-layout.mjs';
@@ -80,6 +80,42 @@ test('JRE cumulative air flow stays readable, shares shift boundaries and is abs
   await page.locator('[data-plant="JRE"]').click();
   await expect(page.locator('#air-flow-start')).toHaveValue('14.000001');
   await expect(page.locator('#air-flow-end')).toHaveValue('');
+});
+
+test('upgraded JRE copies keep a legacy Air Compressor total visible until flow readings are chosen', async ({
+  page,
+}) => {
+  const old = createDraft('JRE', '2026-11-10', '2026-11-11');
+  old.meterLayout = 7;
+  delete old.airCompressor;
+  old.utilities[5].value = '12.5';
+  let workspace = { version: 4, drafts: { JRE: old, UNILAND: exampleDraft('UNILAND') } };
+  let version = 1;
+  await page.route('**/api/drafts', (route) => {
+    if (route.request().method() === 'POST') {
+      workspace = route.request().postDataJSON().workspace;
+      version++;
+    }
+    return route.fulfill({ json: { workspace: modernWorkspace(workspace), version } });
+  });
+  await page.reload();
+  await expect(page.locator('#air-flow-legacy')).toBeVisible();
+  for (const [language, message] of [
+    ['en', 'Previously saved consumption: 12.5 Nm³. No flow-meter readings were recorded.'],
+    ['zh-CN', '之前保存的用量：12.5 Nm³。未记录压缩空气流量计读数。'],
+    ['id', 'Konsumsi tersimpan sebelumnya: 12.5 Nm³. Reading flow meter belum dicatat.'],
+  ]) {
+    await page.locator('#language-select').selectOption(language);
+    await expect(page.locator('#air-flow-legacy-text')).toHaveText(message);
+  }
+  await page.locator('#language-select').selectOption('en');
+  await expect(page.locator('#air-flow-readings')).toBeHidden();
+  await page.locator('#air-flow-use-readings').click();
+  await expect(page.locator('#air-flow-readings')).toBeVisible();
+  await expect(page.locator('#air-flow-start')).toHaveValue('');
+  await expect(page.locator('#air-flow-end')).toHaveValue('');
+  await expect(page.locator('#air-flow-legacy')).toBeHidden();
+  await expect.poll(() => workspace.drafts.JRE.utilities[5].value).toBe('');
 });
 
 test('start and end readings stay aligned with individual usage in both plants and all languages', async ({

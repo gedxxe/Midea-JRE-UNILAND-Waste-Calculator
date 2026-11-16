@@ -42,11 +42,16 @@ export function createWaterPanel({
       element('section').hidden = draft.plantKey !== 'JRE';
       if (draft.plantKey !== 'JRE') return;
     }
-    const legacy = !draft[field] && Boolean(draft.utilities[utilityIndex].value.trim());
+    const hasLegacyValue = Boolean(draft.utilities[utilityIndex].value.trim());
+    const hasCurrentReadings = Boolean(draft[field]?.start.trim() || draft[field]?.end.trim());
+    const legacy =
+      hasLegacyValue && (!draft[field] || (field === 'airCompressor' && !hasCurrentReadings));
     element('legacy').hidden = !legacy;
     element('readings').hidden = legacy;
     element('legacy-text').textContent = legacy
-      ? t('waterLegacy', { value: draft.utilities[utilityIndex].value })
+      ? t(field === 'airCompressor' ? 'airFlowLegacy' : 'waterLegacy', {
+          value: draft.utilities[utilityIndex].value,
+        })
       : '';
     for (const side of ['start', 'end']) {
       element(side + '-date').textContent = observationLabel(draft, side);

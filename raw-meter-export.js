@@ -406,6 +406,12 @@ export function exportAllRawReadings(draft, side = 'end') {
   const utilities = UTILITIES[draft.plantKey],
     manual = [],
     notes = [];
+  const hasAirFlowReadings = Boolean(
+    draft.plantKey === 'JRE' &&
+    ['start', 'end'].some(
+      (key) => typeof draft.airCompressor?.[key] === 'string' && draft.airCompressor[key].trim(),
+    ),
+  );
   if (!Array.isArray(draft.utilities) || draft.utilities.length !== utilities.length) shape();
   utilities.forEach(([name, unit], index) => {
     const entry = draft.utilities?.[index];
@@ -424,7 +430,7 @@ export function exportAllRawReadings(draft, side = 'end') {
     if (
       !activeTank &&
       !(index === 4 && draft.water !== undefined) &&
-      !(draft.plantKey === 'JRE' && index === 5 && draft.airCompressor !== undefined)
+      !(draft.plantKey === 'JRE' && index === 5 && hasAirFlowReadings)
     )
       manual.push(
         name +

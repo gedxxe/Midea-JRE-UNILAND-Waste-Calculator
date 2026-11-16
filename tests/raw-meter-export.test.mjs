@@ -289,3 +289,25 @@ test('legacy manual Water and absent tank observations survive full raw import',
     assert.equal(exportAllRawReadings(parsed.raw).text, raw);
   }
 });
+
+test('legacy manual Air Compressor totals survive old raw import until cumulative readings are entered', () => {
+  const legacy = filled('JRE');
+  delete legacy.airCompressor;
+  legacy.utilities[5].value = '12.5';
+  const oldSnapshot = exportAllRawReadings(legacy).text.replace(
+    /\n\nCumulative Air Compressor reading:\nAir Compressor: [^\n]+/,
+    '',
+  );
+  const current = filled('JRE');
+  current.airCompressor = { start: '', end: '' };
+  const imported = parseRawReading(oldSnapshot, current, 'end');
+  assert.equal(imported.success, true, JSON.stringify(imported.issues));
+  assert.equal(imported.raw.utilities[5].value, '12.5');
+  assert.deepEqual(imported.raw.airCompressor, current.airCompressor);
+  assert.match(exportAllRawReadings(imported.raw).text, /Air Compressor: 12\.5 Nm³/);
+
+  imported.raw.airCompressor = { start: '10', end: '11' };
+  const withFlow = exportAllRawReadings(imported.raw).text;
+  assert.match(withFlow, /Cumulative Air Compressor reading:\nAir Compressor: 11 Nm³/);
+  assert.doesNotMatch(withFlow, /Air Compressor: 12\.5 Nm³/);
+});

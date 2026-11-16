@@ -30,6 +30,11 @@ export const waterMessages = {
     '压缩空气流量不可用。',
     'Flow Air Compressor tidak tersedia.',
   ],
+  airFlowLegacy: [
+    'Previously saved consumption: {value} Nm³. No flow-meter readings were recorded.',
+    '之前保存的用量：{value} Nm³。未记录压缩空气流量计读数。',
+    'Konsumsi tersimpan sebelumnya: {value} Nm³. Reading flow meter belum dicatat.',
+  ],
   waterTitle: ['Water consumption', '用水量', 'Konsumsi air'],
   waterHint: [
     'Enter cumulative flow-meter readings in m³. End minus start gives consumption for the starting date or combined period.',
