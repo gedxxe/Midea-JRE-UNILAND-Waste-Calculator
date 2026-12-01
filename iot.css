@@ -361,3 +361,220 @@ body:has(#application-surface[data-panel-motion='off'])
   height: 18px;
   margin: 0;
 }
+
+/* v0.11.65: light glass look of v0.11.63 on the grouped v0.11.64 layout. */
+#iot-dialog {
+  color: #24374b;
+  border: 1px solid #dce5ef;
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse 70% 420px at 0 0, #e3efffcc, transparent),
+    radial-gradient(ellipse 60% 380px at 100% 0, #e6ebffb3, transparent), #f7faff;
+}
+#iot-dialog > header {
+  margin-inline: calc(-1 * clamp(var(--space-3), 3vw, var(--space-5)));
+  padding-inline: clamp(var(--space-3), 3vw, var(--space-5));
+  border-bottom-color: #dce5efcc;
+  background: #f7faffd9;
+}
+@supports (backdrop-filter: blur(12px)) {
+  #iot-dialog > header {
+    backdrop-filter: blur(12px);
+  }
+}
+.iot-device-card,
+.iot-editor {
+  border-color: #d8e4f3;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff, #edf4ff);
+  box-shadow: 0 6px 22px #24456508;
+  transition:
+    box-shadow 240ms ease,
+    transform 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.iot-device-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px #2445651a;
+}
+.iot-scroll {
+  border-color: #dce5ef;
+  border-radius: 14px;
+  background: #fff;
+}
+.iot-table th {
+  background: #edf3fa;
+  color: #34516f;
+}
+.iot-table tbody tr {
+  transition: background-color 160ms ease;
+}
+.iot-table tbody tr:hover {
+  background: #f3f7fd;
+}
+.iot-reading {
+  color: #245abe;
+}
+.iot-group > h3 svg {
+  color: #245abe;
+}
+.iot-group-count {
+  background: #e8f0ff;
+  color: #2055ae;
+}
+.iot-presence {
+  border-color: #d1dce8;
+  background: #eef2f7;
+  color: #4d6075;
+}
+.iot-presence:is([data-state='connected'], [data-state='live']) {
+  border-color: #b8ddc9;
+  background: #e8f6ef;
+  color: #17613e;
+}
+.iot-presence:is([data-state='connected'], [data-state='live'])::before {
+  animation: iot-live-pulse 2s ease-in-out infinite;
+}
+.iot-presence:is(
+  [data-state='offline'],
+  [data-state='stale'],
+  [data-state='silent'],
+  .iot-gas-alarm
+) {
+  border-color: #e8cda2;
+  background: #fff4e4;
+  color: #815214;
+}
+#iot-status:not(:empty) {
+  background: #ffffffb3;
+  border: 1px solid #dce5ef;
+}
+.iot-gas-live:not(:empty) {
+  background: #ffffffb3;
+  border: 1px solid #dce5ef;
+}
+.iot-gas-bar {
+  fill: #245abe;
+}
+
+/* Read now: blue gradient pill with hover lift and spinning glyph (v0.11.63). */
+.button.primary.iot-read-now {
+  --iot-progress: 0;
+  min-height: 44px;
+  padding: 10px 15px;
+  border: 1px solid #a9c7ee;
+  border-radius: 14px;
+  background: linear-gradient(125deg, #225abd, #3c82e0);
+  color: #fff;
+  font-size: 0.87rem;
+  font-weight: 650;
+  box-shadow: 0 7px 17px #2352a52a;
+  transition:
+    transform 0.22s ease,
+    box-shadow 0.22s ease,
+    filter 0.22s ease;
+}
+.button.primary.iot-read-now:not(:disabled):hover {
+  background: linear-gradient(125deg, #225abd, #3c82e0);
+  transform: translateY(-2px);
+  box-shadow: 0 11px 22px #2352a548;
+  filter: saturate(1.12);
+}
+.button.primary.iot-read-now:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+}
+.button.primary.iot-read-now:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.iot-read-now .iot-read-glyph {
+  font-size: 1.23rem;
+  line-height: 1;
+  transform-origin: center;
+  transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.iot-read-now:hover:not(:disabled) .iot-read-glyph {
+  transform: rotate(125deg);
+}
+.button.primary.iot-read-now[data-state='cooldown'] {
+  background: linear-gradient(125deg, #4164a8, #637ba9);
+}
+.iot-read-now[data-state='cooldown'] .iot-read-glyph {
+  opacity: 0.45;
+}
+.button.primary.iot-read-now[data-state='offline'] {
+  background: #64748b;
+  border-color: #94a3b8;
+}
+
+/* Refreshed cards fade in gently; staggered on the first few cards only. */
+@keyframes iot-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes iot-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.iot-group {
+  animation: iot-card-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.iot-device-card {
+  animation: iot-card-in 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.iot-device-card:nth-child(2) {
+  animation-delay: 50ms;
+}
+.iot-device-card:nth-child(3) {
+  animation-delay: 100ms;
+}
+.iot-device-card:nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+.iot-device-info[open] > :not(summary),
+.iot-gas-details {
+  animation: iot-card-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  #iot-dialog
+    :is(
+      .iot-group,
+      .iot-device-card,
+      .iot-device-info[open] > :not(summary),
+      .iot-gas-details,
+      .iot-presence::before,
+      .iot-read-now,
+      .iot-read-glyph,
+      .iot-table tbody tr
+    ) {
+    animation: none !important;
+    transition: none !important;
+  }
+  .iot-device-card:hover {
+    transform: none;
+  }
+}
+body:has(#application-surface[data-panel-motion='off'])
+  #iot-dialog
+  :is(
+    .iot-group,
+    .iot-device-card,
+    .iot-device-info[open] > :not(summary),
+    .iot-gas-details,
+    .iot-presence::before,
+    .iot-read-now,
+    .iot-read-glyph,
+    .iot-table tbody tr
+  ) {
+  animation: none !important;
+  transition: none !important;
+}
+@media (forced-colors: active) {
+  .button.primary.iot-read-now {
+    border: 1px solid ButtonText;
+    color: ButtonText;
+    background: ButtonFace;
+  }
+}

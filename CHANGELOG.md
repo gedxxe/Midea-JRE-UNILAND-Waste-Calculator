@@ -2,6 +2,14 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.65-alpha - 2026-12-02
+
+- Return the signed-in workspace, Smart Meter Reading and Graphs to the light blue gradient and glass header of v0.11.63. The workspace no longer follows the system dark preference.
+- Keep the v0.11.64 header navigation, sync status menu, account menu, Smart Meter Reading name, Power/Flow meter groups and loaded fonts, restyled to match.
+- Restore the gas tank colours, total panel gradient, plant tabs and the gradient Read now button with hover lift and spinning glyph.
+- Animate updates smoothly: workspace entry, menu popovers, the sync status dot, refreshed meter cards and opened details. Reduced motion and the panel motion switch stop these animations.
+- No calculation, data, API or database change.
+
 ## v0.11.64-alpha - 2026-12-02
 
 - Load the UI font. The workspace declared Inter but never loaded it, so Windows fell back to Segoe UI. Inter (variable, Latin subset) and Overused Grotesk (variable, Latin subset) are now self-hosted under the OFL and shared with the welcome screen. Readings use tabular figures, and the base text size is 16 px.
