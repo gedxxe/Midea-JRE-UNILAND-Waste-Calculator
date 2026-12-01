@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.63-alpha - 2026-12-02
+
+- Show "Node online, no new meter reading" on a watched gas card when samples stop while the node's authenticated contact is recent. The firmware sends live samples only when they are fresh, so a lost meter link appears here, not as a `link_lost` badge. The latest-sample response now includes `contact_at`.
+- Let a live post with the same capture second replace the stored latest sample, so a changed alarm set is not dropped. Older captures are still ignored.
+- Verified with firmware-generated heartbeat, live and hourly bodies sent through the real ingest and watch handlers into a disposable PostgreSQL 16. No migration or new setting.
+
 ## v0.11.62-alpha - 2026-12-01
 
 - Add the optional gas turbine flow meter profile to IoT. Retain hourly checkpoints and refresh the latest live sample while a signed-in viewer has the gas card open.

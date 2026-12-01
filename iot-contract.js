@@ -18,6 +18,8 @@ export const IOT_GAS_HEARTBEAT_SECONDS = 15;
 export const IOT_GAS_LIVE_SECONDS = 2;
 export const IOT_GAS_RENEW_SECONDS = 20;
 export const IOT_GAS_WATCH_SECONDS = 45;
+// Contact newer than three gas heartbeats means the node itself is online.
+export const IOT_GAS_SILENT_CONTACT_SECONDS = 3 * IOT_GAS_HEARTBEAT_SECONDS;
 // A single open view makes roughly 500 requests per 15-minute window.
 export const IOT_GAS_WATCH_REQUESTS_PER_WINDOW = 3000;
 export const IOT_GAS_HOUR_MS = 3600000;

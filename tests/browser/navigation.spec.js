@@ -714,6 +714,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       const captured = '2026-12-01T05:00:00Z';
       let now = Date.parse(captured);
       let pressure;
+      let contact = null;
       await page.clock.install({ time: now });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const calls = { posts: 0, samples: 0, chart: [] };
@@ -777,6 +778,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
                 alarms: ['pressure_low', 'link_lost'],
               },
               live_interval_seconds: 2,
+              contact_at: contact,
               server_time: new Date(now).toISOString(),
             },
           });
@@ -815,6 +817,15 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await page.clock.fastForward(12000);
       await expect(live).toContainText('Stale');
       await expect(live).toContainText('202.75 kPa');
+      // Heartbeats still arrive while samples stop: the node is online, the meter is silent.
+      contact = new Date(now).toISOString();
+      now += 2000;
+      await page.clock.fastForward(2000);
+      await expect(live).toContainText('Node online, no new meter reading');
+      contact = null;
+      now += 2000;
+      await page.clock.fastForward(2000);
+      await expect(live).toContainText('Stale');
       expect(calls.samples).toBeGreaterThan(1);
       expect(calls.posts).toBe(1);
       now += 9000;
