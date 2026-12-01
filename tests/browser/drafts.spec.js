@@ -235,6 +235,7 @@ test('newer account draft conflicts preserve both server data and local partial 
   expect(state.writes).toBe(1);
   expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('222');
   page.on('dialog', (d) => d.accept());
+  await page.locator('#sync-menu > summary').click();
   await page.locator('#draft-keep-local').click();
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('111');
@@ -349,6 +350,7 @@ test('damaged local journal is not overwritten or sent automatically', async ({ 
   expect(
     await page.evaluate((id) => sessionStorage.getItem('midea_energy_draft_v4_' + id), user.id),
   ).toBe(broken);
+  await page.locator('#sync-menu > summary').click();
   await expect(page.locator('#draft-keep-local')).toBeHidden();
   page.once('dialog', (d) => d.accept());
   await page.locator('#draft-load-cloud').click();
@@ -383,6 +385,7 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
   await page.reload();
   await expect(cell(page)).toHaveValue('111');
   await expect(page.locator('#save-status')).toContainText('Another tab or device');
+  await page.locator('#sync-menu > summary').click();
   await expect(page.locator('#draft-load-cloud')).toBeVisible();
   await expect(page.locator('#draft-keep-local')).toBeVisible();
   for (const language of ['zh-CN', 'id', 'en'])

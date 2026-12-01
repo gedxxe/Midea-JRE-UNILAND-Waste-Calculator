@@ -1,13 +1,15 @@
-# Excel row export
+# Copy a Daily Monitoring row
 
-The current destination is the supplied Daily Monitoring worksheet, header row 3. Copy is a single tab-separated row of values. Dates, headings, unit suffixes, formulas and notes are excluded from the clipboard.
+1. Select the factory and active recording mode. **Excel row** uses that period even when the text report includes a bundle.
+2. Review the row and paste into an empty, unmerged destination on the matching date. Check the column against header row 3. Excel keeps its formatting and replaces the cells you paste over.
+3. When the clipboard is unavailable, copy the selected tab-separated text manually. Keep the empty cells so later values stay aligned.
 
-| Factory | Start | End | Cells | Empty separator |
-| ------- | ----- | --- | ----- | --------------- |
-| JRE     | E     | BA  | 49    | AR              |
-| UNILAND | BE    | CV  | 44    | CO              |
+| Factory | First column | Last column | Cells | Blank separator |
+| ------- | ------------ | ----------- | ----- | --------------- |
+| JRE     | E            | BA          | 49    | AR              |
+| UNILAND | BE           | CV          | 44    | CO              |
 
-Choose the current 24 HOURS, Day/After-production or Night mode. Both copy entry points use that period, independently of the bundled factory-report selection. Day uses morning to evening; Night uses evening to next morning. The operator selects the matching destination row in Excel.
+The row carries values only. A measured zero is 0, an unavailable result is `-` and an unknown optional value is empty. A measured stock gain retains negative numeric consumption in Excel. The factory report displays the same gain as **+amount kg**. Notes and formula text stay outside the row.
 
 ## Mapping
 
@@ -26,11 +28,3 @@ JRE tank gas uses the existing signed kg result at its six-decimal display preci
 Disabled tank calculations use their period-owned manual totals: UNILAND LPG Nm3, Air Compressor Nm3, Oxygen mmWC, Nitrogen mmH2O, R32/R454B as entered for the reference raw columns. No R454B conversion is added. Water uses active-period cumulative m3 difference, or retained legacy consumption where raw readings are absent.
 
 A measured stock increase is negative numeric consumption in Excel, with a visible notice. The factory report retains its existing +amount stock-increase label. Unknown optional fields stay empty, genuine zero stays 0 and unavailable results use -. Notes and raw user text are never copied as formulas.
-
-## Pasting and compatibility
-
-Use an empty, unmerged destination row at E or BE. The source workbook contains historical merged cells and formulas inside the requested ranges. Pasting a row replaces those cells; the website does not edit/unmerge the workbook or preserve formulas at the target. Existing formatting remains controlled by Excel. Main Total/date/other columns outside the requested ranges are excluded.
-
-Leading, middle and trailing empty slots remain part of the TSV. Manual-copy fallback selects the same text. Delayed clipboard callbacks are scoped to the account, preview, factory, mode and reading dates/times.
-
-Legacy worksheet.js output is retained for immutable report snapshots and existing graph mappings. The new clipboard model does not add database fields, recalculate saved records, change meter factors or create a report revision.

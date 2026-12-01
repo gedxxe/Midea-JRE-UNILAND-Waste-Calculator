@@ -79,10 +79,12 @@ test('account save timestamps are server-confirmed and stay unchanged on failed 
   await expect(page.locator('#save-status')).toContainText('could not reach your account');
   await expect(page.locator('#draft-storage-status')).toContainText('08:23:45');
   state.offline = false;
+  await page.locator('#sync-menu > summary').click();
   await page.locator('#draft-retry').click();
   await expect(page.locator('#draft-storage-status')).toContainText('09:34:56');
   for (const language of ['zh-CN', 'id', 'en'])
     await page.locator('#language-select').selectOption(language);
+  await page.locator('#sync-menu > summary').click();
   await page.locator('#draft-storage-status').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('draft-status.png') });
   expect(errors).toEqual([]);
@@ -96,6 +98,7 @@ test('backup round trip restores both factories and partial gas/water, with work
   await page.locator('[data-gas-enable="R32"]').check();
   await page.locator('[data-gas="R32"] [data-gas-point="start"]').fill('1000');
   await expect(page.locator('[data-gas="R32"] [data-gas-temperature]')).toHaveCount(0);
+  await page.locator('#sync-menu > summary').click();
   await page.locator('.draft-backup-tools summary').click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -210,6 +213,7 @@ test('tab-storage failure is distinguished from a confirmed account save', async
   );
   await expect(page.locator('#draft-storage-status')).toContainText('08:23:45');
   state.offline = false;
+  await page.locator('#sync-menu > summary').click();
   await page.locator('#draft-retry').click();
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   await expect(page.locator('#draft-storage-status')).toContainText(

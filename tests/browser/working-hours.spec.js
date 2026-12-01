@@ -371,7 +371,7 @@ test('Day and Night share readings, copy separately or together, retain overnigh
   await page.locator('#reading-mode').selectOption('nightShift');
   await expect(cell(page)).toHaveValue(evening);
   await expect(page.locator('#start-reading-label')).toHaveText('After-work reading');
-  await expect(page.locator('#period-note')).toContainText('2026-09-17 08:00');
+  await expect(page.locator('#period-note')).toContainText('17 Sept 08:00');
   await expect(page.locator('#gas-section')).toBeVisible();
   await expect(page.locator('#water-section')).toBeVisible();
   await cell(page).fill('103010');

@@ -1,31 +1,20 @@
-# Application navigation
+# Workspace navigation
 
-v0.11.18-alpha adds fixed routes to the existing static application. No framework, database schema or report format changes are required.
+Use **Daily report** to enter readings. The top bar also opens **Smart Meter Reading**, **Graphs**, **Historian** and **Quick guide**. Open the account menu to change your password or sign out. Admins can manage accounts from that menu. Use **Save** to verify the active work and open the status pill for sync and recovery details.
 
-| Path            | View                           |
-| --------------- | ------------------------------ |
-| /               | Welcome and sign-in            |
-| /app            | Meter readings and reports     |
-| /app/monitoring | Charts and monthly table       |
-| /app/history    | Saved report history           |
-| /app/accounts   | Account management, admin only |
+| Path                     | View                |
+| ------------------------ | ------------------- |
+| /                        | Welcome and sign-in |
+| /app                     | Daily report        |
+| /iot-power-meter-reading | Smart Meter Reading |
+| /app/monitoring          | Graphs              |
+| /app/history             | Historian           |
+| /app/accounts            | Account management  |
 
-The monitoring, history and account views retain their existing dialogs. URL navigation is a presentation layer over the current controllers, not a second copy of the workspace. Normal menu changes use the History API without document reloads. Closing a menu returns to its parent when this tab created the history entry; a directly opened dialog returns to /app. Escape still restores an expanded graph before closing its dialog. Small confirmations, import and guide dialogs do not create routes.
+## Link to a workspace view
 
-## Session and draft boundaries
+Protected routes wait for a valid session and any required password change. The initial link is held in memory through sign-in. Account switches, expiry and logout clear it. Opening the admin route as an operator returns to Daily report. The API checks ownership and roles independently.
 
-Resolve /api/auth before opening a protected view. Signed-out and required-password-change states use /. A protected initial link is remembered in memory for the first successful sign-in/password change. Logout, account switches and expired sessions clear that pending destination. Operators requesting /app/accounts return to /app without requesting the admin API. API session, ownership and role checks remain authoritative; changing the address cannot grant access.
+Use Back and Forward with dialogs that have a route. Closing one returns to the previous workspace page, or to Daily report if opened directly. Quick guide and small dialogs keep the current URL. Route changes preserve the current draft. Keep readings, account IDs and credentials out of URLs and history state.
 
-Same-document route changes do not replace drafts, change periods, or save report revisions. Refresh uses the existing owner-scoped draft recovery. Do not put account IDs, credentials, operational readings or snapshots in URLs or history.state. Browser history stores only a random navigation marker and fixed parent route; previous entries are rechecked against the current session after logout.
-
-## Serving and privacy
-
-routes.js defines exact paths. Vercel rewrites only those application paths to index.html; scripts/dev.mjs uses the same definitions. Unknown application paths, unknown API routes and private source files remain 404. Document assets, lazy guide CSS, build metadata and the production analytics loader use root-relative paths. Module imports remain relative to their own module files.
-
-Analytics scope is unchanged: production-only, root pageviews only, at most one per document load. Application routes and menu events are excluded. Authenticated redirects may occur before the tracker observes the root; this release does not promise complete visit counts. No route telemetry or extra database work is added.
-
-## Verification and rollback
-
-Test authenticated direct loads and refresh, logged-out and required-password gates, admin denial, Back/Forward, close/Escape, delayed requests, language changes, account switches, draft recovery and public templates. Reuse the normal unit, API integration and desktop/mobile browser checks. Confirm real preview build identity, nested asset loading and NTP separately.
-
-A normal revert restores URL-less navigation without changing stored reports or draft formats. Older deployments do not serve nested paths; users with a bookmarked nested URL must reopen the root after rollback. Existing code release refs remain immutable. Production follows the owner's PR merge; preview login stays unconfigured.
+`routes.js`, `vercel.json` and `scripts/dev.mjs` define the supported paths. Public assets use root-relative URLs. Unknown paths return 404. [Analytics scope](analytics.md).

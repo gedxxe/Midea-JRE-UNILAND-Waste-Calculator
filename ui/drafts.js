@@ -54,7 +54,7 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
     writer = crypto.randomUUID(),
     recoverySource = null,
     recoveryLanguage = null,
-    otherRecoveries = false;
+    otherRecoveries = 0;
   const timestamp = (value) =>
     typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
   const time = (value) =>
@@ -74,6 +74,33 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
     if (recoveryLanguage !== getLanguage()) showBrowserCopies();
     $('save-status').textContent = t(
       state === 'draftSynced' && otherRecoveries ? 'draftBrowserReview' : state,
+    );
+    const pillLabel = {
+      draftIdle: 'syncIdle',
+      draftLoading: 'syncLoading',
+      draftPending: 'syncPending',
+      draftSyncing: 'syncSaving',
+      draftSynced: accountAt ? 'syncSavedAt' : 'syncSaved',
+      draftOffline: 'syncOffline',
+    }[state];
+    $('sync-menu').dataset.tone =
+      !pillLabel || otherRecoveries || state === 'draftOffline'
+        ? 'attention'
+        : state === 'draftSynced'
+          ? 'ready'
+          : 'neutral';
+    $('sync-pill-text').textContent = t(
+      otherRecoveries ? 'syncCopies' : pillLabel || 'syncReview',
+      {
+        count: otherRecoveries,
+        time: accountAt
+          ? new Intl.DateTimeFormat(getLanguage(), {
+              timeZone: 'Asia/Jakarta',
+              timeStyle: 'short',
+              hourCycle: 'h23',
+            }).format(new Date(accountAt))
+          : '',
+      },
     );
     const storageStatus = [
       t(localOk ? (localAt ? 'draftTabAt' : 'draftTabNone') : 'draftTabFailed', {
@@ -140,7 +167,7 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
   }
   function showBrowserCopies() {
     recoveryLanguage = getLanguage();
-    otherRecoveries = false;
+    otherRecoveries = 0;
     const list = $('draft-browser-recoveries');
     list.replaceChildren();
     list.hidden = true;
@@ -150,7 +177,7 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
         (copy) => !recoverySource || !sameRecovery(copy.raw, recoverySource.raw),
       );
       if (!copies.length) return;
-      otherRecoveries = true;
+      otherRecoveries = copies.length;
       list.append(node('p', t('draftBrowserCopies')));
       const owner = user.id,
         identity = epoch;

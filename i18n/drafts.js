@@ -1,4 +1,13 @@
 export const draftMessages = {
+  syncIdle: ['Autosave ready', '自动保存就绪', 'Simpan otomatis siap'],
+  syncLoading: ['Checking…', '正在检查…', 'Memeriksa…'],
+  syncPending: ['Sync pending', '等待同步', 'Menunggu sinkronisasi'],
+  syncSaving: ['Saving…', '正在保存…', 'Menyimpan…'],
+  syncSaved: ['Saved', '已保存', 'Tersimpan'],
+  syncSavedAt: ['Saved {time}', '已于 {time} 保存', 'Tersimpan {time}'],
+  syncCopies: ['Unsynced · {count}', '未同步 · {count}', 'Belum sinkron · {count}'],
+  syncOffline: ['Offline', '离线', 'Offline'],
+  syncReview: ['Review sync', '检查同步', 'Periksa sinkronisasi'],
   draftBrowserReview: [
     'Current readings saved. Unsynced browser copies need review.',
     '当前读数已保存，请核对浏览器中未同步的副本。',

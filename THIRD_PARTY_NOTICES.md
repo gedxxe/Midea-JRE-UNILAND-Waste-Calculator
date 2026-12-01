@@ -41,8 +41,11 @@ The small inline icon set in ui/panel-icons.js is adapted from [Lucide](https://
 
 The N₂, O₂ and R32 formula marks are original SVG drawings in this repository, separate from the Lucide geometry.
 
-## Sign-in typography and reveal reference
+## Typography and sign-in reveal
 
-The locally hosted regular Overused Grotesk WOFF2 is by Bao Nguyen/RandomMaerks, copyright 2023–2026, from [Overused-Grotesk](https://github.com/RandomMaerks/Overused-Grotesk/tree/749aa2c96c43a4af2d6932607ed42a5709982c5f), pinned to 749aa2c96c43a4af2d6932607ed42a5709982c5f. It is unmodified and distributed with its full [SIL Open Font License 1.1 notice](asset/licenses/overused-grotesk.txt). Emoji use the device’s native color emoji font; their appearance varies with operating system.
+- Inter Variable supplies interface text and numbers. It comes from [Inter v4.1](https://github.com/rsms/inter/tree/v4.1), copyright 2016 The Inter Project Authors. The Latin WOFF2 fixes the optical-size axis at 14 and keeps variable weight, tabular digits and `cv11`. [SIL Open Font License 1.1](asset/licenses/inter.txt).
+- Overused Grotesk supplies display headings and the sign-in greeting. The Latin variable WOFF2 is derived from Bao Nguyen/RandomMaerks's [pinned upstream source](https://github.com/RandomMaerks/Overused-Grotesk/tree/749aa2c96c43a4af2d6932607ed42a5709982c5f), copyright 2023–2026. [SIL Open Font License 1.1](asset/licenses/overused-grotesk.txt).
+
+Both subsets include Latin-1 and common interface punctuation and symbols. The system supplies Chinese glyphs and native emoji.
 
 The character masks, alternating entrance direction and first/last/center stagger are inspired by [Fancy Components Vertical Cut Reveal](https://www.fancycomponents.dev/docs/components/text/vertical-cut-reveal). The application implements this behavior in its existing welcome controller with native DOM and finite Web Animations springs. No Fancy Components source or React/Motion runtime is copied or bundled.

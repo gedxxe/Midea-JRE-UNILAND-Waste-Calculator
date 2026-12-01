@@ -89,7 +89,7 @@ for (const file of PUBLIC_FILES) {
 // Reversible card management adds bounded forms and three-language labels.
 // Cumulative air flow, shared utility UI and import feedback add no browser dependency.
 // Adjacent import previews and recorded-daily graph notices reuse existing modules.
-// One locally hosted 106 KB OFL font supplies the sign-in greeting; no animation runtime.
+// Two local OFL variable subsets replace the original 106 KB greeting face.
 // Gas cards add viewer polling, an hourly chart, and localized labels.
 assert.ok(size < 1370000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));

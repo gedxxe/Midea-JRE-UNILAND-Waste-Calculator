@@ -131,6 +131,7 @@ test('blank template leaves a filled draft and report unchanged and supports man
     route.fulfill({ json: { available: true, user: null } }),
   );
   page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#account-session > summary').click();
   await page.locator('#logout').click();
   await expect(page.locator('#report-workspace')).toBeHidden();
   await expect(page.locator('[data-open-raw-template]:visible')).toHaveCount(1);

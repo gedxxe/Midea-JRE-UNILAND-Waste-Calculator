@@ -1,26 +1,20 @@
-# Energy periods and report contents
+# Recording periods
 
-Both factories support three recording periods. 24 HOURS uses morning D to morning D+1; AFTER PRODUCTION uses morning D to evening D; NIGHT SHIFT uses evening D to morning D+1. Each report uses its start date. Default times are 08:00 and 17:00 WIB. Existing editable shift times remain available; different timestamps never share a reading. Combined multi-day daily periods retain their full period total and existing day-range title.
+| Mode             | Bounds in WIB                                        |
+| ---------------- | ---------------------------------------------------- |
+| 24 HOURS         | 08:00 to the next 08:00                              |
+| AFTER PRODUCTION | Morning to evening, normally 08:00 to 17:00          |
+| NIGHT SHIFT      | Evening to the next morning, normally 17:00 to 08:00 |
 
-## Operator flow
+## Record and copy
 
-1. Choose the factory and recording mode. Enter raw cumulative readings or import the selected column. Raw export needs only that column and its date/time; a completed consumption report is unnecessary.
-2. Choose Report contents: 24 HOURS; 24 HOURS & AFTER PRODUCTION; 24 HOURS, AFTER PRODUCTION, & NIGHT SHIFT; AFTER PRODUCTION only; NIGHT SHIFT only. A single selection needs only that period complete. A bundle requires matching dates and actual shared observations in one 24-hour period. It never divides a multi-day total, estimates a missing evening or sums shift totals to replace the main-meter delta.
-3. Preview and Copy report use the chosen contents. Copy combined applies the same choice to JRE and UNILAND and requires matching periods for both plants. Official copied headings remain English. Language switching does not change report bytes.
-4. Gas, Water and existing manual utilities belong to each period and appear in each selected report section. Convert tank observations to kg before applying initial + refills - final; Water uses cumulative end minus start. Enabled tank selections, manual totals and untimed refills stay period-owned. A 24-hour tank record needs the refills from both shifts; bundles check the entered lists, without guessing event timing. Raw electricity exports still exclude T1–T4 and utilities.
-5. Save stores only the recording period being edited; unfinished entries remain drafts. Excel row also uses that period. A bundled clipboard report is not a new database record type. Save each completed period for historian and graphs.
-6. Next day in the shift workspace moves the recorded next morning into the next After production start. Unknown readings remain empty; save completed periods first. Shift Next day also carries recorded next-morning gas/Water observations, preserving temperatures and tank selections; new endpoints stay blank and manual totals/refills reset. Daily Next day uses its own endpoints, with matching observations shared when available. Undo restores the full workspace.
+1. Select the factory and mode before entering readings. Use the actual times for shifts. The report uses the start date. A combined daily period keeps one total and its date range.
+2. Record electricity, tank gas, Water and applicable manual utilities for the period. Untimed refills and manual totals belong to that period. Enter both shifts' refills in order for a daily tank report. [Tank workflow](gas.md).
+3. Select the report contents. Copy one period, 24 HOURS plus AFTER PRODUCTION, or all three. A bundle needs compatible observations from the same 24 hours. **Copy combined** also requires matching periods for both factories. **Excel row** uses the active recording period. [Excel mapping](excel-export.md).
+4. Save verifies the active period and pending drafts. Use **Next day** to carry the recorded next-morning observations into the next period. The new endpoint, refill list and manual totals start empty. **Undo** restores the previous workspace.
 
-## Shared readings and legacy data
+## Resolve mismatched readings
 
-The existing daily, workingHours and nightShifts drafts are retained. workingHours now displays as After production. Same-factory/date/time observations can fill unambiguous empty cells across the three modes. Explicit table edits, paste/import and confirmed replacements share only changed readings, including matching JRE T1–T4; they never copy inactive confirmations, manual utility amounts or refill lists. Gas/Water endpoint sharing follows the same exact timestamps, including R32 temperatures. An operator must enable tank calculation in each period used; inactive legacy manual Water is not reverse-converted or replaced. Date/time edits preserve exact matching observations. Undated partials stay recoverable. Unavailable readings remain unavailable, not zero.
+The same factory and exact date/time can share observed electricity, JRE T1–T4, gas stock and Water. Gas temperatures follow their measurement. Conflicting old values remain visible until you correct the intended cell. Each period needs its own tank selection. Confirmations, manual totals and refill lists belong to their own period.
 
-Legacy Daily and shift drafts may disagree. Keep their nonempty values, show a neutral notice, and block bundled copy until the operator corrects the intended cell. Single-period reports and raw export remain available if independently valid. A correction shares the selected value with matching cells; unrelated conflicting meters remain untouched. Source example markers and ratio warnings accompany reused observations. Old saved reports and imported graph history never change.
-
-Backups and delayed autosave use the same account workspace and conflict token. No per-keystroke database writes or new services are added. Backup v4 includes all modes and shift utilities, and remains owner-bound. Older application versions reject this backup format. Older backups preserve collections they omit; Day/Night conflicts are rejected as before. Daily/shift differences are retained for review after restore. No trial data expires automatically.
-
-## Release and rollback
-
-This release requires migration 006 after the existing 005 prerequisite. It preserves rows and snapshots, extends the draft format guard and blocks older report writers from dropping new shift utility fields. New shift reports require utilityLayout 1. The server rejects stale-client draft updates after that format is stored. Verify 004 and 005 are already applied before deploying Night support; builds never migrate. 005 separates report uniqueness by owner, plant, kind and date interval, so daily and Night with identical dates coexist. After production keeps workingHours IDs; Night keeps nightShift IDs. Time corrections revise the selected shift/date report. Historian and graphs retain separate filters and immutable saved values.
-
-Use a revert PR or verified deployment rollback without dropping rows, rewriting snapshots or reversing 005. The database guard prevents older writers from omitting saved Night drafts. Older UI cannot edit Night and may refuse to sync a protected workspace. Preserve a full private backup and restore the newer code to resume. Explicit confirmed workspace deletion remains supported. Production merge is the owner's action. This is alpha; operational rotation, MFA and restore checks remain separate beta prerequisites.
+Migrations 005 and 006 keep daily and Night documents separate even when dates match, and protect shift utilities from older writers. Existing mode IDs are `workingHours` and `nightShift`. Historian keeps stored output and revision history. [Account setup](accounts.md) · [Rollback](releases.md).

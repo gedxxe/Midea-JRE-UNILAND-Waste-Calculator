@@ -147,8 +147,7 @@ export function createAccounts({
   function render() {
     const canEnter = ready && !!user && !user.mustChangePassword;
     const wasHidden = $('report-workspace').hidden;
-    for (const id of ['report-workspace', 'draft-controls', 'entry-intro', 'skip-table'])
-      $(id).hidden = !canEnter;
+    for (const id of ['report-workspace', 'draft-controls', 'skip-table']) $(id).hidden = !canEnter;
     document.body.classList.toggle('login-page', !canEnter);
     $('login-raw-template').hidden = canEnter;
     for (const element of document.querySelectorAll(
@@ -168,12 +167,19 @@ export function createAccounts({
     $('retry-account').hidden = !ready || available;
     $('retry-account').disabled = busy;
     $('account-session').hidden = !user;
+    if (!user) {
+      $('account-session').open = false;
+      $('sync-menu').open = false;
+    }
     $('account-name').textContent = user?.username || '';
     $('password-form').hidden =
       !user || (!user.mustChangePassword && !$('password-form').dataset.open);
     $('password-required').hidden = !user?.mustChangePassword;
+    document.querySelector('.account-card').hidden =
+      canEnter && $('password-form').hidden && !lastError;
     $('cloud-actions').hidden = !user || user.mustChangePassword;
-    $('open-users').hidden = user?.role !== 'admin';
+    $('open-users').hidden = !canEnter || user?.role !== 'admin';
+    $('change-password').hidden = !!user?.mustChangePassword;
     if (selected?.checkpointRevision === 0) $('load-revision').disabled = true;
     $('save-report').disabled = busy || !available || !user || user.mustChangePassword;
     saveFuse?.sync();
@@ -191,6 +197,17 @@ export function createAccounts({
     rendered();
   }
   $('retry-account').addEventListener('click', () => void action(refresh));
+  for (const menu of [$('sync-menu'), $('account-session')]) {
+    document.addEventListener('click', (event) => {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !menu.open) return;
+      event.preventDefault();
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    });
+  }
   $('login-form').addEventListener('submit', (event) => {
     event.preventDefault();
     void action(async () => {
@@ -231,6 +248,7 @@ export function createAccounts({
       }),
   );
   $('change-password').addEventListener('click', () => {
+    $('account-session').open = false;
     $('password-form').dataset.open = '1';
     render();
     $('current-password').focus();

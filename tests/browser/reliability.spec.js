@@ -160,6 +160,7 @@ for (const concurrent of [false, true]) {
       await expect(page.locator('#save-status')).toContainText('Another tab or device');
       expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('333');
       page.once('dialog', (dialog) => dialog.accept());
+      await page.locator('#sync-menu > summary').click();
       await page.locator('#draft-keep-local').click();
     } else await page.keyboard.press('Control+s');
     await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');

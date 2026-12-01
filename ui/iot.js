@@ -1,6 +1,7 @@
 import { $, node, svgNode } from './dom.js';
 import { t, getLanguage } from '../i18n/index.js';
 import { createIotGasView, iotGasMetric } from './iot-gas.js';
+import { panelIcon } from './panel-icons.js';
 import {
   IOT_SCHEDULE_WIB,
   IOT_CURRENT_FIELDS,
@@ -62,7 +63,16 @@ export function createIotReading({ request, opened, getUser }) {
     presenceBadges = [];
   }
   function paintPresence(now) {
-    for (const { device, badge, contact, date } of presenceBadges) {
+    for (const {
+      device,
+      badge,
+      contact,
+      date,
+      capture,
+      relative,
+      freshness,
+      interval,
+    } of presenceBadges) {
       const status = iotPresence(device, now);
       badge.dataset.state = status;
       badge.textContent = t(
@@ -79,6 +89,19 @@ export function createIotReading({ request, opened, getUser }) {
           : device.last_received_at
             ? t('iotLastContact') + ': ' + date(device.last_received_at)
             : t('iotNeverReceived');
+      if (capture && Number.isFinite(now)) {
+        const age = Math.max(0, now - Date.parse(capture.dateTime));
+        const minutes = Math.floor(age / 60000);
+        const [unit, divisor] =
+          minutes < 60 ? ['minute', 1] : minutes < 1440 ? ['hour', 60] : ['day', 1440];
+        const text = relative.format(-Math.floor(minutes / divisor), unit);
+        if (capture.textContent !== text) capture.textContent = text;
+        if (freshness) {
+          const stale = age >= interval;
+          freshness.dataset.state = stale ? 'stale' : 'live';
+          freshness.textContent = t(stale ? 'iotGasStaleChip' : 'iotGasLiveChip');
+        }
+      }
     }
   }
   function watchPresence(serverTime) {
@@ -393,6 +416,10 @@ export function createIotReading({ request, opened, getUser }) {
       hourCycle: 'h23',
     });
     const date = (value) => formatter.format(new Date(value)) + ' WIB';
+    const relative = new Intl.RelativeTimeFormat(getLanguage(), {
+      style: 'short',
+      numeric: 'auto',
+    });
     $('iot-refresh').disabled = true;
     $('iot-status').textContent = t('iotLoading');
     try {
@@ -414,77 +441,123 @@ export function createIotReading({ request, opened, getUser }) {
         gasOption.label = t('iotGasProfile');
         profileOptions.append(gasOption);
       } else gasOption.remove();
-      for (const [id, key] of [
-        ['iot-title', gasReady ? 'iotMeterTitle' : 'iotTitle'],
-        ['iot-add', gasReady ? 'iotMeterAdd' : 'iotAdd'],
-      ]) {
+      for (const [id, key] of []) {
         $(id).dataset.i18n = key;
         $(id).textContent = t(key);
       }
       checked = true;
       $('iot-add').disabled = managing || !cloudEndpoint;
-      $('iot-cloud-status').textContent = t(
-        data.connection?.endpoint ? 'iotCloudReady' : 'iotCloudMissing',
-      );
+      $('iot-cloud-status').textContent =
+        getUser()?.role === 'admin' && !data.connection?.endpoint ? t('iotCloudMissing') : '';
       if (getUser()?.role === 'admin' && !cardReady)
-        $('iot-cloud-status').textContent += ' ' + t('iotManagementNotReady');
+        $('iot-cloud-status').textContent = [
+          $('iot-cloud-status').textContent,
+          t('iotManagementNotReady'),
+        ]
+          .filter(Boolean)
+          .join(' ');
       const host = $('iot-data');
+      const focusedCard = document.activeElement.closest('.iot-device-card');
+      const focusKey = focusedCard && document.activeElement.dataset.iotFocus;
+      const focusDevice = focusedCard?.dataset.iotDevice;
+      const openInfo = new Set(
+        Array.from(
+          host.querySelectorAll('.iot-device-info[open]'),
+          (details) => details.closest('.iot-device-card').dataset.iotDevice,
+        ),
+      );
       hasPending = false;
       stopPresence();
       gasView.clear();
       host.replaceChildren();
-      $('iot-status').textContent = t(
+      const notice =
         readNotice ||
-          (!data.enabled
-            ? 'iotNotConfigured'
-            : !data.devices.length
-              ? 'iotNoDevices'
-              : !data.readings.length
-                ? data.devices.some((device) => device.latest_reading)
-                  ? 'iotNoMatches'
-                  : 'iotNoReadings'
-                : 'iotUpdated'),
-      );
+        (!data.enabled
+          ? 'iotNotConfigured'
+          : !data.devices.length
+            ? 'iotNoDevices'
+            : !data.readings.length && $('iot-kind').value
+              ? 'iotNoMatches'
+              : null);
+      $('iot-status').textContent = notice ? t(notice) : '';
       if (data.enabled) {
         if (data.connection?.gas_ready === false)
           host.append(node('p', t('iotGasNotReady'), 'iot-meta'));
-        const list = node('div', null, 'iot-devices');
+        const groups = Object.fromEntries(
+          [
+            ['power', 'zap', 'iotPowerMeters'],
+            ['flow', 'flame', 'iotFlowMeters'],
+          ].map(([key, icon, label]) => {
+            const section = node('section', null, 'iot-group iot-group-' + key);
+            const heading = node('h3');
+            heading.id = 'iot-group-' + key;
+            section.setAttribute('aria-labelledby', heading.id);
+            const count = node('span', null, 'iot-group-count');
+            heading.append(panelIcon(icon), t(label), count);
+            const list = node('div', null, 'iot-devices');
+            section.append(heading, list);
+            return [key, { section, list, count }];
+          }),
+        );
+        const interval = Number(data.connection?.telemetry_interval_seconds);
         controls = [];
         for (const d of data.devices) {
           const gas = isIotGasProfile(d.meter_profile);
           const card = node('section', null, 'iot-device-card');
+          card.dataset.iotDevice = d.device_id;
+          const heading = node('div', null, 'iot-card-heading');
+          const name = node('div');
+          const chips = node('div', null, 'iot-chips');
           const badge = node('span', null, 'iot-presence');
-          const contact = node('p');
-          presenceBadges.push({ device: d, badge, contact, date });
-          card.append(
-            node('strong', (d.display_name || d.device_id) + (gas ? '' : ' · ' + d.plant)),
-            node(
-              'p',
-              (d.display_name ? d.device_id + ' · ' : '') +
-                d.meter_id +
-                ' / ' +
-                (gas ? t('iotGasProfile') : d.meter_profile),
-            ),
+          const contact = node('p', null, 'iot-meta');
+          const timestamp = d.latest_reading?.captured_at;
+          const capture = timestamp && node('time', date(timestamp), 'iot-meta');
+          if (capture) {
+            capture.dateTime = timestamp;
+            capture.title = date(timestamp);
+          }
+          const freshness =
+            !gas && capture && interval > 0 ? node('span', null, 'iot-presence') : null;
+          presenceBadges.push({
+            device: d,
             badge,
             contact,
+            date,
+            capture,
+            relative,
+            freshness,
+            interval: interval * 1000,
+          });
+          name.append(
+            node('h3', d.display_name || d.device_id),
+            node(
+              'p',
+              [d.plant, gas ? t('iotGasProfile') : t('iotPowerProfile')]
+                .filter(Boolean)
+                .join(' · '),
+              'iot-meta',
+            ),
           );
-          if (d.archived_at) card.append(node('span', t('iotRemoved'), 'iot-presence'));
+          chips.append(badge);
+          if (d.archived_at) chips.append(node('span', t('iotRemoved'), 'iot-presence'));
+          heading.append(name, chips);
+          card.append(heading);
+          const reading = node('div', null, 'iot-card-reading');
+          card.append(reading);
           if (gas) {
             if (d.latest_reading?.readings?.standard_volume_nm3 !== undefined) {
-              card.append(
+              reading.append(
                 node('p', t('iotGasCheckpointTotal'), 'iot-meta'),
                 node(
                   'strong',
                   iotGasMetric(d.latest_reading.readings, 'standard_volume_nm3'),
                   'iot-reading',
                 ),
-                node('p', t('iotCaptured') + ': ' + date(d.latest_reading.captured_at), 'iot-meta'),
               );
-            } else card.append(node('p', t('iotNoReadings'), 'iot-meta'));
-            gasView.add(card, d, gasReady, data.server_time);
+            } else reading.append(node('p', t('iotNoReadings'), 'iot-meta'));
           } else if (d.latest_reading) {
             const latest = d.latest_reading;
-            card.append(
+            reading.append(
               node('p', t('iotLatest'), 'iot-meta'),
               node(
                 'strong',
@@ -492,18 +565,36 @@ export function createIotReading({ request, opened, getUser }) {
                 'iot-reading',
               ),
             );
-            card.append(
-              node('p', t('iotCurrent') + ': ' + currentText(latest.readings)),
-              node('p', t('iotCaptured') + ': ' + date(latest.captured_at), 'iot-meta'),
+            reading.append(node('p', t('iotCurrent') + ': ' + currentText(latest.readings)));
+          } else reading.append(node('p', t('iotNoReadings'), 'iot-meta'));
+          if (capture) {
+            const sample = node('div', null, 'iot-chips iot-sample');
+            if (freshness) sample.append(freshness);
+            sample.append(capture);
+            reading.append(sample);
+          }
+          const details = node('details', null, 'panel-help iot-device-info');
+          details.open = openInfo.has(d.device_id);
+          const summary = node('summary', t('iotDeviceInfo'));
+          summary.dataset.iotFocus = 'info';
+          details.append(
+            summary,
+            contact,
+            node('p', [d.device_id, d.meter_id + ' / ' + d.meter_profile].join(' · '), 'iot-meta'),
+          );
+          if (timestamp)
+            details.append(node('p', t('iotCaptured') + ': ' + date(timestamp), 'iot-meta'));
+          if (!gas && d.latest_reading?.received_at)
+            details.append(
+              node('p', t('iotReceived') + ': ' + date(d.latest_reading.received_at), 'iot-meta'),
             );
-            if (latest.received_at)
-              card.append(
-                node('p', t('iotReceived') + ': ' + date(latest.received_at), 'iot-meta'),
-              );
-          } else card.append(node('p', t('iotNoReadings'), 'iot-meta'));
-          const read = node('button', null, 'iot-read-now');
+          card.append(details);
+          const actions = node('div', null, 'iot-actions');
+          const read = node('button', null, 'button primary iot-read-now');
           read.type = 'button';
+          read.dataset.iotFocus = 'read';
           const glyph = node('span', '↻', 'iot-read-glyph');
+          glyph.setAttribute('aria-hidden', 'true');
           const label = node('span', t('iotReadNow'), 'iot-read-label');
           const count = node('span', '', 'iot-read-count');
           count.setAttribute('aria-hidden', 'true');
@@ -511,16 +602,16 @@ export function createIotReading({ request, opened, getUser }) {
           fuse(read);
           read.addEventListener('click', () => void requestNow(d.device_id));
           if (!gas && getUser()?.role === 'admin' && data.connection?.manual_refresh_enabled) {
-            card.append(read);
+            actions.append(read);
             controls.push({ d, read, label, count });
             if (d.refresh_pending) hasPending = true;
           }
           if (getUser()?.role === 'admin') {
-            const actions = node('div', null, 'iot-actions');
             const config = iotConnectionConfig(d, cloudEndpoint);
             const connectionButton = node('button', t('iotConnectionJson'), 'button secondary');
             connectionButton.type = 'button';
             connectionButton.dataset.iotAction = 'config';
+            connectionButton.dataset.iotFocus = 'config';
             connectionButton.disabled = managing || !config;
             connectionButton.addEventListener('click', () =>
               download(
@@ -533,6 +624,7 @@ export function createIotReading({ request, opened, getUser }) {
             const editButton = node('button', t('iotEdit'), 'button secondary');
             editButton.type = 'button';
             editButton.dataset.iotAction = 'edit';
+            editButton.dataset.iotFocus = 'edit';
             editButton.disabled = managing || !cardReady || !!d.archived_at;
             editButton.addEventListener('click', () => edit(d));
             actions.append(editButton);
@@ -552,6 +644,7 @@ export function createIotReading({ request, opened, getUser }) {
               const button = node('button', t(labels[action]), 'button secondary');
               button.type = 'button';
               button.dataset.iotAction = action;
+              button.dataset.iotFocus = action;
               button.disabled =
                 managing ||
                 (action === 'revoke' && !d.active) ||
@@ -562,11 +655,16 @@ export function createIotReading({ request, opened, getUser }) {
               });
               actions.append(button);
             }
-            card.append(actions);
           }
-          list.append(card);
+          if (actions.childElementCount) card.append(actions);
+          if (gas) gasView.add(card, d, gasReady, data.server_time);
+          groups[gas ? 'flow' : 'power'].list.append(card);
         }
-        host.append(list);
+        for (const { section, list, count } of Object.values(groups)) {
+          if (!list.childElementCount) continue;
+          count.textContent = String(list.childElementCount);
+          host.append(section);
+        }
         gasView.mounted();
         const wrap = node('div', null, 'iot-scroll'),
           table = node('table', null, 'iot-table');
@@ -599,9 +697,21 @@ export function createIotReading({ request, opened, getUser }) {
         }
         table.append(body);
         wrap.append(table);
-        if (data.readings.length) host.append(wrap);
+        if (data.readings.length) {
+          table.createCaption().textContent = t('iotRecent');
+          wrap.tabIndex = 0;
+          wrap.setAttribute('role', 'region');
+          wrap.setAttribute('aria-label', t('iotRecent'));
+          host.append(wrap);
+        }
         watchPresence(data.server_time);
         paintButtons();
+        if (focusKey) {
+          const target = host.querySelector(
+            `[data-iot-device="${CSS.escape(focusDevice)}"] [data-iot-focus="${focusKey}"]`,
+          );
+          target?.focus({ preventScroll: true });
+        }
         if (controls.length && !document.hidden) buttonTimer = setInterval(paintButtons, 1000);
       }
     } catch (error) {

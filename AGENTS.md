@@ -2,6 +2,8 @@
 
 ## Purpose and current state
 
+- v0.11.64 updates the signed-in workspace and meter presentation, uses the system light/dark preference, and rewrites the operator and maintainer guides. Keep device monitoring separate from operator reports.
+
 - v0.11.62 adds the optional IoT gas turbine flow meter profile. v0.11.63 reports a silent meter on a watched card from recent contact plus stale samples. Use hourly UTC checkpoints and a single latest live sample per device while a viewer renews its lease. Compute hourly standard-volume consumption from consecutive checkpoints in WIB. Mark missing endpoints and ordinary counter drops as gaps. Keep the power wire contract and manual reporting data independent. Migration 013 and its restricted grants must be reviewed and applied explicitly before enabling the server-only gas flag. Use synthetic tests and keep production activation subject to owner approval.
 
 - Requested 2026-11-18, v0.11.60: fix missing gas in monitoring without adding patch modules or rewriting production data. A fresh read-only 14-table production archive was encrypted and read-back verified locally before graph-source changes. Inspection found daily copies with recorded stock points but disabled tank calculation, missing daily refill bundles available in shifts, and canonical +stock-increase report values discarded by graph extraction. Keep private evidence ignored and never transfer operational readings into development, tests, docs or PRs.
@@ -56,7 +58,7 @@
 
 Build a lightweight daily energy reporting website for Midea JRE and UNILAND. Operators enter cumulative readings in a table, review consumption, and copy factory reports or Excel worksheet rows. This is an alpha reporting tool, not a control system or certified industrial product.
 
-Current development milestone: v0.11.63-alpha in package.json. Preserved baseline: v0.1.0-alpha at 8e5bb21aa97344dff5d1c29826f71566b6f870f2. The old package value 2.0.0 was not a tracked stable release. Read CHANGELOG.md and git status before editing; do not assume work in progress is disposable.
+Current development milestone: v0.11.64-alpha in package.json. Preserved baseline: v0.1.0-alpha at 8e5bb21aa97344dff5d1c29826f71566b6f870f2. The old package value 2.0.0 was not a tracked stable release. Read CHANGELOG.md and git status before editing; do not assume work in progress is disposable.
 
 - v0.11.53 follow-up: keep website provisioning suggestions aligned with the reference firmware's currently selectable profiles. Use `schneider-pm5100-dr` for new PM5110 D+R sources; `schneider-pm5100` is legacy Delivered-only and remains only for existing records. Heartbeat can keep a source Connected while live telemetry is gated by an exact selected-profile/uplink-binding match. Source device_id, meter_id and meter_profile are immutable; migrate to D+R using a new unique device_id and newly provisioned key/header, never by relabeling historical readings.
 

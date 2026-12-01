@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="/logo.css" />
     <link
       rel="preload"
-      href="/asset/fonts/OverusedGrotesk-Regular.woff2"
+      href="/asset/fonts/OverusedGrotesk-Variable-Latin.woff2"
       as="font"
       type="font/woff2"
       crossorigin
@@ -142,7 +142,90 @@
           ><img src="/asset/Midea.webp" alt="Midea" /><span class="brand-divider"></span
           ><span data-i18n="workspaceBrand">Energy workspace</span></a
         >
+        <nav
+          id="cloud-actions"
+          class="workspace-nav"
+          aria-label="Workspace"
+          data-i18n-aria-label="workspaceActions"
+          hidden
+        >
+          <a id="open-daily" href="/app" aria-current="page">
+            <span data-panel-icon="file-text" aria-hidden="true"></span>
+            <span data-i18n="navDaily">Daily report</span>
+          </a>
+          <button id="open-iot" type="button" aria-haspopup="dialog">
+            <span data-panel-icon="gauge" aria-hidden="true"></span>
+            <span data-i18n="iotTitle">Smart Meter Reading</span>
+          </button>
+          <button id="open-graphs" type="button" aria-haspopup="dialog">
+            <span data-panel-icon="chart" aria-hidden="true"></span>
+            <span data-i18n="graphs">Graphs</span>
+          </button>
+          <button id="open-history" type="button" aria-haspopup="dialog">
+            <span data-panel-icon="history" aria-hidden="true"></span>
+            <span data-i18n="history">Historian</span>
+          </button>
+          <button id="open-guide" type="button" aria-haspopup="dialog">
+            <span data-panel-icon="help" aria-hidden="true"></span>
+            <span data-i18n="guideOpen">Quick guide</span>
+          </button>
+        </nav>
         <div class="header-tools">
+          <div id="draft-controls" class="save-controls" hidden>
+            <details id="sync-menu" class="header-menu">
+              <summary class="sync-pill">
+                <span class="sync-dot" aria-hidden="true"></span>
+                <span id="sync-pill-text" role="status">Unsaved</span>
+              </summary>
+              <div class="header-popover sync-popover">
+                <p id="save-status">Draft not saved</p>
+                <p id="draft-storage-status" class="small" role="status"></p>
+                <div id="draft-browser-recoveries" class="notice" role="status" hidden></div>
+                <div id="draft-sync-actions" class="notice" hidden>
+                  <button id="draft-retry" class="button secondary" data-i18n="draftRetry">
+                    Retry draft sync
+                  </button>
+                  <button id="draft-load-cloud" class="button secondary" data-i18n="draftLoadCloud">
+                    Load saved draft
+                  </button>
+                  <button id="draft-keep-local" class="button secondary" data-i18n="draftKeepLocal">
+                    Keep this draft
+                  </button>
+                </div>
+                <details class="draft-backup-tools">
+                  <summary data-i18n="backupTitle">Draft backup and restore</summary>
+                  <p class="small" data-i18n="backupHint"></p>
+                  <div class="account-buttons">
+                    <button
+                      id="download-draft-backup"
+                      class="button secondary"
+                      data-i18n="backupDownload"
+                    >
+                      Download draft backup
+                    </button>
+                    <button
+                      id="restore-draft-backup"
+                      class="button secondary"
+                      data-i18n="backupRestore"
+                    >
+                      Restore draft backup
+                    </button>
+                    <input
+                      id="draft-backup-file"
+                      type="file"
+                      accept=".json,application/json"
+                      hidden
+                    />
+                  </div>
+                </details>
+              </div>
+            </details>
+            <button id="save-report" class="button primary" data-i18n-title="accountPrivate">
+              <span class="panel-action-icon" data-panel-icon="save" aria-hidden="true"></span>
+              <span data-i18n="saveReport">Save report</span>
+            </button>
+          </div>
+
           <label class="language-control"
             ><span data-i18n="language">Language</span
             ><select id="language-select" aria-label="Language" data-i18n-aria-label="language">
@@ -167,6 +250,21 @@
               ><span aria-hidden="true"> ↻</span>
             </button>
           </div>
+          <details id="account-session" class="header-menu" hidden>
+            <summary class="account-trigger">
+              <span data-panel-icon="user" aria-hidden="true"></span>
+              <strong id="account-name"></strong>
+            </summary>
+            <div class="header-popover account-popover">
+              <button id="open-users" class="text-button" data-i18n="manageUsers" hidden>
+                Manage accounts
+              </button>
+              <button id="change-password" class="text-button" data-i18n="changePassword">
+                Change password
+              </button>
+              <button id="logout" class="text-button" data-i18n="signOut">Sign out</button>
+            </div>
+          </details>
         </div>
       </header>
       <main class="workspace">
@@ -180,18 +278,7 @@
         </div>
         <div class="page-heading">
           <div>
-            <p class="eyebrow">JRE / UNILAND</p>
             <h1 id="page-title">Daily energy report</h1>
-            <p id="entry-intro" class="intro" hidden>
-              <span data-i18n="intro"
-                >Enter meter readings. Check the results. Copy the daily report.</span
-              >
-            </p>
-          </div>
-          <div id="draft-controls" class="save-controls" hidden>
-            <span aria-live="polite" id="save-status" class="muted" role="status"
-              ><span data-i18n="unsaved">Draft not saved</span></span
-            >
           </div>
         </div>
         <section class="card account-card" aria-labelledby="account-label">
@@ -217,79 +304,6 @@
               <p id="account-hint" class="muted" data-i18n="accountHint">
                 Sign in to enter readings and open your reports. Ask your admin for an account.
               </p>
-            </div>
-            <nav
-              id="cloud-actions"
-              class="account-buttons"
-              aria-label="Workspace"
-              data-i18n-aria-label="workspaceActions"
-              hidden
-            >
-              <button id="save-report" class="button primary" data-i18n-title="accountPrivate">
-                <span class="panel-action-icon" data-panel-icon="save" aria-hidden="true"></span
-                ><span data-i18n="saveReport">Save report</span>
-              </button>
-              <button id="open-iot" class="button secondary" data-i18n="iotTitle">
-                Power Meter Reading
-              </button>
-              <button id="open-graphs" class="button secondary">
-                <svg
-                  class="panel-icon"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M4 19V5m0 14h16M8 14l4-5 4 3 4-7" /></svg
-                ><span data-i18n="graphs">Graphs</span>
-              </button>
-              <button id="open-history" class="button secondary">
-                <svg
-                  class="panel-icon"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M4 6h16v14H4zM8 3v6m8-6v6M4 11h16m-12 4h3m3 0h2" /></svg
-                ><span data-i18n="history">Historian</span>
-              </button>
-              <button id="open-guide" class="button secondary" aria-haspopup="dialog">
-                <svg
-                  class="panel-icon"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M9.2 9a3 3 0 015.6 1.5c0 2-2.8 2-2.8 4M12 18h.01" />
-                  <circle cx="12" cy="12" r="10" /></svg
-                ><span data-i18n="guideOpen">Quick guide</span>
-              </button>
-              <button id="open-users" class="text-button" data-i18n="manageUsers" hidden>
-                Manage accounts
-              </button>
-            </nav>
-            <div id="account-session" class="account-buttons" hidden>
-              <strong id="account-name"></strong
-              ><button id="change-password" class="text-button" data-i18n="changePassword">
-                Change password</button
-              ><button id="logout" class="button secondary" data-i18n="signOut">Sign out</button>
             </div>
           </div>
           <form id="login-form" class="account-form" hidden>
@@ -413,11 +427,6 @@
                   UNILAND <span id="count-uniland">0/34</span>
                 </button>
               </div>
-              <span class="plant-bar-note"
-                ><span data-i18n="automatic"
-                  >Cumulative readings · Calculated automatically</span
-                ></span
-              >
             </div>
             <div class="reading-mode-bar">
               <label
@@ -446,7 +455,6 @@
               <span class="step-number" data-panel-icon="calendar-days" aria-hidden="true"></span>
               <div>
                 <h2><span data-i18n="period">Reading period</span></h2>
-                <p><span data-i18n="readTime">Read around 08:00 WIB</span></p>
               </div>
             </div>
             <label
@@ -476,6 +484,7 @@
                 <span data-i18n="latest">Use latest period</span>
               </button>
             </div>
+            <p id="period-note" class="period-window"></p>
           </section>
           <section
             id="work-period"
@@ -484,7 +493,6 @@
             hidden
           >
             <h2 id="work-period-title" data-i18n="workTitle">Working-hours electricity</h2>
-            <p data-i18n="workHint"></p>
             <div class="graph-toolbar">
               <label
                 ><span data-i18n="workDate">Work date</span
@@ -508,7 +516,7 @@
               </button>
             </div>
           </section>
-          <p class="notice" id="period-note">The report uses the start date.</p>
+
           <p class="notice" id="date-entry-note" role="status" data-i18n="dateEntryPending" hidden>
             Finish the date, then press Enter or leave the date fields. Esc cancels. Readings stay
             unchanged until applied.
@@ -535,40 +543,6 @@
               </div>
               <p id="combined-preview" aria-live="polite"></p>
             </details>
-            <details class="draft-backup-tools">
-              <summary data-i18n="backupTitle">Draft backup and restore</summary>
-              <p class="small" data-i18n="backupHint"></p>
-              <div class="account-buttons">
-                <button
-                  id="download-draft-backup"
-                  class="button secondary"
-                  data-i18n="backupDownload"
-                >
-                  Download draft backup
-                </button>
-                <button
-                  id="restore-draft-backup"
-                  class="button secondary"
-                  data-i18n="backupRestore"
-                >
-                  Restore draft backup
-                </button>
-                <input id="draft-backup-file" type="file" accept=".json,application/json" hidden />
-              </div>
-            </details>
-          </div>
-          <p id="draft-storage-status" class="small" role="status"></p>
-          <div id="draft-browser-recoveries" class="notice" role="status" hidden></div>
-          <div id="draft-sync-actions" class="notice" hidden>
-            <button id="draft-retry" class="button secondary" data-i18n="draftRetry">
-              Retry draft sync
-            </button>
-            <button id="draft-load-cloud" class="button secondary" data-i18n="draftLoadCloud">
-              Load saved draft
-            </button>
-            <button id="draft-keep-local" class="button secondary" data-i18n="draftKeepLocal">
-              Keep this draft
-            </button>
           </div>
           <div id="example-note" class="notice warning" hidden>
             <span data-i18n="exampleNote"
@@ -587,7 +561,6 @@
                         <span data-i18n="readings">Meter readings</span>
                         <span id="table-plant">JRE</span>
                       </h2>
-                      <p><span data-i18n="rawHint">Enter the numbers shown on each meter.</span></p>
                     </div>
                   </div>
                   <button id="open-import" class="text-button">
@@ -652,19 +625,19 @@
                     <span data-i18n="noMatches">No matching equipment.</span>
                   </p>
                 </div>
-                <div class="table-footer">
-                  <span
-                    ><span data-i18n="decimals"
-                      >Comma or dot for decimals. No thousands separators.</span
-                    ></span
-                  ><span><span data-i18n="keyboard">Tab: next column · Enter: next row</span></span>
-                </div>
-                <div class="entry-hint">
-                  <span data-i18n="pasteHint"
-                    >Use - for unavailable data. Paste 1 or 2 Excel columns into a reading cell, in
-                    the order of the visible meters.</span
-                  >
-                </div>
+                <details class="panel-help entry-hint">
+                  <summary data-i18n="entryHelp">Reading entry help</summary>
+                  <ul>
+                    <li data-i18n="decimals">
+                      Use a decimal comma or dot. Omit thousands separators.
+                    </li>
+                    <li data-i18n="keyboard">Tab: next column · Enter: next row</li>
+                    <li data-i18n="pasteHint">
+                      Use - for an unavailable reading. Paste one or two Excel columns in meter
+                      order.
+                    </li>
+                  </ul>
+                </details>
               </section>
               <div class="raw-export-actions raw-export-button">
                 <button id="open-raw-export" class="button secondary">
@@ -1040,17 +1013,15 @@
     ></p>
     <dialog id="iot-dialog" aria-labelledby="iot-title">
       <header>
-        <h2 id="iot-title" data-i18n="iotTitle">Power Meter Reading</h2>
+        <h2 id="iot-title" data-i18n="iotTitle">Smart Meter Reading</h2>
         <button class="button secondary" data-close-dialog="iot-dialog" data-i18n="close">
           Close
         </button>
       </header>
-      <p data-i18n="iotIntro">
-        Device monitoring only. Readings never fill operator tables or reports.
-      </p>
       <div id="iot-management" hidden>
-        <button id="iot-add" type="button" class="button secondary" data-i18n="iotAdd">
-          Add power meter
+        <button id="iot-add" type="button" class="button primary">
+          <span class="panel-action-icon" data-panel-icon="plus" aria-hidden="true"></span>
+          <span data-i18n="iotMeterAdd">Add meter</span>
         </button>
         <form id="iot-device-form" class="iot-editor" hidden>
           <label
@@ -1173,8 +1144,12 @@
       </div>
       <p id="iot-status" role="status" aria-live="polite"></p>
       <div id="iot-data"></div>
-      <details>
-        <summary data-i18n="iotSchedule">Firmware checkpoints</summary>
+      <details class="panel-help iot-help">
+        <summary data-i18n="iotHelp">How meter readings work</summary>
+        <p data-i18n="iotIntro">
+          Device readings are for monitoring and stay separate from reports.
+        </p>
+        <h3 data-i18n="iotSchedule">Firmware checkpoints</h3>
         <p id="iot-schedule"></p>
         <p data-i18n="iotLimit">
           Connected means authenticated contact within 3 minutes, not a working Modbus meter.
