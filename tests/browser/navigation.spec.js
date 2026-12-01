@@ -7,7 +7,7 @@ const operator = {
   mustChangePassword: false,
 };
 
-test('Power Meter Reading supports a protected direct URL and a clear disabled state without device credentials', async ({
+test('Smart Meter Reading supports a protected direct URL and a clear disabled state without device credentials', async ({
   page,
 }) => {
   const state = await setup(page);
@@ -78,7 +78,7 @@ test('manual meter read has compact pending feedback and cannot be spammed from 
   await expect(page.locator('#iot-data')).toHaveText('');
 });
 
-test('Power Meter Reading never fetches private telemetry before login', async ({ page }) => {
+test('Smart Meter Reading never fetches private telemetry before login', async ({ page }) => {
   await setup(page, { signedIn: false });
   let reads = 0;
   await page.route('**/api/iot-readings?**', (r) => {
@@ -243,7 +243,7 @@ test('unconfirmed read requests retain a local cooldown and do not claim a recei
   await expect(button).toBeEnabled();
 });
 
-test('Power Meter Reading renders exact received values as text and filters event kinds', async ({
+test('Smart Meter Reading renders exact received values as text and filters event kinds', async ({
   page,
 }) => {
   const state = await setup(page);
@@ -821,7 +821,8 @@ for (const identityChange of ['session expiry', 'account switch']) {
       contact = new Date(now).toISOString();
       now += 2000;
       await page.clock.fastForward(2000);
-      await expect(live).toContainText('Node online, no new meter reading');
+      await expect(live.locator('.iot-presence[data-state="silent"]')).toHaveText('Meter silent');
+      await expect(live).toContainText('Node online. Check the meter and RS485 link.');
       contact = null;
       now += 2000;
       await page.clock.fastForward(2000);
@@ -1076,6 +1077,7 @@ test('protected initial links wait for sign-in and required password change; log
   await page.locator('[data-close-dialog="history-dialog"]').click();
   await path(page, '/app');
   page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#account-session > summary').click();
   await page.click('#logout');
   await path(page, '/');
   await page.goForward();

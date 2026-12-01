@@ -30,7 +30,6 @@ export function createWorkingHoursPicker({ current, switchMode, changePeriod, co
       $('work-end-time').value = working ? draft.endTime : '';
       $('work-copy-morning').hidden = night;
       $('work-copy-morning').disabled = !working || night || draft.startTime !== '08:00';
-      $('entry-intro').firstElementChild.textContent = t(working ? 'workIntro' : 'intro');
       for (const [side, key] of [
         ['start', 'workMorningReading'],
         ['end', 'workEveningReading'],
@@ -50,7 +49,7 @@ export function createWorkingHoursPicker({ current, switchMode, changePeriod, co
       $('next-day-hint').textContent = t(working ? 'workNextHint' : 'nextHint');
       $('page-title').textContent = working
         ? t(night ? 'nightTitle' : 'workTitle')
-        : 'Daily energy report';
+        : t('dailyTitle');
     },
   };
 }

@@ -247,6 +247,7 @@ test('parent checks group meters, navigate exactly and clear private details on 
   await expect(page.locator('#validation-list .comparison-values')).not.toHaveCount(0);
   await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
   page.on('dialog', (d) => d.accept());
+  await page.locator('#account-session > summary').click();
   await page.locator('#logout').click();
   await expect(page.locator('#report-workspace')).toBeHidden();
   await expect(page.locator('#validation-list')).toBeEmpty();

@@ -1,9 +1,26 @@
+@font-face {
+  font-family: Inter;
+  src: url('/asset/fonts/InterVariable-Latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Overused Grotesk';
+  src: url('/asset/fonts/OverusedGrotesk-Variable-Latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+}
 :root {
-  font-family: Inter, 'Segoe UI', Arial, sans-serif;
+  --font-ui: Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif;
+  --font-display: 'Overused Grotesk', var(--font-ui);
+  font-family: var(--font-ui);
   color: #21363a;
   background: #f4f7f7;
   font-synthesis: none;
   font-size: 16px;
+  line-height: 1.5;
   --teal: #087e82;
   --dark: #075f63;
   --border: #dfe7e7;
@@ -1274,9 +1291,20 @@ dialog textarea {
 
 .header-tools {
   min-width: 0;
+  max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 24px;
+}
+/* A long account name must not push header controls off narrow screens. */
+#account-name {
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 .language-control {
   display: grid;
@@ -1318,6 +1346,9 @@ dialog textarea {
 @media (max-width: 640px) {
   .header-tools {
     gap: 10px;
+  }
+  #account-name {
+    max-width: 7rem;
   }
   .language-control select {
     min-width: 88px;

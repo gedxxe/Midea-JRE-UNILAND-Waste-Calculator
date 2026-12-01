@@ -101,20 +101,23 @@ test('workspace controls fit across languages and preserve entry, period tools a
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(1);
-      for (const id of [
-        'save-report',
-        'open-graphs',
-        'open-history',
-        'open-guide',
-        'open-users',
-        'logout',
-      ]) {
+      for (const id of ['save-report', 'open-graphs', 'open-history', 'open-guide']) {
         const rect = await page.locator('#' + id).boundingBox();
         expect(rect.width).toBeGreaterThan(35);
         expect(rect.height).toBeGreaterThanOrEqual(30);
         expect(rect.x).toBeGreaterThanOrEqual(0);
         expect(rect.x + rect.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
       }
+      await page.locator('#account-session > summary').click();
+      for (const id of ['open-users', 'logout']) {
+        const rect = await page.locator('#' + id).boundingBox();
+        expect(rect.width).toBeGreaterThan(35);
+        expect(rect.height).toBeGreaterThanOrEqual(30);
+        expect(rect.x).toBeGreaterThanOrEqual(0);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(page.viewportSize().width + 1);
+      }
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#account-session > summary')).toBeFocused();
     }
   }
   await page.locator('#language-select').selectOption('en');
@@ -128,10 +131,14 @@ test('workspace controls fit across languages and preserve entry, period tools a
   await page.locator('#combined-period > summary').click();
   await expect(page.locator('#combined-start')).toBeVisible();
   await page.locator('#combined-period > summary').click();
+  await page.locator('#sync-menu > summary').click();
   await page.locator('.draft-backup-tools > summary').click();
   await expect(page.locator('#download-draft-backup')).toBeVisible();
   await page.locator('.draft-backup-tools > summary').click();
   await expect(page.locator('#draft-storage-status')).toBeVisible();
+  // Close the sync popover the way a user does before reaching other header controls.
+  await page.locator('#sync-menu > summary').click();
+  await expect(page.locator('#sync-menu')).not.toHaveAttribute('open', '');
   const start = page.locator('.meter-input[data-row="0"][data-meter="0"][data-side="start"]');
   const end = page.locator('.meter-input[data-row="0"][data-meter="0"][data-side="end"]');
   await start.focus();
@@ -140,13 +147,16 @@ test('workspace controls fit across languages and preserve entry, period tools a
   const a = await start.boundingBox(),
     b = await end.boundingBox();
   expect(Math.abs(a.y - b.y)).toBeLessThan(1);
+  await page.locator('#account-session > summary').click();
   await page.locator('#change-password').click();
   await expect(page.locator('#new-password')).toBeVisible();
   await expect(page.locator('#current-password')).toBeVisible();
+  await page.locator('#account-session > summary').click();
   await page.locator('#change-password').click();
   await page.locator('.page-heading').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('workspace-blue.png') });
   page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#account-session > summary').click();
   await page.locator('#logout').click();
   await expect(page.locator('#report-workspace')).toBeHidden();
   await expect(page.locator('#application-surface')).toHaveAttribute('inert', '');
@@ -210,7 +220,9 @@ test('reading and helper contrast stays readable and workspace motion honors bot
   await page.locator('#application-surface').evaluate((el) => (el.dataset.panelMotion = 'off'));
   await expect(page.locator('#report-workspace')).toHaveCSS('animation-name', 'none');
   await expect(page.locator('#save-report')).toHaveCSS('transition-duration', '0s');
+  await page.locator('#account-session > summary').click();
   await expect(page.locator('#open-users')).toBeHidden();
+  await page.keyboard.press('Escape');
   await page.locator('#water-start').fill('-1');
   await expect(page.locator('#water-start')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#water-status')).toBeVisible();
@@ -222,16 +234,17 @@ test('optional workspace style failure keeps native navigation, entry and auth g
   page,
 }) => {
   const errors = await setup(page, { role: 'operator', theme: false });
-  for (const icon of await page.locator('.panel-icon').all()) {
+  for (const icon of await page.locator('#cloud-actions .panel-svg').all()) {
     const rect = await icon.boundingBox();
-    expect(rect.width).toBeLessThanOrEqual(18);
-    expect(rect.height).toBeLessThanOrEqual(18);
+    expect(rect.width).toBeLessThanOrEqual(20);
+    expect(rect.height).toBeLessThanOrEqual(20);
   }
   const input = page.locator('.meter-input[data-row="0"][data-meter="0"][data-side="end"]');
   await input.fill('1011');
   await expect(input).toHaveValue('1011');
   await expect(page.locator('#report-preview')).toHaveValue(/11/);
   page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#account-session > summary').click();
   await page.locator('#logout').click();
   await expect(page.locator('#report-workspace')).toBeHidden();
   expect(errors).toEqual([]);

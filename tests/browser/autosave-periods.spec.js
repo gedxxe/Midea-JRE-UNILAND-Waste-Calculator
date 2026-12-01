@@ -178,6 +178,7 @@ test('conflicting browser copies require selection and another owner remains pri
     sessionStorage.removeItem(key);
   }, id);
   await page.reload();
+  await page.locator('#sync-menu > summary').click();
   const choices = page.locator('#draft-browser-recoveries');
   await expect(choices).toBeVisible();
   await expect(choices.locator('button')).toHaveCount(2);

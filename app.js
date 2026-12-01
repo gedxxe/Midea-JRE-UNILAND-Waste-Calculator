@@ -49,13 +49,7 @@ import {
   calculateDraft,
   formatRowValue,
 } from './engine.js';
-import {
-  formatNumber,
-  formatSignedNumber,
-  formatReportDate,
-  shiftDate,
-  dayDiff,
-} from './numbers.js';
+import { formatNumber, formatSignedNumber, validDate, shiftDate, dayDiff } from './numbers.js';
 import { buildExcelRow, excelRowToTSV, excelRowPreview } from './excel-row.js';
 import {
   STORAGE_KEY,
@@ -694,28 +688,34 @@ function renderResults() {
   for (const key of ['JRE', 'UNILAND'])
     $('count-' + key.toLowerCase()).textContent =
       `${reports[key].completeRows}/${PLANT_SCHEMAS[key].rows.length}`;
+  const periodDay = (date, includeYear = false) =>
+    validDate(date)
+      ? new Intl.DateTimeFormat(getLanguage() === 'en' ? 'en-GB' : getLanguage(), {
+          timeZone: 'UTC',
+          day: 'numeric',
+          month: 'short',
+          ...(includeYear && { year: 'numeric' }),
+        }).format(new Date(date + 'T00:00:00Z'))
+      : '–';
   $('report-date-label').textContent = current().startDate
-    ? formatReportDate(current().startDate)
+    ? periodDay(current().startDate, true)
     : t('selectPeriod');
   const dateIssue = report.issues.find((i) => i.code.startsWith('DATE_') && i.level !== 'NOTICE');
-  $('period-note').textContent = isWorkingHours(current())
-    ? dateIssue?.message ||
-      t(isNightShift(current()) ? 'nightNotice' : 'workNotice', {
-        date: current().startDate || '-',
-        start: current().startTime || '-',
-        end: current().endTime || '-',
-        endDate: current().endDate || '-',
-      })
-    : dateIssue
-      ? dateIssue.message
-      : dayDiff(current().startDate, current().endDate) > 1
-        ? t('combinedNotice', {
-            days: dayDiff(current().startDate, current().endDate),
-            start: current().startDate,
-            end: current().endDate,
-          })
-        : t('periodNote', { start: current().startDate, end: current().endDate });
-  $('period-note').classList.toggle('warning', !!dateIssue && !!current().startDate);
+  const periodNote = $('period-note');
+  const shifted = isWorkingHours(current());
+  const periodCard = $(shifted ? 'work-period' : 'daily-period');
+  if (periodNote.parentElement !== periodCard) periodCard.append(periodNote);
+  const days = dayDiff(current().startDate, current().endDate);
+  const start = shifted ? current().startTime : '08:00';
+  const end = shifted ? current().endTime : '08:00';
+  periodNote.textContent = dateIssue
+    ? dateIssue.message
+    : t(!shifted && days > 1 ? 'combinedNotice' : 'periodNote', {
+        days,
+        start: periodDay(current().startDate) + ' ' + start,
+        end: periodDay(current().endDate) + ' ' + end,
+      });
+  periodNote.classList.toggle('warning', !!dateIssue && !!current().startDate);
   $('example-note').hidden = !current().isExample;
   $('completion-progress').max = report.calculatedRows.length;
   $('completion-progress').value = report.completeRows;

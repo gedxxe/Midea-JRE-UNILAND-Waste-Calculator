@@ -209,6 +209,7 @@ test('late effect imports cannot reopen welcome or disturb an authenticated work
     await expect(page.locator('.energy-ascii-canvas')).not.toHaveAttribute('data-ready');
     await expect(page.locator('#login-password')).toHaveValue('');
     page.once('dialog', (d) => d.accept());
+    await page.locator('#account-session > summary').click();
     await page.click('#logout');
     await expect(page.locator('#report-workspace')).toBeHidden();
     await expect(page.locator('#welcome-hero')).toBeVisible();

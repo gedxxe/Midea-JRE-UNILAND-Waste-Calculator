@@ -18,6 +18,16 @@ export function createNavigation({ getState, open }) {
   const canEnter = (state) => state.ready && state.user && !state.user.mustChangePassword;
   function title(route) {
     document.title = t(route.title) + ' | Midea';
+    const current = {
+      reading: 'open-daily',
+      iot: 'open-iot',
+      monitoring: 'open-graphs',
+      history: 'open-history',
+    }[route.view];
+    for (const item of $('cloud-actions').children) {
+      if (item.id === current) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
   }
   function write(method, route, parent = null) {
     history[method + 'State']({ meterNavigation: token, parent }, '', route.path);
@@ -101,12 +111,14 @@ export function createNavigation({ getState, open }) {
       }
     });
   window.addEventListener('popstate', sync);
-  document.querySelector('.brand').addEventListener('click', (event) => {
+  const goToReading = (event) => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (!canEnter(getState())) return;
     event.preventDefault();
     if (location.pathname !== reading.path) write('push', reading);
     sync();
-  });
+  };
+  document.querySelector('.brand').addEventListener('click', goToReading);
+  $('open-daily').addEventListener('click', goToReading);
   return { opened, sync };
 }

@@ -163,6 +163,7 @@ test('account drafts, required password change, historian revisions, and logout 
   await expect(gas.locator('[data-gas-temperature]')).toHaveCount(0);
   await page.locator('#save-report').click();
   await expect(page.locator('#toast')).toContainText('saved and verified');
+  await page.locator('#account-session > summary').click();
   await page.locator('#logout').click();
   await expect(page.locator('#report-workspace')).toBeHidden();
   await expect(page.locator('#open-login')).toBeFocused();
@@ -240,6 +241,7 @@ test('admin account creation waits for loading and clears temporary passwords on
     }
   });
   await page.goto('/');
+  await page.locator('#account-session > summary').click();
   await expect(page.locator('#open-users')).toBeVisible();
   await page.locator('#open-users').click();
   await expect(page.locator('#create-user-form button')).toBeDisabled();

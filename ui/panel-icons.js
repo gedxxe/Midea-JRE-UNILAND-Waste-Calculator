@@ -17,6 +17,18 @@ const geometry = {
     ['path', { d: 'm12 14 4-4' }],
     ['path', { d: 'M3.34 19a10 10 0 1 1 17.32 0' }],
   ],
+  zap: [['path', { d: 'M13 2 3 14h9l-1 8L21 10h-9z' }]],
+  plus: [['path', { d: 'M5 12h14M12 5v14' }]],
+  chart: [['path', { d: 'M3 3v18h18M19 9l-5 5-4-4-3 3' }]],
+  history: [['path', { d: 'M3 12a9 9 0 1 1 2.7 6.4M3 3v9h9M12 7v5l4 2' }]],
+  help: [
+    ['circle', { cx: '12', cy: '12', r: '10' }],
+    ['path', { d: 'M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3m.1 4h.01' }],
+  ],
+  user: [
+    ['circle', { cx: '12', cy: '8', r: '4' }],
+    ['path', { d: 'M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2' }],
+  ],
   flame: [
     [
       'path',
@@ -132,7 +144,7 @@ export function panelIcon(name) {
     height: '20',
     fill: 'none',
     stroke: 'currentColor',
-    'stroke-width': '1.8',
+    'stroke-width': '1.75',
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round',
     'aria-hidden': 'true',

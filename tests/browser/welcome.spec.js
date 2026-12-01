@@ -322,6 +322,7 @@ test('ASCII lifecycle recreates Back views and stops behind login and authentica
   await expect(page.locator('#report-workspace')).toBeVisible();
   await still();
   page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#account-session > summary').click();
   await page.click('#logout');
   await expect(page.locator('#open-login')).toBeFocused();
   await expect(ascii).toHaveAttribute('data-ready', 'true');

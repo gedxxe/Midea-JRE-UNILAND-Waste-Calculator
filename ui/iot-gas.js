@@ -170,12 +170,18 @@ export function createIotGasView({ request, canRun, getUser }) {
     const metrics = node('dl', undefined, 'iot-gas-metrics');
     const cells = Object.keys(IOT_GAS_METRICS).map((key) => {
       const value = node('dd', t('iotNotSent'));
-      metrics.append(node('dt', t(IOT_GAS_METRICS[key][0])), value);
+      const metric = node('div');
+      metric.dataset.metric = key;
+      metric.append(node('dt', t(IOT_GAS_METRICS[key][0])), value);
+      metrics.append(metric);
       return [key, value];
     });
+    const heading = node('div', undefined, 'iot-live-heading');
+    const badge = node('span', t('iotGasWaitingChip'), 'iot-presence');
     const age = node('p', t('iotGasWaiting'), 'iot-meta');
     const alarms = node('div', undefined, 'iot-gas-alarms');
-    live.replaceChildren(node('h3', t('iotGasLive')), metrics, age, alarms);
+    heading.append(node('h3', t('iotGasLive')), badge);
+    live.replaceChildren(heading, metrics, age, alarms);
     let sample = null;
     let serverTime = NaN,
       contact = NaN,
@@ -191,8 +197,21 @@ export function createIotGasView({ request, canRun, getUser }) {
       // the node is online but has no fresh Modbus sample (its link_lost case).
       const now = serverTime + performance.now() - clockStart;
       const silent = stale && now - contact < IOT_GAS_SILENT_CONTACT_SECONDS * 1000;
-      age.textContent = Number.isFinite(elapsed)
-        ? t(silent ? 'iotGasMeterSilent' : stale ? 'iotGasStale' : 'iotGasAge', {
+      const hasAge = Number.isFinite(elapsed);
+      const state = !hasAge ? 'unknown' : silent ? 'silent' : stale ? 'stale' : 'live';
+      if (badge.dataset.state !== state) {
+        badge.dataset.state = state;
+        badge.textContent = t(
+          {
+            unknown: 'iotGasWaitingChip',
+            silent: 'iotGasSilentChip',
+            stale: 'iotGasStaleChip',
+            live: 'iotGasLiveChip',
+          }[state],
+        );
+      }
+      age.textContent = hasAge
+        ? t(silent ? 'iotGasMeterSilent' : 'iotGasAge', {
             age: Math.floor(elapsed),
           })
         : t('iotGasWaiting');
@@ -292,6 +311,13 @@ export function createIotGasView({ request, canRun, getUser }) {
     details.id = 'iot-gas-' + device.device_id;
     details.hidden = true;
     button.type = 'button';
+    button.dataset.iotFocus = 'gas-toggle';
+    range.dataset.iotFocus = 'gas-range';
+    day.dataset.iotFocus = 'gas-day';
+    chart.dataset.iotFocus = 'gas-chart';
+    chart.tabIndex = 0;
+    chart.setAttribute('role', 'region');
+    chart.setAttribute('aria-label', t('iotGasHourly'));
     button.setAttribute('aria-controls', details.id);
     button.setAttribute('aria-expanded', 'false');
     button.addEventListener('click', () => {

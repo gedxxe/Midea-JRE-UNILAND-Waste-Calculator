@@ -2,6 +2,15 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.64-alpha - 2026-12-02
+
+- Load the UI font. The workspace declared Inter but never loaded it, so Windows fell back to Segoe UI. Inter (variable, Latin subset) and Overused Grotesk (variable, Latin subset) are now self-hosted under the OFL and shared with the welcome screen. Readings use tabular figures, and the base text size is 16 px.
+- Rename "Power Meter Reading" to "Smart Meter Reading" (EN/ZH/ID) and group its cards under Power meters and Flow meters, each with an icon and a count. Navigation items carry icons.
+- Replace the loose save and recovery lines with one sync status pill. Its menu shows the last account save, browser copies to review, and backup and restore.
+- Tighten the signed-in workspace and use shared colours, surfaces and controls in light and dark appearance. Move reading-entry instructions behind a disclosure.
+- Put meter readings, sample age and status first. Keep device details available on each card, give the hourly gas chart a keyboard-scrollable region, and retain card control focus when readings refresh.
+- Rewrite the operator and maintainer guides around current tasks and keep the existing meter, reporting and storage contracts.
+
 ## v0.11.63-alpha - 2026-12-02
 
 - Show "Node online, no new meter reading" on a watched gas card when samples stop while the node's authenticated contact is recent. The firmware sends live samples only when they are fresh, so a lost meter link appears here, not as a `link_lost` badge. The latest-sample response now includes `contact_at`.

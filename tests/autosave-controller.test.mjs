@@ -23,6 +23,7 @@ async function harness(t, { tombstone = false, journal = false, journalUnchanged
         elements.set(id, {
           hidden: false,
           textContent: '',
+          dataset: {},
           events: {},
           addEventListener(type, handler) {
             this.events[type] = handler;
