@@ -151,6 +151,60 @@
   background: #edf3fa;
 }
 
+.iot-device-card:has(.iot-gas-toggle[aria-expanded='true']) {
+  grid-column: 1 / -1;
+}
+.iot-gas-toggle {
+  margin-top: 1rem;
+}
+.iot-gas-details {
+  margin-top: 1rem;
+}
+.iot-gas-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+.iot-gas-metrics dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.iot-gas-alarms,
+.iot-gas-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.iot-gas-controls label:not([hidden]) {
+  display: grid;
+  gap: 0.4rem;
+}
+.iot-gas-chart {
+  margin-top: 0.75rem;
+}
+.iot-gas-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 600px;
+  max-width: none;
+  font:
+    11px system-ui,
+    sans-serif;
+  fill: #24374b;
+}
+.iot-gas-grid {
+  stroke: #dce5ef;
+}
+.iot-gas-bar {
+  fill: #245abe;
+}
+.iot-gas-alarm,
+.iot-gas-live [data-stale='true'] {
+  color: #815214;
+}
+
 /* Native, compositor-friendly meter read control; no React dependency. */
 .iot-read-now {
   --iot-progress: 0;

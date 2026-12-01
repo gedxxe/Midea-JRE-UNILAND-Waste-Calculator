@@ -12,6 +12,24 @@ export const IOT_SCHEDULE_WIB = [
   '18:30',
   '19:00',
 ];
+export const IOT_GAS_PROFILES = ['gas-turbine'];
+export const isIotGasProfile = (profile) => IOT_GAS_PROFILES.includes(profile);
+export const IOT_GAS_HEARTBEAT_SECONDS = 15;
+export const IOT_GAS_LIVE_SECONDS = 2;
+export const IOT_GAS_RENEW_SECONDS = 20;
+export const IOT_GAS_WATCH_SECONDS = 45;
+// A single open view makes roughly 500 requests per 15-minute window.
+export const IOT_GAS_WATCH_REQUESTS_PER_WINDOW = 3000;
+export const IOT_GAS_HOUR_MS = 3600000;
+export const IOT_GAS_ROLLOVER_NM3 = '100000000';
+export const IOT_GAS_METRICS = {
+  standard_volume_nm3: ['iotGasTotal', 'Nm³'],
+  standard_flow_nm3h: ['iotGasStandard', 'Nm³/h'],
+  actual_flow_m3h: ['iotGasActual', 'm³/h'],
+  pressure_kpa: ['iotGasPressure', 'kPa'],
+  temperature_c: ['iotGasTemperature', '°C'],
+};
+export const IOT_GAS_ALARMS = ['pressure_low', 'pressure_high', 'flow_high', 'link_lost'];
 export const iotIdentifier = (value) =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 export const validIotName = (value) =>
@@ -40,8 +58,12 @@ export function iotConnectionConfig(device, endpoint) {
         device_id: device.device_id,
         meter_id: device.meter_id,
         meter_profile: device.meter_profile,
-        telemetry_interval_seconds: IOT_TELEMETRY_INTERVAL_SECONDS,
-        heartbeat_interval_seconds: IOT_HEARTBEAT_INTERVAL_SECONDS,
+        telemetry_interval_seconds: isIotGasProfile(device.meter_profile)
+          ? IOT_GAS_HOUR_MS / 1000
+          : IOT_TELEMETRY_INTERVAL_SECONDS,
+        heartbeat_interval_seconds: isIotGasProfile(device.meter_profile)
+          ? IOT_GAS_HEARTBEAT_SECONDS
+          : IOT_HEARTBEAT_INTERVAL_SECONDS,
       },
       null,
       2,
@@ -95,6 +117,7 @@ export const IOT_NODE_PROFILES = [
   'acrel-acr',
   'acrel-apm',
   'schneider-pm5100-dr',
+  ...IOT_GAS_PROFILES,
 ];
 export function iotCloudEndpoint(origin) {
   try {
@@ -219,4 +242,122 @@ export function validateIotEvent(value, now = Date.now()) {
           : value[k],
       ]),
   );
+}
+
+export function validateIotGasEvent(value, now = Date.now()) {
+  const invalid = () => {
+    throw Error('INVALID_IOT_EVENT');
+  };
+  const time = (value) => {
+    if (typeof value !== 'string' || !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value))
+      return invalid();
+    const ms = Date.parse(value);
+    if (
+      !Number.isFinite(ms) ||
+      new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
+      ms > now + 300000
+    )
+      return invalid();
+    return ms;
+  };
+  const keys = [
+    'schema_version',
+    'device_id',
+    'meter_id',
+    'meter_profile',
+    'event_type',
+    'captured_at',
+    'quality',
+    'readings',
+  ];
+  const live = value?.event_type === 'live';
+  if (live) keys.push('alarms');
+  else keys.push('event_id', 'scheduled_at', 'started_at');
+  if (
+    !value ||
+    Array.isArray(value) ||
+    value.schema_version !== 1 ||
+    value.quality !== 'valid' ||
+    (!live && value.event_type !== 'checkpoint') ||
+    !['device_id', 'meter_id', 'meter_profile'].every((key) => iotIdentifier(value[key])) ||
+    !isIotGasProfile(value.meter_profile) ||
+    Object.keys(value).some((key) => !keys.includes(key))
+  )
+    return invalid();
+  const captured = time(value.captured_at);
+  const readings = value.readings;
+  if (
+    !readings ||
+    Array.isArray(readings) ||
+    !Object.hasOwn(readings, 'standard_volume_nm3') ||
+    Object.entries(readings).some(
+      ([key, reading]) =>
+        !Object.hasOwn(IOT_GAS_METRICS, key) ||
+        typeof reading !== 'string' ||
+        !(key === 'temperature_c' ? /^-?\d+(?:\.\d{1,6})?$/ : /^\d+(?:\.\d{1,6})?$/).test(reading),
+    )
+  )
+    return invalid();
+  if (live) {
+    if (
+      Object.hasOwn(value, 'alarms') &&
+      (!Array.isArray(value.alarms) ||
+        value.alarms.some((alarm) => !IOT_GAS_ALARMS.includes(alarm)))
+    )
+      return invalid();
+  } else {
+    const scheduled = time(value.scheduled_at),
+      started = time(value.started_at);
+    const eventId = 'gas_' + value.scheduled_at.slice(0, 13).replaceAll('-', '') + 'Z';
+    if (
+      scheduled % IOT_GAS_HOUR_MS ||
+      value.event_id !== eventId ||
+      started < scheduled ||
+      captured < started ||
+      captured - scheduled > 5000 ||
+      captured - started > 2000
+    )
+      return invalid();
+  }
+  return Object.fromEntries(
+    keys
+      .filter((key) => Object.hasOwn(value, key))
+      .map((key) => [
+        key,
+        key === 'readings'
+          ? Object.fromEntries(
+              Object.keys(IOT_GAS_METRICS)
+                .filter((metric) => Object.hasOwn(readings, metric))
+                .map((metric) => [metric, readings[metric]]),
+            )
+          : value[key],
+      ]),
+  );
+}
+
+export function iotGasHourlyConsumption(records, start, modulus = IOT_GAS_ROLLOVER_NM3) {
+  const scale = (text) => {
+    if (typeof text !== 'string' || !/^\d+(?:\.\d{1,6})?$/.test(text)) return null;
+    const [whole, fraction = ''] = text.split('.');
+    return BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0'));
+  };
+  const limit = scale(String(modulus));
+  const totals = new Map(
+    records.map((record) => [Date.parse(record.hour), scale(record.standard_volume_nm3)]),
+  );
+  return Array.from({ length: 24 }, (_, index) => {
+    const hour = start + index * IOT_GAS_HOUR_MS;
+    const before = totals.get(hour),
+      after = totals.get(hour + IOT_GAS_HOUR_MS);
+    if (before == null || after == null) return null;
+    const delta =
+      after >= before
+        ? after - before
+        : limit > 0n && before <= limit && before * 10n > limit * 9n && after * 10n < limit
+          ? limit - before + after
+          : null;
+    if (delta === null) return null;
+    const result = Number(delta) / 1000000;
+    return Number.isFinite(result) ? result : null;
+  });
 }

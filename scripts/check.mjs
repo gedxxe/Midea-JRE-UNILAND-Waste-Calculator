@@ -90,6 +90,7 @@ for (const file of PUBLIC_FILES) {
 // Cumulative air flow, shared utility UI and import feedback add no browser dependency.
 // Adjacent import previews and recorded-daily graph notices reuse existing modules.
 // One locally hosted 106 KB OFL font supplies the sign-in greeting; no animation runtime.
-assert.ok(size < 1360000, `Static assets grew to ${size} bytes; review the footprint.`);
+// Gas cards add viewer polling, an hourly chart, and localized labels.
+assert.ok(size < 1370000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

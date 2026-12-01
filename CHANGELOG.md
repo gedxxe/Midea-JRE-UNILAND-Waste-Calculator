@@ -2,6 +2,13 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.62-alpha - 2026-12-01
+
+- Add the optional gas turbine flow meter profile to IoT. Retain hourly checkpoints and refresh the latest live sample while a signed-in viewer has the gas card open.
+- Chart hourly standard-volume consumption in WIB for a selected day or the previous 24 complete hours. Leave gaps for missing endpoints and counter drops outside the rollover rule.
+- Add migration 013 for one latest sample and one watch deadline per source. Enable gas only after explicit migration and grant verification. Power meter uploads, operator readings and reporting keep their existing paths.
+- Review the allowlisted static asset budget at 1,370,000 bytes for the gas view, chart and translations. Reuse the existing chart scale and keep the browser dependency-free.
+
 ## v0.11.60-alpha - 2026-11-18
 
 - Fill missing working-view daily gas values from saved shifts only when they form an exact, non-overlapping daily partition with matching gas boundaries and compatible refill bundles. Keep manual/unavailable values, conflicts, saved positive results and measured zeros intact. No raw observation, tank selection, report or autosave is rewritten.

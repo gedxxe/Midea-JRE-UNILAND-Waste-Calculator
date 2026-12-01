@@ -4,7 +4,15 @@ import { getPool, transaction } from './db.js';
 import { requireUser, limit, lockUser, audit } from './auth.js';
 import { tokenHash, secretToken } from './password.js';
 import {
+  gasEnabled,
+  iotGasReady,
+  iotGasDeadline,
+  saveIotGasLive,
+  visibleIotSource,
+} from './iot-gas.js';
+import {
   validateIotEvent,
+  validateIotGasEvent,
   validateIotHeartbeat,
   iotIdentifier,
   validIotName,
@@ -15,6 +23,10 @@ import {
   IOT_TELEMETRY_INTERVAL_SECONDS,
   IOT_MANUAL_COOLDOWN_SECONDS,
   IOT_MANUAL_TIMEOUT_SECONDS,
+  IOT_GAS_PROFILES,
+  IOT_GAS_HEARTBEAT_SECONDS,
+  IOT_GAS_LIVE_SECONDS,
+  isIotGasProfile,
 } from '../iot-contract.js';
 
 // Staged rollout: old databases and production remain usable until migration 010
@@ -71,11 +83,17 @@ export function iotIngestHandler(database = getPool, env = process.env) {
         )
       ).rows[0];
       if (budget.hits > 120) return { status: 429, error: 'RATE_LIMITED' };
+      const gas = isIotGasProfile(device.meter_profile);
+      if (gas && !gasEnabled(env)) return { status: 400, error: 'INVALID_IOT_EVENT' };
       let payload;
       try {
         const value = await readBody(req, 16384);
         payload =
-          value?.event_type === 'heartbeat' ? validateIotHeartbeat(value) : validateIotEvent(value);
+          value?.event_type === 'heartbeat'
+            ? validateIotHeartbeat(value)
+            : gas
+              ? validateIotGasEvent(value)
+              : validateIotEvent(value);
       } catch (error) {
         return {
           status: error instanceof HttpError ? error.status : 400,
@@ -88,6 +106,7 @@ export function iotIngestHandler(database = getPool, env = process.env) {
         payload.meter_profile !== device.meter_profile
       )
         return { status: 403, error: 'DEVICE_BINDING_MISMATCH' };
+      if (gas && !(await iotGasReady(client))) return { status: 503, error: 'IOT_GAS_NOT_READY' };
       const touch = async () =>
         (
           await client.query(
@@ -95,6 +114,30 @@ export function iotIngestHandler(database = getPool, env = process.env) {
             [id],
           )
         ).rows[0].last_received_at;
+      if (gas && payload.event_type === 'heartbeat') {
+        const deadline = await iotGasDeadline(client, id);
+        return {
+          status: 200,
+          event_type: 'heartbeat',
+          device_id: id,
+          server_time: await touch(),
+          heartbeat_interval_seconds: IOT_GAS_HEARTBEAT_SECONDS,
+          ...(deadline
+            ? { live_until_utc: deadline, live_interval_seconds: IOT_GAS_LIVE_SECONDS }
+            : {}),
+        };
+      }
+      if (gas && payload.event_type === 'live') {
+        await saveIotGasLive(client, payload);
+        await touch();
+        return {
+          status: 200,
+          event_type: 'live',
+          device_id: id,
+          live_until_utc: await iotGasDeadline(client, id),
+          live_interval_seconds: IOT_GAS_LIVE_SECONDS,
+        };
+      }
       if (payload.event_type === 'heartbeat') {
         const requested = manualEnabled(env)
           ? (
@@ -176,9 +219,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
     const statusOnly = params.get('status_only') === '1';
     // Operators can monitor the admin fleet, but never manage its sources or commands.
     // Keep legacy personal sources and all non-IoT account data owner-scoped.
-    const visibleSource = `(d.owner_id=$1 OR ($2::boolean AND EXISTS (
-      SELECT 1 FROM meter_app.users owner WHERE owner.id=d.owner_id AND owner.active AND owner.role='admin'
-    )))`;
+    const gas = gasEnabled(env);
     const id = params.get('device_id'),
       kind = params.get('event_type');
     if ((id && !iotIdentifier(id)) || (kind && !['telemetry', 'checkpoint'].includes(kind)))
@@ -209,16 +250,18 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
          ${refreshFields}
          FROM meter_app.iot_devices d
          ${refreshJoin}
-         ${latestJoin} WHERE ${visibleSource} AND ($3::boolean OR to_jsonb(d)->>'archived_at' IS NULL) ORDER BY d.device_id LIMIT 100`,
-        [user.id, user.role === 'operator', includeArchived],
+         ${latestJoin} WHERE ${visibleIotSource} AND ($3::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
+         AND ($4::boolean OR d.meter_profile<>ALL($5::text[])) ORDER BY d.device_id LIMIT 100`,
+        [user.id, user.role === 'operator', includeArchived, gas, IOT_GAS_PROFILES],
       )
     ).rows;
     const readings = statusOnly
       ? []
       : (
           await db.query(
-            `SELECT r.event_id,r.device_id,r.captured_at,r.received_at,r.event_type,r.payload FROM meter_app.iot_readings r JOIN meter_app.iot_devices d USING(device_id) WHERE ${visibleSource} AND ($3::text IS NULL OR d.device_id=$3) AND ($4::text IS NULL OR r.event_type=$4) AND ($5::boolean OR to_jsonb(d)->>'archived_at' IS NULL) ORDER BY r.captured_at DESC,r.received_at DESC LIMIT 100`,
-            [user.id, user.role === 'operator', id, kind, includeArchived],
+            `SELECT r.event_id,r.device_id,r.captured_at,r.received_at,r.event_type,r.payload FROM meter_app.iot_readings r JOIN meter_app.iot_devices d USING(device_id) WHERE ${visibleIotSource} AND ($3::text IS NULL OR d.device_id=$3) AND ($4::text IS NULL OR r.event_type=$4) AND ($5::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
+             AND d.meter_profile<>ALL($6::text[]) ORDER BY r.captured_at DESC,r.received_at DESC LIMIT 100`,
+            [user.id, user.role === 'operator', id, kind, includeArchived, IOT_GAS_PROFILES],
           )
         ).rows;
     const serverTime = (await db.query('SELECT clock_timestamp() AS time')).rows[0].time;
@@ -235,6 +278,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         ...connection(env),
         manual_refresh_enabled: user.role === 'admin' && manualEnabled(env),
         card_management_ready: user.role === 'admin' && (await cardManagementReady(db)),
+        ...(gas ? { gas_ready: await iotGasReady(db) } : {}),
       },
     });
   });
@@ -291,6 +335,10 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       if ((['update', 'delete', 'restore'].includes(body.action) || body.display_name) && !ready)
         fail(503, 'IOT_MANAGEMENT_NOT_READY');
       if (body.action === 'create') {
+        if (isIotGasProfile(body.meter_profile)) {
+          if (!gasEnabled(env)) fail(400, 'INVALID_INPUT');
+          if (!(await iotGasReady(client))) fail(503, 'IOT_GAS_NOT_READY');
+        }
         const count = (
           await client.query(
             'SELECT count(*)::int AS count FROM meter_app.iot_devices WHERE owner_id=$1',
@@ -391,11 +439,11 @@ export function iotRefreshHandler(database = getPool, env = process.env) {
       // Serialize per-device changes even when multiple tabs/users request together.
       const device = (
         await client.query(
-          'SELECT active,last_received_at,clock_timestamp() AS server_time FROM meter_app.iot_devices WHERE device_id=$1 AND owner_id=$2 FOR UPDATE',
+          'SELECT active,last_received_at,meter_profile,clock_timestamp() AS server_time FROM meter_app.iot_devices WHERE device_id=$1 AND owner_id=$2 FOR UPDATE',
           [body.device_id, user.id],
         )
       ).rows[0];
-      if (!device) fail(404, 'NOT_FOUND');
+      if (!device || isIotGasProfile(device.meter_profile)) fail(404, 'NOT_FOUND');
       if ((await lockUser(client, user)).role !== 'admin') fail(403, 'FORBIDDEN');
       if (iotPresence(device, new Date(device.server_time).getTime()) !== 'connected')
         return { status: 409, error: 'DEVICE_OFFLINE' };

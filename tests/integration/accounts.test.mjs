@@ -5,6 +5,8 @@ import {
   iotDevicesHandler,
   iotRefreshHandler,
 } from '../../server/iot.js';
+import { iotWatchHandler } from '../../server/iot-gas.js';
+import { gasCheckpoint, gasHeartbeat, gasLive } from '../fixtures/iot-gas.mjs';
 import { tokenHash } from '../../server/password.js';
 import { gasCalibration, GAS_TABLE_VERSION, JRE_GAS_INPUT_VERSION } from '../../gas.js';
 import {
@@ -169,6 +171,296 @@ test('JRE air flow autosaves incomplete readings in every mode and rollback writ
       ).value.snapshot,
       report.value.snapshot,
     );
+  }
+});
+
+test('gas watch, live upserts and hourly history use restricted storage and preserve power sources', async () => {
+  const owner = await login(await seed('admin'));
+  const stranger = await login(await seed('admin'));
+  const viewer = await login(await seed());
+  const gas = 'gas_' + randomUUID();
+  const power = 'power_' + randomUUID();
+  const [plant] = Object.keys(PLANT_SCHEMAS);
+  const bearer = randomBytes(32).toString('base64url');
+  const upload = (body, id = gas) =>
+    call('/api/iot-ingest', {
+      body,
+      headers: { Authorization: 'Bearer ' + bearer, 'X-Device-ID': id },
+    });
+  const watch = (actor = viewer, id = gas) =>
+    call('/api/iot-watch', { actor, body: { device_id: id } });
+  const latest = (actor = viewer) => call('/api/iot-watch?device_id=' + gas, { actor });
+  const hour = '2025-11-30T17:00:00Z';
+  const gasEvent = gasCheckpoint(gas, hour, '99999995');
+  const powerBeat = { ...gasHeartbeat(power), meter_profile: 'fort' };
+  const powerEvent = {
+    ...powerBeat,
+    event_type: 'telemetry',
+    event_id: 'sample_1',
+    quality: 'valid',
+    captured_at: hour,
+    readings: { active_energy_kwh: '1.123456' },
+  };
+  const powerSnapshot = async () =>
+    (
+      await db.query(
+        `SELECT to_jsonb(d) AS device, to_jsonb(r) AS reading FROM meter_app.iot_devices d
+     JOIN meter_app.iot_readings r USING(device_id) WHERE d.device_id=$1`,
+        [power],
+      )
+    ).rows;
+  const operatorSnapshot = async () =>
+    (
+      await db.query(
+        `SELECT jsonb_build_array(
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM meter_app.working_drafts t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM meter_app.period_autosaves t),
+       (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM meter_app.reports t)
+     ) AS snapshots`,
+      )
+    ).rows;
+  try {
+    for (const [id, profile] of [
+      [gas, 'gas-turbine'],
+      [power, 'fort'],
+    ])
+      await db.query(
+        'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
+        [id, owner.id, plant, 'meter_1', profile, tokenHash(bearer)],
+      );
+    assert.equal((await upload(gasHeartbeat(gas))).status, 400);
+    assert.equal((await watch()).status, 404);
+    assert.equal(
+      (await call('/api/iot-readings', { actor: owner })).value.connection.gas_ready,
+      undefined,
+    );
+    const beforePower = await upload(powerBeat, power);
+    assert.deepEqual(Object.keys(beforePower.value), [
+      'event_type',
+      'device_id',
+      'server_time',
+      'heartbeat_interval_seconds',
+    ]);
+    assert.equal(beforePower.value.heartbeat_interval_seconds, 60);
+    assert.equal((await upload(powerEvent, power)).status, 201);
+    const powerBeforeGas = await powerSnapshot();
+    const operatorsBeforeGas = await operatorSnapshot();
+    assert.deepEqual(await migrate(db), []);
+    assert.deepEqual(await powerSnapshot(), powerBeforeGas);
+
+    env.IOT_GAS_ENABLED = '1';
+    await db.query('ALTER TABLE meter_app.iot_gas_watch RENAME TO iot_gas_watch_unavailable_test');
+    try {
+      assert.equal(
+        (await call('/api/iot-readings', { actor: owner })).value.connection.gas_ready,
+        false,
+      );
+      assert.equal((await watch()).value.error, 'IOT_GAS_NOT_READY');
+      assert.equal((await upload(gasHeartbeat(gas))).value.error, 'IOT_GAS_NOT_READY');
+    } finally {
+      await db.query(
+        'ALTER TABLE meter_app.iot_gas_watch_unavailable_test RENAME TO iot_gas_watch',
+      );
+    }
+    const listing = await call('/api/iot-readings', { actor: owner });
+    assert.equal(listing.value.connection.gas_ready, true);
+    assert.ok(listing.value.devices.some(({ device_id }) => device_id === gas));
+    assert.equal((await upload({ ...gasEvent, device_id: power }, power)).status, 400);
+    const powerAfterRejectedUpload = await powerSnapshot();
+    assert.deepEqual(powerAfterRejectedUpload, [
+      {
+        device: { ...powerBeforeGas[0].device, hits: powerBeforeGas[0].device.hits + 1 },
+        reading: powerBeforeGas[0].reading,
+      },
+    ]);
+    assert.equal(
+      (await upload({ ...powerEvent, device_id: gas, meter_profile: 'gas-turbine' })).status,
+      400,
+    );
+    assert.equal((await watch(stranger)).status, 404);
+    assert.equal((await latest(stranger)).status, 404);
+    assert.equal((await watch(viewer, power)).status, 404);
+    assert.equal((await call('/api/iot-watch', { body: { device_id: gas } })).status, 401);
+    assert.equal(
+      (
+        await call('/api/iot-watch', {
+          actor: viewer,
+          body: { device_id: gas },
+          headers: { Origin: 'https://other.example' },
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await call('/api/iot-watch', {
+          actor: viewer,
+          body: { device_id: gas, live_until: 200 },
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await call('/api/iot-refresh', { actor: owner, body: { device_id: gas } })).status,
+      404,
+    );
+    const idle = await upload(gasHeartbeat(gas));
+    assert.equal(idle.value.heartbeat_interval_seconds, 15);
+    assert.equal(idle.value.live_until_utc, undefined);
+    assert.equal(idle.value.live_interval_seconds, undefined);
+    assert.equal(idle.value.refresh_after_utc, undefined);
+
+    const lease = await watch();
+    assert.equal(lease.status, 200);
+    assert.equal(lease.value.live_interval_seconds, 2);
+    const leaseTime = (
+      await db.query(
+        `SELECT
+      floor(extract(epoch FROM live_until))::int AS deadline,
+      extract(epoch FROM live_until-clock_timestamp())::float AS remaining
+      FROM meter_app.iot_gas_watch WHERE device_id=$1`,
+        [gas],
+      )
+    ).rows[0];
+    assert.equal(lease.value.live_until_utc, leaseTime.deadline);
+    assert.ok(leaseTime.remaining > 43 && leaseTime.remaining <= 45);
+    const watched = await upload(gasHeartbeat(gas));
+    assert.equal(watched.value.live_until_utc, lease.value.live_until_utc);
+    assert.equal(watched.value.live_interval_seconds, 2);
+
+    const first = gasLive(gas, '2025-12-01T05:00:00Z');
+    const second = {
+      ...gasLive(gas, '2025-12-01T05:00:02Z'),
+      readings: { standard_volume_nm3: '71.000001' },
+      alarms: ['pressure_high'],
+    };
+    const liveAck = await upload(first);
+    assert.deepEqual(liveAck, {
+      status: 200,
+      cookie: undefined,
+      value: { event_type: 'live', device_id: gas, ...lease.value },
+    });
+    assert.equal((await upload(second)).status, 200);
+    assert.equal((await upload(first)).status, 200);
+    const sample = (await latest()).value.latest;
+    assert.equal(Date.parse(sample.captured_at), Date.parse(second.captured_at));
+    assert.deepEqual(sample.readings, second.readings);
+    assert.deepEqual(sample.alarms, second.alarms);
+    assert.equal(
+      (await db.query('SELECT * FROM meter_app.iot_gas_live WHERE device_id=$1', [gas])).rowCount,
+      1,
+    );
+    assert.equal(
+      (await db.query('SELECT * FROM meter_app.iot_readings WHERE device_id=$1', [gas])).rowCount,
+      0,
+    );
+    await db.query(
+      "UPDATE meter_app.iot_gas_watch SET live_until=clock_timestamp()-interval '1 second' WHERE device_id=$1",
+      [gas],
+    );
+    assert.equal((await upload(second)).value.live_until_utc, 0);
+    assert.equal((await upload(gasHeartbeat(gas))).value.live_until_utc, undefined);
+    const renewal = await watch();
+    assert.equal(renewal.status, 200);
+    assert.ok(renewal.value.live_until_utc >= lease.value.live_until_utc);
+
+    assert.equal((await upload(gasEvent)).status, 201);
+    assert.deepEqual((await upload(gasEvent)).value, {
+      event_id: gasEvent.event_id,
+      duplicate: true,
+    });
+    assert.equal(
+      (await upload({ ...gasEvent, readings: { standard_volume_nm3: '9' } })).status,
+      409,
+    );
+    for (const [time, total] of [
+      ['2025-11-30T18:00:00Z', '5'],
+      ['2025-11-30T19:00:00Z', '5'],
+      ['2025-11-30T20:00:00Z', '2'],
+      ['2025-11-30T22:00:00Z', '8'],
+    ])
+      assert.equal((await upload(gasCheckpoint(gas, time, total))).status, 201);
+    const historyPath = '/api/iot-watch?device_id=' + gas;
+    const history = await call(historyPath + '&day=2025-12-01', { actor: viewer });
+    assert.equal(history.status, 200);
+    assert.equal(history.value.start, '2025-11-30T17:00:00.000Z');
+    assert.equal(history.value.consumption_nm3.length, 24);
+    assert.deepEqual(history.value.consumption_nm3.slice(0, 6), [10, 0, null, null, null, null]);
+    env.IOT_GAS_ROLLOVER_NM3 = '100000010';
+    assert.equal(
+      (await call(historyPath + '&day=2025-12-01', { actor: viewer })).value.consumption_nm3[0],
+      20,
+    );
+    assert.equal(
+      (await call(historyPath + '&previous=1', { actor: viewer })).value.consumption_nm3.length,
+      24,
+    );
+    assert.equal((await call(historyPath + '&day=2025-02-30', { actor: viewer })).status, 400);
+    assert.equal((await call(historyPath + '&day=2025-12-01', { actor: stranger })).status, 404);
+    assert.ok(
+      (await call('/api/iot-readings', { actor: viewer })).value.readings.every(
+        (row) => row.device_id !== gas,
+      ),
+    );
+
+    await db.query(
+      'UPDATE meter_app.iot_devices SET hits=120,window_start=now() WHERE device_id=$1',
+      [gas],
+    );
+    assert.equal((await upload(second)).status, 429);
+    assert.deepEqual(await powerSnapshot(), powerAfterRejectedUpload);
+    assert.deepEqual(await operatorSnapshot(), operatorsBeforeGas);
+    const powerAfter = await upload(powerBeat, power);
+    delete powerAfter.value.server_time;
+    delete beforePower.value.server_time;
+    assert.deepEqual(powerAfter, beforePower);
+    await db.query(
+      'UPDATE meter_app.iot_devices SET active=false,archived_at=now() WHERE device_id=$1',
+      [gas],
+    );
+    assert.equal((await watch()).status, 404);
+    assert.equal((await latest()).status, 404);
+    assert.equal((await call(historyPath + '&day=2025-12-01', { actor: viewer })).status, 404);
+  } finally {
+    delete env.IOT_GAS_ENABLED;
+    delete env.IOT_GAS_ROLLOVER_NM3;
+    await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=ANY($1)', [[gas, power]]);
+    await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1)', [[gas, power]]);
+  }
+});
+
+test('migration 013 records both gas tables and grants only operational columns to the runtime role', async () => {
+  assert.equal(
+    (
+      await db.query(
+        "SELECT 1 FROM meter_app.migrations WHERE name='013_iot_gas_live.sql' AND length(checksum)=64",
+      )
+    ).rowCount,
+    1,
+  );
+  assert.deepEqual(await migrate(db), []);
+  if (runtime === db) return;
+  for (const [table, mutable] of [
+    ['iot_gas_live', ['captured_at', 'received_at', 'readings', 'alarms']],
+    ['iot_gas_watch', ['live_until']],
+  ]) {
+    const permissions = (
+      await runtime.query(
+        `SELECT has_table_privilege($1,'SELECT,INSERT') AS table_access,
+        has_table_privilege($1,'UPDATE,DELETE,TRUNCATE') AS broad_write,
+        has_column_privilege($1,'device_id','UPDATE') AS id_write,
+        has_schema_privilege('meter_app','CREATE') AS ddl,
+        (SELECT bool_and(has_column_privilege($1, name,'UPDATE')) FROM unnest($2::text[]) AS name) AS updates`,
+        ['meter_app.' + table, mutable],
+      )
+    ).rows[0];
+    assert.deepEqual(permissions, {
+      table_access: true,
+      broad_write: false,
+      id_write: false,
+      ddl: false,
+      updates: true,
+    });
   }
 });
 
@@ -1522,6 +1814,7 @@ test('working drafts replace partial entries without report revisions and reject
 let server, origin, admin, operator, other, reportId;
 const routes = {
   '/api/iot-refresh': iotRefreshHandler(() => runtime, env),
+  '/api/iot-watch': iotWatchHandler(() => runtime, env),
   '/api/iot-devices': iotDevicesHandler(() => runtime, env),
   '/api/iot-ingest': iotIngestHandler(() => runtime, env),
   '/api/iot-readings': iotReadingsHandler(() => runtime, env),
