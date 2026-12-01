@@ -3,6 +3,7 @@ import iotIngest from '../api/iot-ingest.js';
 import iotReadings from '../api/iot-readings.js';
 import iotDevices from '../api/iot-devices.js';
 import iotRefresh from '../api/iot-refresh.js';
+import iotWatch from '../api/iot-watch.js';
 import graphs from '../api/graphs.js';
 import { PUBLIC_FILES } from './assets.mjs';
 import { routeForPath } from '../routes.js';
@@ -27,6 +28,7 @@ const api = {
   '/api/iot-readings': iotReadings,
   '/api/iot-devices': iotDevices,
   '/api/iot-refresh': iotRefresh,
+  '/api/iot-watch': iotWatch,
   '/api/graphs': graphs,
   '/api/drafts': drafts,
   '/api/time': time,

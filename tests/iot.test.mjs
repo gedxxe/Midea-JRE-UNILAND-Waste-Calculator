@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { gasCheckpoint, gasHeartbeat, gasLive } from './fixtures/iot-gas.mjs';
+import { iotGasDeadline, iotWatchHandler, saveIotGasLive } from '../server/iot-gas.js';
+import { iotGasHourlyConsumption, validateIotGasEvent } from '../iot-contract.js';
 import { validateIotEvent as validateEvent } from '../iot-contract.js';
 import { iotCloudEndpoint, iotNodeConfig, IOT_NODE_PROFILES } from '../iot-contract.js';
 import { validateIotHeartbeat, iotPresence } from '../iot-contract.js';
@@ -319,4 +323,214 @@ test('manual refresh endpoint fails closed for GET and is unavailable until enab
   assert.equal(await result({ method: 'GET', headers: {} }), 405);
   assert.equal(await result({ method: 'POST', headers: {} }), 503);
   assert.equal(used, false);
+});
+
+test('legacy power readings keep their fixed retry bytes and reject all gas metrics', () => {
+  const wire =
+    '{"schema_version":1,"event_id":"sample_1","device_id":"test_device","meter_id":"meter_1","meter_profile":"fort","event_type":"checkpoint","captured_at":"2026-11-05T01:00:02Z","quality":"valid","readings":{"active_energy_kwh":"123.000001"},"scheduled_at":"2026-11-05T01:00:00Z","started_at":"2026-11-05T01:00:01Z"}';
+  const actual = JSON.stringify(validateIotEvent(event()));
+  assert.equal(actual, wire);
+  assert.equal(
+    createHash('sha256').update(actual).digest('hex'),
+    createHash('sha256').update(wire).digest('hex'),
+  );
+  for (const key of Object.keys(gasLive('test_device', '2026-11-05T01:00:00Z').readings))
+    assert.throws(
+      () =>
+        validateIotEvent({
+          ...event(),
+          readings: { ...event().readings, [key]: '1' },
+        }),
+      /INVALID_IOT_EVENT/,
+    );
+});
+
+test('gas checkpoints accept every whole UTC hour and require the matching event ID and capture window', () => {
+  const now = Date.parse('2026-12-02T00:00:00Z');
+  for (let hour = 0; hour < 24; hour++) {
+    const time = '2026-12-01T' + String(hour).padStart(2, '0') + ':00:00Z';
+    const checkpoint = gasCheckpoint('gas_source', time);
+    assert.deepEqual(validateIotGasEvent(checkpoint, now), checkpoint);
+  }
+  const good = gasCheckpoint('gas_source', '2026-12-01T05:00:00Z');
+  for (const change of [
+    gasCheckpoint('gas_source', '2026-12-01T05:30:00Z'),
+    { event_id: 'gas_20261201T07Z' },
+    { started_at: '2026-12-01T04:59:59Z' },
+    { started_at: '2026-12-01T05:00:04Z', captured_at: '2026-12-01T05:00:06Z' },
+    { captured_at: '2026-12-01T05:00:03Z' },
+    { alarms: ['link_lost'] },
+  ])
+    assert.throws(() => validateIotGasEvent({ ...good, ...change }, now), /INVALID_IOT_EVENT/);
+  assert.throws(() => validateIotGasEvent(event(), now), /INVALID_IOT_EVENT/);
+});
+
+test('gas live permits signed temperature and measured zero and rejects hybrid or malformed bodies', () => {
+  const now = Date.parse('2026-12-01T05:00:00Z');
+  const live = gasLive('gas_source', '2026-12-01T05:00:00Z');
+  assert.deepEqual(validateIotGasEvent(live, now), live);
+  const reordered = Object.fromEntries(Object.entries(live).reverse());
+  reordered.readings = Object.fromEntries(Object.entries(live.readings).reverse());
+  assert.equal(
+    JSON.stringify(validateIotGasEvent(reordered, now)),
+    JSON.stringify(validateIotGasEvent(live, now)),
+  );
+  const readings = live.readings;
+  for (const change of [
+    { readings: {} },
+    { readings: { ...readings, active_energy_kwh: '1' } },
+    { readings: { ...readings, current_a: '1' } },
+    { readings: { ...readings, actual_flow_m3h: '-1' } },
+    { readings: { ...readings, pressure_kpa: '-0' } },
+    { readings: { ...readings, temperature_c: '-1.0000001' } },
+    { readings: { ...readings, temperature_c: '1e2' } },
+    { readings: { ...readings, standard_volume_nm3: 70 } },
+    { readings: { ...readings, standard_volume_nm3: '1,2' } },
+    { event_id: 'unused' },
+    { scheduled_at: live.captured_at },
+    { started_at: live.captured_at },
+    { alarms: ['unknown'] },
+    { alarms: 'link_lost' },
+  ])
+    assert.throws(() => validateIotGasEvent({ ...live, ...change }, now), /INVALID_IOT_EVENT/);
+  assert.throws(() => validateIotEvent(live), /INVALID_IOT_EVENT/);
+});
+
+test('gas hourly consumption keeps measured zero, exact small deltas and gaps at both missing endpoints and counter drops', () => {
+  const start = Date.parse('2026-11-30T17:00:00Z');
+  const results = iotGasHourlyConsumption(
+    ['99999999.999999', '0.000001', '0.000001', '5.000001', '2', null, '3'].flatMap((total, i) =>
+      total === null
+        ? []
+        : [
+            {
+              hour: new Date(start + i * 3600000).toISOString(),
+              standard_volume_nm3: total,
+            },
+          ],
+    ),
+    start,
+  );
+  assert.equal(results.length, 24);
+  assert.deepEqual(results.slice(0, 7), [0.000002, 0, 5, null, null, null, null]);
+  for (const [before, after, expected] of [
+    ['90', '8', null],
+    ['91', '10', null],
+    ['91', '9', 18],
+  ]) {
+    const records = [before, after].map((total, i) => ({
+      hour: new Date(start + i * 3600000).toISOString(),
+      standard_volume_nm3: total,
+    }));
+    assert.equal(iotGasHourlyConsumption(records, start, '100')[0], expected);
+  }
+});
+
+test('gas live persistence writes only the latest row and expired watches give a past deadline', async () => {
+  const calls = [];
+  const db = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [] };
+    },
+  };
+  const sample = gasLive('gas_source', '2026-12-01T05:00:00Z');
+  await saveIotGasLive(db, sample);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /INSERT INTO meter_app\.iot_gas_live/);
+  assert.doesNotMatch(calls[0].sql, /iot_readings/);
+  assert.deepEqual(calls[0].values, [
+    sample.device_id,
+    sample.captured_at,
+    sample.readings,
+    sample.alarms,
+  ]);
+  assert.equal(await iotGasDeadline(db, sample.device_id), 0);
+  assert.match(calls[1].sql, /live_until>clock_timestamp/);
+  assert.equal(
+    await iotGasDeadline(
+      { query: async () => ({ rows: [{ deadline: '1796097600' }] }) },
+      sample.device_id,
+    ),
+    1796097600,
+  );
+  const res = { setHeader() {}, end() {} };
+  await iotWatchHandler(() => assert.fail('database access when off'), { IOT_ENABLED: '1' })(
+    { method: 'GET', headers: {} },
+    res,
+  );
+  assert.equal(res.statusCode, 404);
+});
+
+test('only gas heartbeat and live acknowledgments carry watch instructions', async () => {
+  const send = async (profile, body, deadline, hits = 1) => {
+    const queries = [];
+    const client = {
+      async query(sql) {
+        queries.push(sql);
+        if (sql.startsWith('SELECT d.*'))
+          return { rows: [{ meter_profile: profile, meter_id: body.meter_id }] };
+        if (sql.includes('RETURNING hits')) return { rows: [{ hits }] };
+        if (sql.includes('has_table_privilege')) return { rows: [{ ready: true }] };
+        if (sql.includes('AS deadline')) return { rows: deadline ? [{ deadline }] : [] };
+        if (sql.includes('RETURNING last_received_at'))
+          return { rows: [{ last_received_at: '2025-12-01T05:00:00Z' }] };
+        return { rows: [] };
+      },
+      release() {},
+    };
+    const res = {
+      setHeader() {},
+      end(data) {
+        this.body = JSON.parse(data);
+      },
+    };
+    const handler = iotIngestHandler(() => ({ connect: async () => client }), {
+      IOT_ENABLED: '1',
+      IOT_GAS_ENABLED: '1',
+    });
+    await handler(
+      {
+        method: 'POST',
+        body,
+        headers: {
+          'x-device-id': body.device_id,
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + 'k'.repeat(43),
+        },
+      },
+      res,
+    );
+    return { status: res.statusCode, body: res.body, queries };
+  };
+  const beat = gasHeartbeat('gas_source');
+  const power = await send('fort', { ...beat, meter_profile: 'fort' }, '1796097600');
+  assert.deepEqual(power.body, {
+    event_type: 'heartbeat',
+    device_id: beat.device_id,
+    server_time: '2025-12-01T05:00:00Z',
+    heartbeat_interval_seconds: 60,
+  });
+  assert.ok(power.queries.every((sql) => !sql.includes('iot_gas')));
+  const idle = await send('gas-turbine', beat);
+  assert.deepEqual(idle.body, { ...power.body, heartbeat_interval_seconds: 15 });
+  const watched = await send('gas-turbine', beat, '1796097600');
+  assert.deepEqual(watched.body, {
+    ...idle.body,
+    live_until_utc: 1796097600,
+    live_interval_seconds: 2,
+  });
+  const live = gasLive(beat.device_id, '2025-12-01T05:00:00Z');
+  const accepted = await send('gas-turbine', live);
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(accepted.body, {
+    event_type: 'live',
+    device_id: beat.device_id,
+    live_until_utc: 0,
+    live_interval_seconds: 2,
+  });
+  assert.ok(accepted.queries.every((sql) => !sql.includes('iot_readings')));
+  const limited = await send('gas-turbine', live, '1796097600', 121);
+  assert.equal(limited.status, 429);
+  assert.ok(limited.queries.every((sql) => !sql.includes('iot_gas')));
 });
