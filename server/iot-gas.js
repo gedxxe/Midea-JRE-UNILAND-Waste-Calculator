@@ -52,7 +52,7 @@ export async function saveIotGasLive(db, payload) {
      VALUES($1,$2,$3,$4)
      ON CONFLICT(device_id) DO UPDATE SET captured_at=EXCLUDED.captured_at,
        received_at=EXCLUDED.received_at,readings=EXCLUDED.readings,alarms=EXCLUDED.alarms
-     WHERE meter_app.iot_gas_live.captured_at<EXCLUDED.captured_at`,
+     WHERE meter_app.iot_gas_live.captured_at<=EXCLUDED.captured_at`,
     [payload.device_id, payload.captured_at, payload.readings, payload.alarms || []],
   );
 }
@@ -143,7 +143,8 @@ export function iotWatchHandler(database = getPool, env = process.env) {
     }
     const result = await db.query(
       `SELECT (SELECT to_jsonb(l)-'device_id' FROM meter_app.iot_gas_live l
-               WHERE l.device_id=d.device_id) AS latest,clock_timestamp() AS server_time
+               WHERE l.device_id=d.device_id) AS latest,d.last_received_at AS contact_at,
+              clock_timestamp() AS server_time
        ${gasSource} AND d.active`,
       scope(user, id),
     );

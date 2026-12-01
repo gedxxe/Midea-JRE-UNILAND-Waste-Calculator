@@ -7,6 +7,7 @@ import {
   IOT_GAS_LIVE_SECONDS,
   IOT_GAS_METRICS,
   IOT_GAS_RENEW_SECONDS,
+  IOT_GAS_SILENT_CONTACT_SECONDS,
   formatIotReading,
 } from '../iot-contract.js';
 
@@ -177,6 +178,7 @@ export function createIotGasView({ request, canRun, getUser }) {
     live.replaceChildren(node('h3', t('iotGasLive')), metrics, age, alarms);
     let sample = null;
     let serverTime = NaN,
+      contact = NaN,
       clockStart = NaN,
       interval = IOT_GAS_LIVE_SECONDS;
     let renewBackoff = 0;
@@ -185,8 +187,14 @@ export function createIotGasView({ request, canRun, getUser }) {
       const captured = Date.parse(sample?.captured_at);
       const elapsed = Math.max(0, (serverTime + performance.now() - clockStart - captured) / 1000);
       const stale = elapsed > 3 * interval + 5;
+      // Authenticated contact keeps arriving while the meter itself is silent:
+      // the node is online but has no fresh Modbus sample (its link_lost case).
+      const now = serverTime + performance.now() - clockStart;
+      const silent = stale && now - contact < IOT_GAS_SILENT_CONTACT_SECONDS * 1000;
       age.textContent = Number.isFinite(elapsed)
-        ? t(stale ? 'iotGasStale' : 'iotGasAge', { age: Math.floor(elapsed) })
+        ? t(silent ? 'iotGasMeterSilent' : stale ? 'iotGasStale' : 'iotGasAge', {
+            age: Math.floor(elapsed),
+          })
         : t('iotGasWaiting');
       age.dataset.stale = String(stale);
     }
@@ -227,6 +235,7 @@ export function createIotGasView({ request, canRun, getUser }) {
         if (!current()) return;
         sample = data.latest;
         serverTime = Date.parse(data.server_time);
+        contact = Date.parse(data.contact_at);
         clockStart = performance.now();
         if (
           Number.isInteger(data.live_interval_seconds) &&

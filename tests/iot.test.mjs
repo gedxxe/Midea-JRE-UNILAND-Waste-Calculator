@@ -439,6 +439,9 @@ test('gas live persistence writes only the latest row and expired watches give a
   assert.equal(calls.length, 1);
   assert.match(calls[0].sql, /INSERT INTO meter_app\.iot_gas_live/);
   assert.doesNotMatch(calls[0].sql, /iot_readings/);
+  // A repost of the same capture second (e.g. a changed alarm set) still replaces the row;
+  // only an older capture is ignored.
+  assert.match(calls[0].sql, /captured_at<=EXCLUDED\.captured_at/);
   assert.deepEqual(calls[0].values, [
     sample.device_id,
     sample.captured_at,

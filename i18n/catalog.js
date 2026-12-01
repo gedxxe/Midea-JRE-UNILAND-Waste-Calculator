@@ -282,6 +282,11 @@ export const catalog = {
     '读数过期 · 采集于 {age} 秒前',
     'Data lama · direkam {age} dtk lalu',
   ],
+  iotGasMeterSilent: [
+    'Node online, no new meter reading for {age} s · check the meter and RS485 link',
+    '节点在线，仪表已 {age} 秒无新读数 · 请检查仪表与 RS485 线路',
+    'Node online, meter belum mengirim data baru selama {age} dtk · periksa meter dan jalur RS485',
+  ],
   iotGasPressureLow: ['Low pressure', '压力低', 'Tekanan rendah'],
   iotGasPressureHigh: ['High pressure', '压力高', 'Tekanan tinggi'],
   iotGasFlowHigh: ['High flow', '流量高', 'Aliran tinggi'],
