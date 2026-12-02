@@ -1,9 +1,7 @@
 import { test, expect, modernWorkspace } from './fixtures.js';
 import { excelWorkspace } from '../fixtures/excel-periods.mjs';
 
-test('signed-in daily report, meter fleet and dialogs fit in both appearances', async ({
-  page,
-}, info) => {
+test('signed-in workspace stays light under a dark system preference', async ({ page }, info) => {
   const baseline = false;
   await page.setViewportSize(
     info.project.name === 'desktop' ? { width: 1440, height: 900 } : { width: 390, height: 844 },
@@ -174,10 +172,28 @@ test('signed-in daily report, meter fleet and dialogs fit in both appearances', 
   await page.locator('#language-select').selectOption('zh-CN');
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.evaluate(() => scrollTo(0, 0));
-  await screenshot('daily-zh-dark');
+  // The workspace is light only; a dark system preference must not darken it.
+  const lightness = (selector, property) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element, name) => {
+        const [r, g, b] = getComputedStyle(element)[name].match(/\d+/g).map(Number);
+        return (r + g + b) / 3;
+      }, property);
+  expect(await lightness('body', 'backgroundColor')).toBeGreaterThan(200);
+  expect(await lightness('#page-title', 'color')).toBeLessThan(90);
+  await screenshot('daily-zh-dark-preference');
   await page.locator('#open-iot').click();
   if (!baseline) await expect(page.getByRole('heading', { name: '智能仪表读数' })).toBeVisible();
   await expect(page.locator('.iot-device-card')).toHaveCount(2);
-  await screenshot('meter-fleet-zh-dark');
+  expect(await lightness('#iot-dialog', 'backgroundColor')).toBeGreaterThan(200);
+  expect(await lightness('.iot-reading', 'color')).toBeLessThan(160);
+  await screenshot('meter-fleet-zh-dark-preference');
+  await page.locator('[data-close-dialog="iot-dialog"]').click();
+  await page.locator('#open-graphs').click();
+  await expect(page.locator('#graphs-dialog')).toBeVisible();
+  expect(await lightness('#graphs-dialog', 'backgroundColor')).toBeGreaterThan(200);
+  await screenshot('graphs-zh-dark-preference');
   expect(errors).toEqual([]);
 });
