@@ -174,10 +174,13 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   await page.evaluate(() => scrollTo(0, 0));
   // The workspace is light only; a dark system preference must not darken it.
   const lightness = (selector, property) =>
-    page.locator(selector).first().evaluate((element, name) => {
-      const [r, g, b] = getComputedStyle(element)[name].match(/\d+/g).map(Number);
-      return (r + g + b) / 3;
-    }, property);
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element, name) => {
+        const [r, g, b] = getComputedStyle(element)[name].match(/\d+/g).map(Number);
+        return (r + g + b) / 3;
+      }, property);
   expect(await lightness('body', 'backgroundColor')).toBeGreaterThan(200);
   expect(await lightness('#page-title', 'color')).toBeLessThan(90);
   await screenshot('daily-zh-dark-preference');
