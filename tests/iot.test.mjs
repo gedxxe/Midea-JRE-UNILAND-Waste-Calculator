@@ -537,3 +537,74 @@ test('only gas heartbeat and live acknowledgments carry watch instructions', asy
   assert.equal(limited.status, 429);
   assert.ok(limited.queries.every((sql) => !sql.includes('iot_gas')));
 });
+
+test('gas gauge scale follows 1-2-5 steps and keeps a boundary value on its scale', async () => {
+  const { gaugeStep, gaugeFraction, IOT_GAUGE } = await import('../iot-gauge.js');
+  assert.equal(gaugeStep(0), IOT_GAUGE.min);
+  assert.equal(gaugeStep(-3), IOT_GAUGE.min);
+  assert.equal(gaugeStep(NaN), IOT_GAUGE.min);
+  assert.equal(gaugeStep(12), 50);
+  assert.equal(gaugeStep(49.9), 50);
+  assert.equal(gaugeStep(50), 50);
+  assert.equal(gaugeStep(50.01), 100);
+  assert.equal(gaugeStep(101), 200);
+  assert.equal(gaugeStep(450), 500);
+  assert.equal(gaugeStep(1e9), IOT_GAUGE.max);
+  assert.equal(gaugeFraction(25, 50), 0.5);
+  assert.equal(gaugeFraction(75, 50), 1);
+  assert.equal(gaugeFraction(-2, 50), 0);
+  assert.equal(gaugeFraction(5, 0), 0);
+});
+
+test('gas gauge scale changes only after consecutive samples hold the new range', async () => {
+  const { nextGaugeScale } = await import('../iot-gauge.js');
+  const feed = (values, start = 0, step = 2000, state = null, options) => {
+    const maxima = [];
+    values.forEach((value, i) => {
+      state = nextGaugeScale(state, { value, at: start + i * step }, options);
+      maxima.push(state.max);
+    });
+    return { state, maxima };
+  };
+  // The first sample picks its scale directly.
+  assert.equal(feed([30]).state.max, 50);
+  // Hovering 49-51 around 50 never flips the scale.
+  const hover = feed([45, 49, 51, 49, 51, 50, 51, 49, 51, 49, 51, 49]);
+  assert.deepEqual([...new Set(hover.maxima)], [50]);
+  // Three consecutive samples above 50 over at least 4 s move up to 100.
+  const up = feed([45, 60, 62, 61]);
+  assert.deepEqual(up.maxima, [50, 50, 50, 100]);
+  // A jump during the pending run selects the largest required scale.
+  assert.equal(feed([45, 60, 140, 61]).state.max, 200);
+  // Downscaling needs 5 samples and 30 s; one higher sample restarts the count.
+  const down = feed([60, ...Array(15).fill(40), 40]);
+  assert.equal(down.maxima[15], 100);
+  assert.equal(down.maxima[16], 50);
+  const interrupted = feed([60, ...Array(10).fill(40), 70, ...Array(10).fill(40)]);
+  assert.deepEqual([...new Set(interrupted.maxima)], [100]);
+  // Down scaling keeps the largest value seen while waiting.
+  assert.equal(feed([450, 15, 30, ...Array(15).fill(15)]).state.max, 50);
+  // Slow sampling still needs the sample count, not only elapsed time.
+  const slow = feed([60, 40, 40, 40, 40], 0, 10000);
+  assert.deepEqual(slow.maxima, [100, 100, 100, 100, 100]);
+  assert.equal(nextGaugeScale(slow.state, { value: 40, at: 50000 }).max, 50);
+});
+
+test('gas gauge scale ignores repeated captures, invalid values and broken sequences', async () => {
+  const { nextGaugeScale } = await import('../iot-gauge.js');
+  let state = nextGaugeScale(null, { value: 45, at: 0 });
+  const repeated = nextGaugeScale(state, { value: 80, at: 0 });
+  assert.equal(repeated, state);
+  assert.equal(nextGaugeScale(state, { value: NaN, at: 5 }), state);
+  assert.equal(nextGaugeScale(state, { value: 80, at: NaN }), state);
+  state = nextGaugeScale(state, { value: 80, at: 2000 });
+  state = nextGaugeScale(state, { value: 80, at: 4000 });
+  // A gap longer than the stale limit restarts the consecutive count.
+  state = nextGaugeScale(state, { value: 80, at: 60000 }, { gapMs: 11000 });
+  assert.equal(state.max, 50);
+  assert.equal(state.pending.count, 1);
+  const input = { max: 50, pending: null, last: 0 };
+  const frozen = JSON.stringify(input);
+  nextGaugeScale(input, { value: 80, at: 1000 });
+  assert.equal(JSON.stringify(input), frozen);
+});

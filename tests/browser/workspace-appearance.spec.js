@@ -138,6 +138,16 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   await page.evaluate(() => scrollTo(0, 0));
   const screenshot = (name) => page.screenshot({ path: info.outputPath(name + '.png') });
   await screenshot('daily');
+  const box = (selector) => page.locator(selector).first().boundingBox();
+  if (info.project.name === 'desktop') {
+    // Brand is centred across both header rows; navigation and tools share a right edge.
+    const [header, brand, nav, tools] = await Promise.all(
+      ['.site-header', '.site-header .brand', '#cloud-actions', '.header-tools'].map(box),
+    );
+    expect(Math.abs(brand.y + brand.height / 2 - (header.y + header.height / 2))).toBeLessThan(4);
+    expect(Math.abs(nav.x + nav.width - (tools.x + tools.width))).toBeLessThan(2);
+    expect(nav.y + nav.height).toBeLessThanOrEqual(tools.y + 1);
+  }
   if (!baseline) {
     await page.locator('#sync-menu > summary').focus();
     await page.keyboard.press('Enter');
@@ -156,7 +166,25 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
     await expect(page.locator('#open-iot')).toHaveAttribute('aria-current', 'page');
   }
   await screenshot('meter-fleet');
+  // The sticky header spans the dialog edge to edge and holds the whole title.
+  const [dialogBox, headerBox, titleBox] = await Promise.all(
+    ['#iot-dialog', '#iot-dialog > header', '#iot-title'].map(box),
+  );
+  expect(headerBox.x - dialogBox.x).toBeLessThan(3);
+  expect(titleBox.y).toBeGreaterThanOrEqual(headerBox.y);
+  expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height);
+  // A flow card shows its gauge before live data, with an empty reading.
+  const gauge = page.locator('.iot-gauge');
+  await expect(gauge).toHaveCount(1);
+  await expect(gauge).toHaveAttribute('data-state', 'idle');
+  await expect(gauge.locator('.iot-gauge-value')).toHaveText('--');
+  await expect(gauge.locator('.iot-gauge-range')).toHaveText('Scale 0–50 Nm³/h');
   await page.getByRole('button', { name: 'Gas readings' }).click();
+  await expect(gauge).toHaveAttribute('data-state', 'live');
+  await expect(gauge.locator('.iot-gauge-value')).toHaveText('14.625');
+  await expect(gauge.locator('.iot-gauge-range')).toHaveText('Scale 0–50 Nm³/h');
+  await gauge.scrollIntoViewIfNeeded();
+  await screenshot('flow-gauge');
   const chart = page.getByRole('img', { name: /Hourly gas consumption/ });
   await expect(chart).toBeVisible();
   await chart.scrollIntoViewIfNeeded();

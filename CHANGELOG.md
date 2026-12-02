@@ -2,6 +2,14 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.66-alpha - 2026-12-02
+
+- Centre the workspace brand across both header rows on desktop and align navigation and tools on one right edge. "Energy workspace" gets a soft looping highlight that stops under reduced motion or the panel motion switch.
+- Make the Smart Meter Reading header span the dialog edge to edge in the dialog colour, so scrolled cards pass underneath without a separate rectangle. Match its title size to Graphs.
+- Show a standard-flow gauge on every gas flow card, including before any reading arrives. It follows the firmware gauge: 0 to full scale, the needle stops at the ends, and it clears to "--" when the reading is missing or stale. Live values appear while Gas readings is open.
+- Auto-scale the gauge in 1-2-5 steps from 50 Nm³/h. Moving up needs 3 consecutive new samples over at least 4 seconds; moving down needs 5 over at least 30 seconds. Values hovering around a limit, such as 49-51 against 50, keep the current scale. The gauge only displays readings and never changes them.
+- Review the static asset budget at 1,385,000 bytes for the gauge module, dial and labels. No new dependency, API or database change.
+
 ## v0.11.65-alpha - 2026-12-02
 
 - Return the signed-in workspace, Smart Meter Reading and Graphs to the light blue gradient and glass header of v0.11.63. The workspace no longer follows the system dark preference.

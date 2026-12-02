@@ -1262,3 +1262,85 @@ body:not(.login-page) .card:hover {
   animation: none !important;
   transition: none !important;
 }
+
+/* Desktop header: the brand sits in the middle of both rows; navigation and tools share
+   one right edge. Narrower layouts keep the existing wrapping rules below 1241 px. */
+@media (min-width: 1241px) {
+  body:not(.login-page) .site-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'brand nav'
+      'brand tools';
+    align-items: center;
+    gap: 6px 32px;
+    padding-block: 12px;
+  }
+  body:not(.login-page) .site-header .brand {
+    grid-area: brand;
+  }
+  body:not(.login-page) .site-header .workspace-nav {
+    grid-area: nav;
+    justify-self: end;
+  }
+  body:not(.login-page) .site-header .header-tools {
+    grid-area: tools;
+    justify-self: end;
+    margin-left: 0;
+  }
+}
+body:not(.login-page) .brand {
+  gap: 18px;
+}
+body:not(.login-page) .brand-divider {
+  height: 30px;
+  background: linear-gradient(180deg, transparent, #c7d5e8, transparent);
+}
+/* Shiny text: a soft highlight sweeps across the title, then rests. */
+body:not(.login-page) .brand > [data-i18n='workspaceBrand'] {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #1d2e46;
+  background: linear-gradient(
+      105deg,
+      #1d2e46 0%,
+      #1d2e46 38%,
+      #5b9bff 48%,
+      #a9cbff 50%,
+      #5b9bff 52%,
+      #1d2e46 62%,
+      #1d2e46 100%
+    )
+    0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: brand-shine 7s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+@keyframes brand-shine {
+  0% {
+    background-position: 100% 0;
+  }
+  45%,
+  100% {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:not(.login-page) .brand > [data-i18n='workspaceBrand'] {
+    animation: none;
+    background-position: 0 0;
+  }
+}
+#application-surface[data-panel-motion='off'] .brand > [data-i18n='workspaceBrand'] {
+  animation: none;
+  background-position: 0 0;
+}
+@media (forced-colors: active) {
+  body:not(.login-page) .brand > [data-i18n='workspaceBrand'] {
+    background: none;
+    -webkit-text-fill-color: CanvasText;
+    color: CanvasText;
+  }
+}

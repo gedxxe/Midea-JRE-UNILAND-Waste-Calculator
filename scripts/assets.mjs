@@ -1,5 +1,6 @@
 export const PUBLIC_FILES = [
   'iot-contract.js',
+  'iot-gauge.js',
   'ui/iot.js',
   'ui/iot-gas.js',
   'iot.css',

@@ -10,6 +10,7 @@ import {
   IOT_GAS_SILENT_CONTACT_SECONDS,
   formatIotReading,
 } from '../iot-contract.js';
+import { gaugeFraction, nextGaugeScale } from '../iot-gauge.js';
 
 const alarmLabels = {
   pressure_low: 'iotGasPressureLow',
@@ -22,13 +23,132 @@ const requestPath = '/api/iot-watch';
 const watchRetrySeconds = (cadence, previous, error) =>
   Math.min(60, Math.max(cadence * 2, previous * 2, error.message === 'RATE_LIMITED' ? 15 : 0));
 
+// Display text for one exact decimal string, at most three decimals.
+function gasValue(value) {
+  const negative = value.startsWith('-');
+  const rounded = formatIotReading(negative ? value.slice(1) : value);
+  return rounded === '-' ? value : negative && rounded !== '0' ? '-' + rounded : rounded;
+}
+
 export function iotGasMetric(readings, key) {
   const value = readings?.[key];
   if (typeof value !== 'string') return t('iotNotSent');
-  const negative = value.startsWith('-');
-  const rounded = formatIotReading(negative ? value.slice(1) : value);
-  const display = rounded === '-' ? value : negative && rounded !== '0' ? '-' + rounded : rounded;
-  return display + ' ' + IOT_GAS_METRICS[key][1];
+  return gasValue(value) + ' ' + IOT_GAS_METRICS[key][1];
+}
+
+let gaugeIds = 0;
+// Standard-flow dial, modelled on the firmware OLED gauge: 0 to full scale, the needle stops
+// at the ends and clears when the reading is stale. Full scale follows iot-gauge.js.
+function flowGauge(scale) {
+  const id = 'iot-gauge-' + ++gaugeIds;
+  const element = node('div', undefined, 'iot-gauge');
+  const arc = 'M 20 100 A 80 80 0 0 1 180 100';
+  const dial = svgNode('svg', { viewBox: '0 0 200 118', class: 'iot-gauge-dial' });
+  dial.setAttribute('aria-hidden', 'true');
+  const gradient = svgNode('linearGradient', { id, x1: 0, x2: 1, y1: 0, y2: 0 });
+  gradient.append(
+    svgNode('stop', { offset: 0, 'stop-color': '#3c82e0' }),
+    svgNode('stop', { offset: 1, 'stop-color': '#1f4fb0' }),
+  );
+  const defs = svgNode('defs');
+  defs.append(gradient);
+  dial.append(defs, svgNode('path', { d: arc, pathLength: 100, class: 'iot-gauge-track' }));
+  const glow = svgNode('path', { d: arc, pathLength: 100, class: 'iot-gauge-glow' });
+  const fill = svgNode('path', { d: arc, pathLength: 100, class: 'iot-gauge-fill' });
+  fill.setAttribute('stroke', 'url(#' + id + ')');
+  glow.setAttribute('stroke', 'url(#' + id + ')');
+  dial.append(glow, fill);
+  for (let i = 0; i <= 10; i++) {
+    const angle = Math.PI * (1 + i / 10);
+    const inner = i % 5 === 0 ? 58 : 62;
+    dial.append(
+      svgNode('line', {
+        x1: (100 + 67 * Math.cos(angle)).toFixed(2),
+        y1: (100 + 67 * Math.sin(angle)).toFixed(2),
+        x2: (100 + inner * Math.cos(angle)).toFixed(2),
+        y2: (100 + inner * Math.sin(angle)).toFixed(2),
+        class: i % 5 === 0 ? 'iot-gauge-tick major' : 'iot-gauge-tick',
+      }),
+    );
+  }
+  const needle = svgNode('g', { class: 'iot-gauge-needle' });
+  needle.append(
+    svgNode('line', { x1: 100, y1: 100, x2: 100, y2: 40 }),
+    svgNode('circle', { cx: 100, cy: 100, r: 6 }),
+  );
+  const low = svgNode('text', { x: 20, y: 115, 'text-anchor': 'middle' }, '0');
+  const high = svgNode('text', { x: 180, y: 115, 'text-anchor': 'middle' });
+  dial.append(needle, low, high);
+  const reading = node('div', undefined, 'iot-gauge-reading');
+  const value = node('strong', '--', 'iot-gauge-value');
+  const range = node('p', undefined, 'iot-meta iot-gauge-range');
+  const note = node('p', undefined, 'iot-meta iot-gauge-note');
+  const unit = node('span', 'Nm³/h', 'iot-gauge-unit');
+  const figure = node('p', undefined, 'iot-gauge-figure');
+  figure.append(value, unit);
+  reading.append(node('p', t('iotGasStandard'), 'iot-meta'), figure, range, note);
+  element.append(dial, reading);
+  let shownMax = NaN;
+  function draw(fraction, max, state, text, noteText) {
+    element.dataset.state = state;
+    needle.style.transform = 'rotate(' + ((fraction - 0.5) * 180).toFixed(2) + 'deg)';
+    fill.style.strokeDashoffset = String(100 - fraction * 100);
+    glow.style.strokeDashoffset = fill.style.strokeDashoffset;
+    if (value.textContent !== text) value.textContent = text;
+    if (note.textContent !== noteText) note.textContent = noteText;
+    if (max !== shownMax) {
+      // Replay the label animation only when the full scale actually changes.
+      if (Number.isFinite(shownMax)) {
+        element.classList.remove('rescaled');
+        void element.offsetWidth;
+        element.classList.add('rescaled');
+      }
+      shownMax = max;
+      high.textContent = formatNumber(max);
+      range.textContent = t('iotGaugeScale', { max: formatNumber(max) });
+    }
+  }
+  const currentMax = () => scale.get()?.max ?? 50;
+  return {
+    element,
+    idle(noteKey = 'iotGaugeIdle') {
+      draw(0, currentMax(), 'idle', '--', t(noteKey));
+    },
+    // state is live, stale, silent or unknown from the live panel. A reading that is not
+    // live clears the number and needle like the firmware; the full scale is kept.
+    show(sample, state, gapMs) {
+      const raw = sample?.readings?.standard_flow_nm3h;
+      const number = typeof raw === 'string' ? Number(raw) : NaN;
+      if (state !== 'live' || !Number.isFinite(number)) {
+        const waiting = state === 'unknown' || !sample || !Number.isFinite(number);
+        draw(
+          0,
+          currentMax(),
+          waiting ? 'unknown' : state,
+          '--',
+          t(
+            waiting ? 'iotGasWaiting' : state === 'silent' ? 'iotGasSilentChip' : 'iotGasStaleChip',
+          ),
+        );
+        return;
+      }
+      const next = nextGaugeScale(
+        scale.get(),
+        { value: number, at: Date.parse(sample.captured_at) },
+        { gapMs },
+      );
+      scale.set(next);
+      const max = next?.max ?? currentMax();
+      const over = number > max;
+      draw(
+        gaugeFraction(number, max),
+        max,
+        over || number < 0 ? 'range' : 'live',
+        gasValue(raw),
+        over ? t('iotGaugeOver') : number < 0 ? t('iotGaugeUnder') : '',
+      );
+    },
+  };
 }
 
 function hourlyChart(data) {
@@ -111,6 +231,8 @@ export function createIotGasView({ request, canRun, getUser }) {
   let selection = null;
   let active;
   const panels = new Map();
+  // Full-scale state per device survives card refreshes; cleared with the account view.
+  const scales = new Map();
   function stop() {
     if (!active) return;
     active.controller.abort();
@@ -119,6 +241,7 @@ export function createIotGasView({ request, canRun, getUser }) {
     clearInterval(active.ageTimer);
     active.chartController?.abort();
     active.panel.live.replaceChildren();
+    active.panel.gauge.idle(active.panel.device.active ? 'iotGaugeIdle' : 'iotGaugeInactive');
     active = null;
   }
   function clear(resetSelection = false) {
@@ -129,6 +252,7 @@ export function createIotGasView({ request, canRun, getUser }) {
     if (resetSelection) {
       openedId = null;
       selection = null;
+      scales.clear();
     }
   }
   function mounted() {
@@ -216,6 +340,7 @@ export function createIotGasView({ request, canRun, getUser }) {
           })
         : t('iotGasWaiting');
       age.dataset.stale = String(stale);
+      panel.gauge.show(sample, state, (3 * interval + 5) * 1000);
     }
     function paint() {
       paintAge();
@@ -339,8 +464,16 @@ export function createIotGasView({ request, canRun, getUser }) {
         void active.loadChart();
     });
     details.append(live, node('h3', t('iotGasHourly')), controls, chart);
+    const gauge = flowGauge({
+      get: () => scales.get(device.device_id),
+      set: (state) => scales.set(device.device_id, state),
+    });
+    gauge.idle(device.active ? 'iotGaugeIdle' : 'iotGaugeInactive');
+    const slot = card.querySelector('.iot-card-reading');
+    if (slot) slot.prepend(gauge.element);
+    else card.append(gauge.element);
     card.append(button, details);
-    panels.set(device.device_id, { button, details, live, chart, day, range, device });
+    panels.set(device.device_id, { button, details, live, chart, day, range, device, gauge });
   }
   return { add, clear, mounted, stop };
 }
