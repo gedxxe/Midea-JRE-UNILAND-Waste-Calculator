@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.67-alpha - 2026-12-02
+
+- Give the flow gauge a short self-test sweep to full scale on its first live reading, then settle on the value. The number counts to the exact reading, and a small dot with a soft pulse follows the end of the arc. Scale changes, over-range and stale states keep their existing rules.
+- Add a hover highlight that glides between navigation items for mouse users.
+- Reduced motion, the panel motion switch and hidden tabs stop these animations. No data, API or database change. Review the static asset budget at 1,390,000 bytes.
+
 ## v0.11.66-alpha - 2026-12-02
 
 - Centre the workspace brand across both header rows on desktop and align navigation and tools on one right edge. "Energy workspace" gets a soft looping highlight that stops under reduced motion or the panel motion switch.

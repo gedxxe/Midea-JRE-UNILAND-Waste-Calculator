@@ -92,6 +92,7 @@ for (const file of PUBLIC_FILES) {
 // Two local OFL variable subsets replace the original 106 KB greeting face.
 // Gas cards add viewer polling, an hourly chart, and localized labels.
 // The standard-flow gauge adds a small pure scale module, dial markup and labels.
-assert.ok(size < 1385000, `Static assets grew to ${size} bytes; review the footprint.`);
+// Gauge sweep, count-up and the navigation hover glide add a little presentation code.
+assert.ok(size < 1390000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

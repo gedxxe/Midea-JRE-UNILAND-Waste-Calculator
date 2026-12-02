@@ -37,6 +37,11 @@ export function iotGasMetric(readings, key) {
 }
 
 let gaugeIds = 0;
+const gaugeCalm = () =>
+  document.hidden ||
+  matchMedia('(prefers-reduced-motion: reduce)').matches ||
+  document.getElementById('application-surface')?.dataset.panelMotion === 'off';
+const decimals = (text) => (/^-?\d+(?:\.(\d+))?$/.exec(text)?.[1] || '').length;
 // Standard-flow dial, modelled on the firmware OLED gauge: 0 to full scale, the needle stops
 // at the ends and clears when the reading is stale. Full scale follows iot-gauge.js.
 function flowGauge(scale) {
@@ -71,6 +76,13 @@ function flowGauge(scale) {
       }),
     );
   }
+  // The tip dot rides the arc by rotating around the dial centre, in step with the fill.
+  const tip = svgNode('g', { class: 'iot-gauge-tip' });
+  tip.append(
+    svgNode('circle', { cx: 100, cy: 20, r: 9, class: 'iot-gauge-halo' }),
+    svgNode('circle', { cx: 100, cy: 20, r: 4.5, class: 'iot-gauge-dot' }),
+  );
+  dial.append(tip);
   const needle = svgNode('g', { class: 'iot-gauge-needle' });
   needle.append(
     svgNode('line', { x1: 100, y1: 100, x2: 100, y2: 40 }),
@@ -88,13 +100,47 @@ function flowGauge(scale) {
   figure.append(value, unit);
   reading.append(node('p', t('iotGasStandard'), 'iot-meta'), figure, range, note);
   element.append(dial, reading);
-  let shownMax = NaN;
-  function draw(fraction, max, state, text, noteText) {
-    element.dataset.state = state;
-    needle.style.transform = 'rotate(' + ((fraction - 0.5) * 180).toFixed(2) + 'deg)';
+  let shownMax = NaN,
+    shownNumber = NaN,
+    frame = 0,
+    sweepTimer = 0;
+  function pose(fraction) {
+    const turn = 'rotate(' + ((fraction - 0.5) * 180).toFixed(2) + 'deg)';
+    needle.style.transform = turn;
+    tip.style.transform = turn;
     fill.style.strokeDashoffset = String(100 - fraction * 100);
     glow.style.strokeDashoffset = fill.style.strokeDashoffset;
-    if (value.textContent !== text) value.textContent = text;
+  }
+  // Count the displayed number towards the exact reading; the last frame is the exact text.
+  function count(text) {
+    cancelAnimationFrame(frame);
+    const target = Number(text);
+    const from = shownNumber;
+    shownNumber = Number.isFinite(target) ? target : NaN;
+    if (gaugeCalm() || !Number.isFinite(from) || !Number.isFinite(target) || from === target) {
+      if (value.textContent !== text) value.textContent = text;
+      return;
+    }
+    const places = decimals(text);
+    const started = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - started) / 650);
+      if (k >= 1 || gaugeCalm()) {
+        value.textContent = text;
+        return;
+      }
+      const eased = 1 - (1 - k) ** 3;
+      value.textContent = (from + (target - from) * eased).toFixed(places);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+  }
+  function draw(fraction, max, state, text, noteText) {
+    clearTimeout(sweepTimer);
+    element.classList.remove('sweeping');
+    element.dataset.state = state;
+    pose(fraction);
+    count(text);
     if (note.textContent !== noteText) note.textContent = noteText;
     if (max !== shownMax) {
       // Replay the label animation only when the full scale actually changes.
@@ -109,6 +155,16 @@ function flowGauge(scale) {
     }
   }
   const currentMax = () => scale.get()?.max ?? 50;
+  // First live reading for a device in this view: sweep to full scale, then settle, like a
+  // dashboard self-test. Purely visual; the exact value is drawn when the sweep ends.
+  function sweep(then) {
+    if (gaugeCalm()) return then();
+    element.classList.add('sweeping');
+    element.dataset.state = 'live';
+    note.textContent = '';
+    pose(1);
+    sweepTimer = setTimeout(then, 620);
+  }
   return {
     element,
     idle(noteKey = 'iotGaugeIdle') {
@@ -132,6 +188,7 @@ function flowGauge(scale) {
         );
         return;
       }
+      const first = !scale.get();
       const next = nextGaugeScale(
         scale.get(),
         { value: number, at: Date.parse(sample.captured_at) },
@@ -140,13 +197,18 @@ function flowGauge(scale) {
       scale.set(next);
       const max = next?.max ?? currentMax();
       const over = number > max;
-      draw(
-        gaugeFraction(number, max),
-        max,
-        over || number < 0 ? 'range' : 'live',
-        gasValue(raw),
-        over ? t('iotGaugeOver') : number < 0 ? t('iotGaugeUnder') : '',
-      );
+      const settle = () => {
+        if (first && !Number.isFinite(shownNumber)) shownNumber = 0;
+        draw(
+          gaugeFraction(number, max),
+          max,
+          over || number < 0 ? 'range' : 'live',
+          gasValue(raw),
+          over ? t('iotGaugeOver') : number < 0 ? t('iotGaugeUnder') : '',
+        );
+      };
+      if (first && !element.classList.contains('sweeping')) sweep(settle);
+      else if (!element.classList.contains('sweeping')) settle();
     },
   };
 }

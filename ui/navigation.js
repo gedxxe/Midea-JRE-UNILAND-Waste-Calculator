@@ -119,6 +119,25 @@ export function createNavigation({ getState, open }) {
     sync();
   };
   document.querySelector('.brand').addEventListener('click', goToReading);
+  // Decorative hover highlight that glides between items for mouse pointers only.
+  const nav = $('cloud-actions');
+  const glide = document.createElement('span');
+  glide.className = 'nav-glide';
+  glide.setAttribute('aria-hidden', 'true');
+  nav.prepend(glide);
+  nav.addEventListener('pointerover', (event) => {
+    const item = event.pointerType === 'mouse' && event.target.closest('#cloud-actions > *');
+    if (!item || item === glide) return;
+    glide.style.setProperty('--glide-x', item.offsetLeft + 'px');
+    glide.style.setProperty('--glide-y', item.offsetTop + 'px');
+    glide.style.setProperty('--glide-w', item.offsetWidth + 'px');
+    glide.style.setProperty('--glide-h', item.offsetHeight + 'px');
+    if (nav.dataset.glide) return;
+    // Appear in place on entry; glide only between items.
+    void glide.offsetWidth;
+    nav.dataset.glide = 'on';
+  });
+  nav.addEventListener('pointerleave', () => delete nav.dataset.glide);
   $('open-daily').addEventListener('click', goToReading);
   return { opened, sync };
 }

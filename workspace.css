@@ -111,6 +111,63 @@ body:not(.login-page) .language-control select {
   background: #edf4ffcc;
   color: var(--panel-ink);
 }
+.workspace-nav {
+  position: relative;
+  isolation: isolate;
+}
+.workspace-nav > :is(a, button) {
+  position: relative;
+  z-index: 1;
+}
+/* Hover pill that glides between items; items keep their own hover colour as a fallback. */
+.nav-glide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: var(--glide-w, 0);
+  height: var(--glide-h, 0);
+  border-radius: var(--radius-control, 11px);
+  background: #e6efffd9;
+  box-shadow: inset 0 0 0 1px #d3e1f6;
+  transform: translate(var(--glide-x, 0), var(--glide-y, 0));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+.workspace-nav[data-glide] .nav-glide {
+  opacity: 1;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.workspace-nav[data-glide] > :is(a, button):hover {
+  background: transparent;
+}
+.workspace-nav[data-glide] > [aria-current='page']:hover {
+  background: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-glide {
+    display: none;
+  }
+  .workspace-nav[data-glide] > :is(a, button):hover {
+    background: #edf4ffcc;
+  }
+}
+#application-surface[data-panel-motion='off'] .nav-glide {
+  display: none;
+}
+#application-surface[data-panel-motion='off'] .workspace-nav[data-glide] > :is(a, button):hover {
+  background: #edf4ffcc;
+}
+@media (forced-colors: active) {
+  .nav-glide {
+    display: none;
+  }
+}
 .workspace-nav .panel-svg {
   transition: transform 200ms var(--ease-out);
 }

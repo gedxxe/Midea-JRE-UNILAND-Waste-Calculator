@@ -611,11 +611,60 @@ body:has(#application-surface[data-panel-motion='off'])
   stroke: #e3ebf6;
   stroke-width: 12;
 }
+.iot-gauge {
+  --gauge-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
 .iot-gauge-fill,
 .iot-gauge-glow {
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
-  transition: stroke-dashoffset 800ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: stroke-dashoffset 900ms var(--gauge-ease);
+}
+.iot-gauge-tip {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transform: rotate(-90deg);
+  opacity: 0;
+  transition:
+    transform 900ms var(--gauge-ease),
+    opacity 300ms ease;
+}
+.iot-gauge-dot {
+  fill: #fff;
+  stroke: #2f6fd6;
+  stroke-width: 2.5;
+}
+.iot-gauge-halo {
+  fill: #5b9bff;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.iot-gauge:is([data-state='live'], [data-state='range']) .iot-gauge-tip {
+  opacity: 1;
+}
+.iot-gauge:is([data-state='live'], [data-state='range']) .iot-gauge-halo {
+  animation: iot-gauge-halo 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes iot-gauge-halo {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.6);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+/* Self-test sweep on the first live reading: an even glide to full scale and back. */
+.iot-gauge.sweeping :is(.iot-gauge-fill, .iot-gauge-glow) {
+  transition-duration: 600ms;
+  transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+.iot-gauge.sweeping :is(.iot-gauge-needle, .iot-gauge-tip) {
+  transition-duration: 600ms;
+  transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
 }
 .iot-gauge-fill {
   stroke-width: 12;
@@ -638,7 +687,7 @@ body:has(#application-surface[data-panel-motion='off'])
   transform-box: view-box;
   transform-origin: 100px 100px;
   transform: rotate(-90deg);
-  transition: transform 900ms cubic-bezier(0.34, 1.32, 0.64, 1);
+  transition: transform 1000ms cubic-bezier(0.34, 1.25, 0.64, 1);
 }
 .iot-gauge-needle line {
   stroke: #1d2e46;
@@ -758,6 +807,8 @@ body:has(#application-surface[data-panel-motion='off'])
   #iot-dialog
     :is(
       .iot-gauge-fill,
+      .iot-gauge-tip,
+      .iot-gauge-halo,
       .iot-gauge-glow,
       .iot-gauge-needle,
       .iot-gauge-value,
@@ -772,6 +823,8 @@ body:has(#application-surface[data-panel-motion='off'])
   #iot-dialog
   :is(
     .iot-gauge-fill,
+    .iot-gauge-tip,
+    .iot-gauge-halo,
     .iot-gauge-glow,
     .iot-gauge-needle,
     .iot-gauge-value,
