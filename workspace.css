@@ -353,8 +353,15 @@ body:not(.login-page) :is(.button, input, select, textarea, .validation-button) 
 }
 body:not(.login-page) :is(input, select, textarea) {
   color: var(--panel-ink);
-  border-color: var(--border);
-  background: var(--surface);
+  border-color: #cfdbea;
+  background: #fff;
+}
+body:not(.login-page) :is(input:not([type='checkbox']), select, textarea):hover:not(:disabled) {
+  border-color: #a8c3ee;
+}
+body:not(.login-page) :is(input:not([type='checkbox']), select, textarea):focus {
+  border-color: #4f83df;
+  box-shadow: 0 0 0 3px #4f83df1f;
 }
 body:not(.login-page) :is(button, input, select, textarea, summary) {
   transition:
@@ -475,7 +482,7 @@ body:not(.login-page) .plant-tab.active span {
 }
 body:not(.login-page) .reading-mode-bar {
   margin: 0;
-  flex: 0 1 340px;
+  flex: 0 1 380px;
 }
 body:not(.login-page) .reading-mode-bar label {
   max-width: none;
@@ -486,21 +493,21 @@ body:not(.login-page) .reading-mode-bar select {
 }
 body:not(.login-page) .period-card {
   flex-wrap: wrap;
-  gap: var(--space-4);
-  padding: var(--space-4);
+  gap: 18px 22px;
+  padding: 20px 22px;
 }
 body:not(.login-page) .step-number {
   width: 32px;
   height: 32px;
-  background: var(--soft);
-  color: var(--teal);
-  border-radius: var(--radius-control);
+  background: #eaf1ff;
+  color: #285cad;
+  border-radius: 10px;
 }
 body:not(.login-page) .report-date strong {
-  color: var(--panel-ink);
+  color: #234879;
 }
 body:not(.login-page) label {
-  color: var(--panel-help);
+  color: #4e617a;
 }
 body:not(.login-page) .period-tools {
   display: flex;
@@ -526,21 +533,24 @@ body:not(.login-page) .period-tools summary {
   font-weight: 550;
 }
 body:not(.login-page) .guide-invitation {
-  border-radius: var(--radius-card);
-  border-color: var(--border);
-  background: var(--soft);
-  color: var(--panel-ink);
+  border-radius: 14px;
+  border-color: #d0e0f6;
+  background: #eaf2ff;
+  color: #365b8c;
 }
 body:not(.login-page) .card-heading {
-  padding: var(--space-4);
+  padding: 22px;
 }
 body:not(.login-page) .table-toolbar {
-  padding: 0 var(--space-4) var(--space-3);
+  padding: 0 22px 18px;
 }
 body:not(.login-page) .search-field {
-  background: var(--inset);
-  border-color: var(--border);
-  border-radius: var(--radius-control);
+  background: #f7f9fd;
+  border-color: #dce5f0;
+  border-radius: 10px;
+}
+body:not(.login-page) .table-scroll {
+  scrollbar-color: #a6b9d4 #f4f7fc;
 }
 body:not(.login-page) .meter-card table {
   color: var(--panel-ink);
@@ -559,13 +569,19 @@ body:not(.login-page) .meter-card th small {
   color: var(--panel-help);
 }
 body:not(.login-page) .meter-card td.equipment {
-  color: var(--panel-ink);
+  color: #24364e;
+}
+body:not(.login-page) .meter-card tbody tr {
+  transition: background-color 160ms ease;
+}
+body:not(.login-page) .meter-card tbody tr:not(.main-row):hover td {
+  background: #f7faff;
 }
 body:not(.login-page) :is(.equipment-number, .equipment > small, .ratio span, .energy small) {
   color: var(--panel-help);
 }
 body:not(.login-page) .meter-card td.ratio {
-  color: var(--panel-help);
+  color: #385271;
   font-size: var(--type-small);
 }
 body:not(.login-page) .meter-card td.energy:not(.check) {
@@ -576,19 +592,19 @@ body:not(.login-page) .meter-card tr.main-row td {
   background: #f1f6ff;
 }
 body:not(.login-page) .meter-input {
-  color: var(--panel-ink);
+  color: #192f4b;
   font-size: 18px;
-  border-radius: var(--radius-control);
+  border-radius: 9px;
 }
 body:not(.login-page) .meter-input::placeholder {
-  color: var(--panel-help);
+  color: #64758c;
 }
 body:not(.login-page) .meter-usage {
   color: var(--panel-help);
   font-size: 12px;
 }
 body:not(.login-page) .meter-usage strong {
-  color: var(--panel-ink);
+  color: #334e70;
   font-size: 13px;
 }
 body:not(.login-page) .entry-hint {
@@ -611,7 +627,7 @@ body:not(.login-page) .result-card .step-number {
   background: var(--soft);
 }
 body:not(.login-page) .result-card h2 {
-  font-size: var(--type-heading);
+  font-size: 1.125rem;
 }
 body:not(.login-page)
   :is(.completion, .derived-grid > div, .metric-note, .total-panel p, .total-panel) {
@@ -634,13 +650,13 @@ body:not(.login-page) .metric-note {
   font-size: 12px;
 }
 body:not(.login-page) .report-preview {
-  background: var(--inset);
-  color: var(--panel-ink);
-  border-color: var(--border);
+  background: #f6f9fe;
+  color: #3b506e;
+  border-color: #d8e3f2;
   font-size: var(--type-small);
 }
 body:not(.login-page) .gas-card {
-  padding: var(--space-4);
+  padding: 22px;
 }
 body:not(.login-page)
   :is(
@@ -664,22 +680,22 @@ body:not(.login-page) .gas-entry legend {
   color: #2a4770;
 }
 body:not(.login-page) .gas-observation label {
-  color: var(--panel-help);
+  color: #4e617a;
   font-size: 14px;
 }
 body:not(.login-page) .gas-observation input {
-  color: var(--panel-ink);
+  color: #192f4b;
 }
 body:not(.login-page) .gas-refill {
-  border-color: var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-color: #d6e2f3;
+  border-radius: 12px;
+  background: #fff;
 }
 body:not(.login-page) .gas-total {
   color: #2458b8;
 }
 body:not(.login-page) .utility-note {
-  background: var(--inset);
+  background: #f7f9fe;
   color: var(--panel-help);
 }
 body:not(.login-page) .gas-card .utility-fields {

@@ -372,8 +372,6 @@ body:has(#application-surface[data-panel-motion='off'])
     radial-gradient(ellipse 60% 380px at 100% 0, #e6ebffb3, transparent), #f7faff;
 }
 #iot-dialog > header {
-  margin-inline: calc(-1 * clamp(var(--space-3), 3vw, var(--space-5)));
-  padding-inline: clamp(var(--space-3), 3vw, var(--space-5));
   border-bottom-color: #dce5efcc;
   background: #f7faffd9;
 }
