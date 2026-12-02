@@ -228,7 +228,11 @@ test('gas watch, live upserts and hourly history use restricted storage and pres
         'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
         [id, owner.id, plant, 'meter_1', profile, tokenHash(bearer)],
       );
-    assert.equal((await upload(gasHeartbeat(gas))).status, 400);
+    for (const body of [gasHeartbeat(gas), gasLive(gas, hour)]) {
+      const disabled = await upload(body);
+      assert.equal(disabled.status, 503, body.event_type);
+      assert.equal(disabled.value.error, 'IOT_GAS_NOT_READY', body.event_type);
+    }
     assert.equal((await watch()).status, 404);
     assert.equal(
       (await call('/api/iot-readings', { actor: owner })).value.connection.gas_ready,
