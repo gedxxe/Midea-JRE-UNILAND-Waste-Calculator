@@ -465,7 +465,8 @@ test('gas live persistence writes only the latest row and expired watches give a
   assert.equal(res.statusCode, 404);
 });
 
-test('only gas heartbeat and live acknowledgments carry watch instructions', async () => {
+test('gas heartbeat and live ingest require gas to be enabled and carry watch instructions', async () => {
+  const env = { IOT_ENABLED: '1' };
   const send = async (profile, body, deadline, hits = 1) => {
     const queries = [];
     const client = {
@@ -488,10 +489,7 @@ test('only gas heartbeat and live acknowledgments carry watch instructions', asy
         this.body = JSON.parse(data);
       },
     };
-    const handler = iotIngestHandler(() => ({ connect: async () => client }), {
-      IOT_ENABLED: '1',
-      IOT_GAS_ENABLED: '1',
-    });
+    const handler = iotIngestHandler(() => ({ connect: async () => client }), env);
     await handler(
       {
         method: 'POST',
@@ -507,6 +505,17 @@ test('only gas heartbeat and live acknowledgments carry watch instructions', asy
     return { status: res.statusCode, body: res.body, queries };
   };
   const beat = gasHeartbeat('gas_source');
+  const live = gasLive(beat.device_id, '2025-12-01T05:00:00Z');
+  for (const body of [beat, live]) {
+    const disabled = await send('gas-turbine', body);
+    assert.equal(disabled.status, 503, body.event_type);
+    assert.equal(disabled.body.error, 'IOT_GAS_NOT_READY', body.event_type);
+    assert.ok(
+      disabled.queries.every((sql) => !/iot_readings|iot_gas_live|last_received_at/.test(sql)),
+      body.event_type,
+    );
+  }
+  env.IOT_GAS_ENABLED = '1';
   const power = await send('fort', { ...beat, meter_profile: 'fort' }, '1796097600');
   assert.deepEqual(power.body, {
     event_type: 'heartbeat',
@@ -523,7 +532,6 @@ test('only gas heartbeat and live acknowledgments carry watch instructions', asy
     live_until_utc: 1796097600,
     live_interval_seconds: 2,
   });
-  const live = gasLive(beat.device_id, '2025-12-01T05:00:00Z');
   const accepted = await send('gas-turbine', live);
   assert.equal(accepted.status, 200);
   assert.deepEqual(accepted.body, {

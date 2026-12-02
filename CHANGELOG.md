@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.68-alpha - 2026-12-02
+
+- Return HTTP 503 `IOT_GAS_NOT_READY` for authenticated gas uploads while the gas feature is disabled, so firmware can retry with backoff.
+
 ## v0.11.67-alpha - 2026-12-02
 
 - Give the flow gauge a short self-test sweep to full scale on its first live reading, then settle on the value. The number counts to the exact reading, and a small dot with a soft pulse follows the end of the arc. Scale changes, over-range and stale states keep their existing rules.

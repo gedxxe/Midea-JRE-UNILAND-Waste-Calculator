@@ -84,7 +84,7 @@ export function iotIngestHandler(database = getPool, env = process.env) {
       ).rows[0];
       if (budget.hits > 120) return { status: 429, error: 'RATE_LIMITED' };
       const gas = isIotGasProfile(device.meter_profile);
-      if (gas && !gasEnabled(env)) return { status: 400, error: 'INVALID_IOT_EVENT' };
+      if (gas && !gasEnabled(env)) return { status: 503, error: 'IOT_GAS_NOT_READY' };
       let payload;
       try {
         const value = await readBody(req, 16384);
