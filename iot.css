@@ -368,17 +368,24 @@ body:has(#application-surface[data-panel-motion='off'])
   border: 1px solid #dce5ef;
   border-radius: 24px;
   background:
-    radial-gradient(ellipse 70% 420px at 0 0, #e3efffcc, transparent),
-    radial-gradient(ellipse 60% 380px at 100% 0, #e6ebffb3, transparent), #f7faff;
+    radial-gradient(ellipse 60% 420px at 100% 45%, #e6ecffb3, transparent),
+    radial-gradient(ellipse 55% 380px at 0 80%, #e3efff99, transparent),
+    linear-gradient(180deg, #f4f8ff, #f7faff 280px) #f7faff;
 }
+/* Full-bleed sticky header in the colour of the dialog top: no inner rectangle, and scrolled
+   cards pass cleanly underneath instead of showing through. */
 #iot-dialog > header {
-  border-bottom-color: #dce5efcc;
-  background: #f7faffd9;
+  margin-inline: calc(-1 * clamp(var(--space-3), 3vw, var(--space-5)));
+  padding: 18px clamp(var(--space-3), 3vw, var(--space-5)) 14px;
+  border-bottom: 1px solid #dce5efb3;
+  background: #f4f8ff;
+  box-shadow: 0 8px 18px -16px #1b376440;
 }
-@supports (backdrop-filter: blur(12px)) {
-  #iot-dialog > header {
-    backdrop-filter: blur(12px);
-  }
+#iot-title {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 .iot-device-card,
 .iot-editor {
@@ -517,10 +524,10 @@ body:has(#application-surface[data-panel-motion='off'])
   }
 }
 .iot-group {
-  animation: iot-card-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: iot-card-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 .iot-device-card {
-  animation: iot-card-in 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: iot-card-in 360ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 .iot-device-card:nth-child(2) {
   animation-delay: 50ms;
@@ -574,5 +581,273 @@ body:has(#application-surface[data-panel-motion='off'])
     border: 1px solid ButtonText;
     color: ButtonText;
     background: ButtonFace;
+  }
+}
+
+/* Standard-flow gauge (gas cards). The dial is view-only; the number is the exact reading. */
+.iot-gauge {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-bottom: 14px;
+  padding: 14px 18px;
+  border: 1px solid #dce5ef;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ffffffd9, #eef4ffd9);
+}
+.iot-gauge-dial {
+  flex: none;
+  width: min(230px, 100%);
+  height: auto;
+  overflow: visible;
+}
+.iot-gauge-track,
+.iot-gauge-fill,
+.iot-gauge-glow {
+  fill: none;
+  stroke-linecap: round;
+}
+.iot-gauge-track {
+  stroke: #e3ebf6;
+  stroke-width: 12;
+}
+.iot-gauge {
+  --gauge-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.iot-gauge-fill,
+.iot-gauge-glow {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 900ms var(--gauge-ease);
+}
+.iot-gauge-tip {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transform: rotate(-90deg);
+  opacity: 0;
+  transition:
+    transform 900ms var(--gauge-ease),
+    opacity 300ms ease;
+}
+.iot-gauge-dot {
+  fill: #fff;
+  stroke: #2f6fd6;
+  stroke-width: 2.5;
+}
+.iot-gauge-halo {
+  fill: #5b9bff;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.iot-gauge:is([data-state='live'], [data-state='range']) .iot-gauge-tip {
+  opacity: 1;
+}
+.iot-gauge:is([data-state='live'], [data-state='range']) .iot-gauge-halo {
+  animation: iot-gauge-halo 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes iot-gauge-halo {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.6);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+/* Self-test sweep on the first live reading: an even glide to full scale and back. */
+.iot-gauge.sweeping :is(.iot-gauge-fill, .iot-gauge-glow) {
+  transition-duration: 600ms;
+  transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+.iot-gauge.sweeping :is(.iot-gauge-needle, .iot-gauge-tip) {
+  transition-duration: 600ms;
+  transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+.iot-gauge-fill {
+  stroke-width: 12;
+}
+.iot-gauge-glow {
+  stroke-width: 22;
+  opacity: 0;
+  filter: blur(5px);
+}
+.iot-gauge-tick {
+  stroke: #a9bbd2;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.iot-gauge-tick.major {
+  stroke: #6f86a6;
+  stroke-width: 2.2;
+}
+.iot-gauge-needle {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transform: rotate(-90deg);
+  transition: transform 1000ms cubic-bezier(0.34, 1.25, 0.64, 1);
+}
+.iot-gauge-needle line {
+  stroke: #1d2e46;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.iot-gauge-needle circle {
+  fill: #1d2e46;
+  stroke: #fff;
+  stroke-width: 2;
+}
+.iot-gauge-dial text {
+  fill: #586a81;
+  font: 600 11px var(--font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.iot-gauge-reading {
+  min-width: 0;
+}
+#iot-dialog .iot-gauge-figure {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+.iot-gauge-value {
+  color: #245abe;
+  font-size: clamp(1.9rem, 3vw, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  transition: color 300ms ease;
+}
+.iot-gauge-unit {
+  color: #586a81;
+  font-weight: 600;
+}
+#iot-dialog .iot-gauge-note:not(:empty) {
+  margin-top: 4px;
+}
+.iot-gauge:is(
+    [data-state='idle'],
+    [data-state='unknown'],
+    [data-state='stale'],
+    [data-state='silent']
+  )
+  .iot-gauge-value {
+  color: #8a9ab0;
+}
+.iot-gauge:is(
+    [data-state='idle'],
+    [data-state='unknown'],
+    [data-state='stale'],
+    [data-state='silent']
+  )
+  .iot-gauge-needle
+  :is(line, circle) {
+  stroke: #94a3b8;
+}
+.iot-gauge:is(
+    [data-state='idle'],
+    [data-state='unknown'],
+    [data-state='stale'],
+    [data-state='silent']
+  )
+  .iot-gauge-needle
+  circle {
+  fill: #94a3b8;
+}
+.iot-gauge:is([data-state='stale'], [data-state='silent'], [data-state='range']) .iot-gauge-note {
+  color: #815214;
+}
+.iot-gauge[data-state='range'] .iot-gauge-value {
+  color: #9a5b0c;
+}
+/* Looping glow only while a live reading is shown. */
+.iot-gauge:is([data-state='live'], [data-state='range']) .iot-gauge-glow {
+  animation: iot-gauge-glow 2.6s ease-in-out infinite;
+}
+@keyframes iot-gauge-glow {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+.iot-gauge.rescaled :is(.iot-gauge-range, .iot-gauge-dial text) {
+  animation: iot-gauge-rescale 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes iot-gauge-rescale {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.iot-gauge-dial text {
+  transform-box: fill-box;
+}
+@media (max-width: 600px) {
+  .iot-gauge {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .iot-gauge-dial {
+    width: min(260px, 100%);
+    margin-inline: auto;
+  }
+  #iot-dialog .iot-gauge-figure {
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #iot-dialog
+    :is(
+      .iot-gauge-fill,
+      .iot-gauge-tip,
+      .iot-gauge-halo,
+      .iot-gauge-glow,
+      .iot-gauge-needle,
+      .iot-gauge-value,
+      .iot-gauge-range,
+      .iot-gauge-dial text
+    ) {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+body:has(#application-surface[data-panel-motion='off'])
+  #iot-dialog
+  :is(
+    .iot-gauge-fill,
+    .iot-gauge-tip,
+    .iot-gauge-halo,
+    .iot-gauge-glow,
+    .iot-gauge-needle,
+    .iot-gauge-value,
+    .iot-gauge-range,
+    .iot-gauge-dial text
+  ) {
+  animation: none !important;
+  transition: none !important;
+}
+@media (forced-colors: active) {
+  .iot-gauge {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .iot-gauge-track,
+  .iot-gauge-tick {
+    stroke: GrayText;
+  }
+  .iot-gauge-fill,
+  .iot-gauge-needle line {
+    stroke: Highlight;
+  }
+  .iot-gauge-glow {
+    display: none;
   }
 }
