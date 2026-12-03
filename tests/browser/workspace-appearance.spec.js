@@ -179,6 +179,13 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   await expect(gauge).toHaveAttribute('data-state', 'idle');
   await expect(gauge.locator('.iot-gauge-value')).toHaveText('--');
   await expect(gauge.locator('.iot-gauge-range')).toHaveText('Scale 0–50 Nm³/h');
+  // A gap longer than the arc keeps the next round cap from drawing a stray end dot.
+  for (const selector of ['.iot-gauge-fill', '.iot-gauge-glow']) {
+    const gap = await gauge
+      .locator(selector)
+      .evaluate((path) => parseFloat(getComputedStyle(path).strokeDasharray.split(',')[1]));
+    expect(gap).toBeGreaterThanOrEqual(100);
+  }
   await page.getByRole('button', { name: 'Gas readings' }).click();
   await expect(gauge).toHaveAttribute('data-state', 'live');
   await expect(gauge.locator('.iot-gauge-value')).toHaveText('14.625');

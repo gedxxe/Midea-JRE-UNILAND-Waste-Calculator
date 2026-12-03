@@ -616,7 +616,9 @@ body:has(#application-surface[data-panel-motion='off'])
 }
 .iot-gauge-fill,
 .iot-gauge-glow {
-  stroke-dasharray: 100;
+  /* The gap must exceed the arc: with "100" the next dash starts exactly at the end and its
+     round cap draws a stray dot at full scale while the gauge sits at zero. */
+  stroke-dasharray: 100 200;
   stroke-dashoffset: 100;
   transition: stroke-dashoffset 900ms var(--gauge-ease);
 }

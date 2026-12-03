@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.69-alpha - 2026-12-03
+
+- Remove the stray dot at the full-scale end of the idle flow gauge. No data, API or database change.
+
 ## v0.11.68-alpha - 2026-12-02
 
 - Return HTTP 503 `IOT_GAS_NOT_READY` for authenticated gas uploads while the gas feature is disabled, so firmware can retry with backoff.
