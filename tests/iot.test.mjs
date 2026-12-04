@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { gasCheckpoint, gasHeartbeat, gasLive } from './fixtures/iot-gas.mjs';
-import { iotGasDeadline, iotWatchHandler, saveIotGasLive } from '../server/iot-gas.js';
+import { gasCheckpoint, gasHeartbeat, gasLive, gasTrend } from './fixtures/iot-gas.mjs';
+import {
+  iotGasDeadline,
+  iotWatchHandler,
+  recordIotGasTrend,
+  saveIotGasLive,
+} from '../server/iot-gas.js';
 import { iotGasHourlyConsumption, validateIotGasEvent } from '../iot-contract.js';
 import { validateIotEvent as validateEvent } from '../iot-contract.js';
 import { iotCloudEndpoint, iotNodeConfig, IOT_NODE_PROFILES } from '../iot-contract.js';
@@ -423,6 +428,252 @@ test('gas hourly consumption keeps measured zero, exact small deltas and gaps at
       standard_volume_nm3: total,
     }));
     assert.equal(iotGasHourlyConsumption(records, start, '100')[0], expected);
+  }
+});
+
+test('gas trend normalizes reordered retries and preserves required and optional decimal strings', () => {
+  const good = gasTrend('gas_source', '2026-12-04T03:05:00Z');
+  const now = Date.parse(good.scheduled_at);
+  assert.equal(good.event_id, 'gast_20261204T0305Z');
+  assert.deepEqual(validateIotGasEvent(good, now), good);
+  const readings = {
+    ...good.readings,
+    actual_flow_m3h: '0',
+    pressure_kpa: '101.000000',
+    temperature_c: '-1.123456',
+  };
+  const sample = { ...good, readings };
+  const reordered = Object.fromEntries(Object.entries(sample).reverse());
+  reordered.readings = Object.fromEntries(Object.entries(readings).reverse());
+  assert.deepEqual(validateIotGasEvent(sample, now), sample);
+  assert.equal(
+    JSON.stringify(validateIotGasEvent(reordered, now)),
+    JSON.stringify(validateIotGasEvent(sample, now)),
+  );
+  for (const captured_at of [good.scheduled_at, '2026-12-04T03:05:30Z'])
+    assert.equal(validateIotGasEvent({ ...good, captured_at }, now).captured_at, captured_at);
+  assert.throws(() => validateIotEvent(good), /INVALID_IOT_EVENT/);
+});
+
+test('gas trend rejects extra or missing fields, wrong binding format and invalid readings', () => {
+  const good = gasTrend('gas_source', '2026-12-04T03:05:00Z');
+  const now = Date.parse(good.scheduled_at);
+  const reject = (value) =>
+    assert.throws(() => validateIotGasEvent(value, now), /INVALID_IOT_EVENT/);
+  for (const key of Object.keys(good)) {
+    const incomplete = { ...good };
+    delete incomplete[key];
+    reject(incomplete);
+  }
+  for (const patch of [
+    { schema_version: '1' },
+    { quality: 'invalid' },
+    { event_type: 'checkpoint' },
+    { meter_profile: 'fort' },
+    { device_id: '../bad' },
+    { meter_id: 'x'.repeat(65) },
+    { event_id: 'gas_20261204T03Z' },
+    { event_id: 'gast_20261204T0306Z' },
+    { alarms: [] },
+    { started_at: good.scheduled_at },
+    { unknown: 0 },
+  ])
+    reject({ ...good, ...patch });
+  for (const readings of [
+    null,
+    [],
+    {},
+    { standard_volume_nm3: '1' },
+    { standard_flow_nm3h: '1' },
+    { ...good.readings, active_energy_kwh: '0' },
+    { ...good.readings, standard_volume_nm3: '-1' },
+    { ...good.readings, standard_flow_nm3h: '-0' },
+    { ...good.readings, actual_flow_m3h: '-1' },
+    { ...good.readings, pressure_kpa: '-1' },
+    { ...good.readings, temperature_c: '-1.1234567' },
+    { ...good.readings, temperature_c: 1 },
+    { ...good.readings, standard_flow_nm3h: '1e2' },
+    { ...good.readings, standard_flow_nm3h: '1,25' },
+    { ...good.readings, standard_flow_nm3h: '1.1234567' },
+  ])
+    reject({ ...good, readings });
+});
+
+test('gas trend enforces strict UTC dates, slot alignment and both timestamp boundaries', () => {
+  const good = gasTrend('gas_source', '2026-12-04T03:05:00Z');
+  const start = Date.parse(good.scheduled_at);
+  const resumed = { ...good, captured_at: good.scheduled_at };
+  assert.deepEqual(validateIotGasEvent(resumed, start - 300000), resumed);
+  for (const [value, now] of [
+    [resumed, start - 300001],
+    [good, start - 300000],
+    [gasTrend('gas_source', '2026-12-04T03:06:00Z'), start],
+    [gasTrend('gas_source', '2026-12-04T03:05:01Z'), start],
+    [gasTrend('gas_source', '2026-11-31T03:05:00Z'), start],
+    [{ ...good, captured_at: '2026-12-04T03:04:59Z' }, start],
+    [{ ...good, captured_at: '2026-12-04T03:05:31Z' }, start],
+    [{ ...good, captured_at: '2026-12-04T03:05:01+00:00' }, start],
+    [{ ...good, captured_at: '2026-12-04T03:05:01.000Z' }, start],
+    [{ ...good, scheduled_at: '2026-12-04T03:05:00.000Z' }, start],
+  ])
+    assert.throws(() => validateIotGasEvent(value, now), /INVALID_IOT_EVENT/);
+});
+
+test('gas hourly range deltas are exact decimal strings and include the final boundary hour', () => {
+  const start = Date.parse('2026-12-01T00:00:00Z');
+  const records = [
+    [0, '0'],
+    [1, '12345678987654321.123456'],
+    [2, '12345678987654321.123456'],
+    [167, '99999999.999999'],
+    [168, '0.000001'],
+  ].map(([i, total]) => ({
+    hour: new Date(start + i * 3600000).toISOString(),
+    standard_volume_nm3: total,
+  }));
+  const values = iotGasHourlyConsumption(records, start, undefined, { hours: 168, asText: true });
+  assert.equal(values.length, 168);
+  assert.deepEqual(values.slice(0, 3), ['12345678987654321.123456', '0', null]);
+  assert.equal(values[167], '0.000002');
+});
+
+test('gas trend storage checks all grants and applies database-time age and retention bounds', async () => {
+  const payload = gasTrend('gas_source', '2026-12-04T03:05:00Z');
+  const hash = 'same';
+  const calls = [];
+  let ready = false;
+  let expired = true;
+  let previous;
+  const db = {
+    async query(sql, args) {
+      calls.push({ sql, args });
+      if (sql.includes('has_table_privilege')) return { rows: [{ ready }] };
+      if (sql.includes('AS expired')) return { rows: [{ expired }] };
+      if (sql.startsWith('SELECT payload_hash')) return { rows: previous ? [previous] : [] };
+      return { rows: [] };
+    },
+  };
+  assert.deepEqual(await recordIotGasTrend(db, payload, hash), {
+    status: 503,
+    error: 'IOT_GAS_TREND_NOT_READY',
+  });
+  assert.equal(calls.length, 1);
+  for (const grant of ['SELECT', 'INSERT', 'DELETE'])
+    assert.ok(calls[0].sql.includes(`to_regclass('meter_app.iot_gas_trend'),'${grant}'`));
+  calls.length = 0;
+  ready = true;
+  assert.deepEqual(await recordIotGasTrend(db, payload, hash), {
+    status: 409,
+    error: 'TREND_EXPIRED',
+  });
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].sql, /\$1::timestamptz < clock_timestamp\(\)/);
+  assert.deepEqual(calls[1].args, [payload.captured_at, 900]);
+  calls.length = 0;
+  expired = false;
+  assert.deepEqual(await recordIotGasTrend(db, payload, hash), {
+    status: 201,
+    event_id: payload.event_id,
+    duplicate: false,
+  });
+  assert.equal(calls.length, 5);
+  assert.match(calls[3].sql, /^INSERT INTO meter_app\.iot_gas_trend/);
+  assert.match(calls[4].sql, /DELETE FROM meter_app\.iot_gas_trend\s+WHERE device_id=\$1/);
+  assert.match(calls[4].sql, /scheduled_at < clock_timestamp\(\)/);
+  assert.deepEqual(calls[4].args, [payload.device_id, 14]);
+  calls.length = 0;
+  previous = { payload_hash: hash };
+  assert.deepEqual(await recordIotGasTrend(db, payload, hash), {
+    status: 200,
+    event_id: payload.event_id,
+    duplicate: true,
+  });
+  assert.deepEqual(await recordIotGasTrend(db, payload, 'different'), {
+    status: 409,
+    error: 'EVENT_CONFLICT',
+  });
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(({ sql }) => !/^INSERT|^DELETE/.test(sql)));
+});
+
+test('gas watch accepts exactly one supported range with a device ID', async () => {
+  const actor = { id: 'viewer', role: 'operator', must_change_password: false };
+  const env = {
+    APP_ORIGIN: 'https://workspace.example.com',
+    AUTH_SECRET: 'q'.repeat(32),
+    IOT_ENABLED: '1',
+    IOT_GAS_ENABLED: '1',
+  };
+  const time = new Date('2026-12-04T03:05:59Z');
+  let historyCalls = 0;
+  const query = async (sql, args) => {
+    if (sql.includes('meter_app.sessions')) return { rows: [actor] };
+    if (sql.includes('meter_app.rate_limits')) return { rows: [{ hits: 1 }] };
+    historyCalls++;
+    if (sql.includes('has_table_privilege')) return { rows: [{ ready: true }] };
+    if (sql.startsWith('SELECT clock_timestamp')) return { rows: [{ time }] };
+    assert.deepEqual(args.slice(0, 4), ['viewer', true, 'gas_source', ['gas-turbine']]);
+    if (sql.includes('AS checkpoints')) return { rowCount: 1, rows: [{ checkpoints: [] }] };
+    return { rowCount: 1, rows: [{ points: [] }] };
+  };
+  const watch = iotWatchHandler(() => ({ query }), env);
+  const get = async (params) => {
+    const res = {
+      setHeader() {},
+      end(body) {
+        this.body = JSON.parse(body);
+      },
+    };
+    await watch(
+      {
+        method: 'GET',
+        url: '/api/iot-watch?' + params,
+        headers: { cookie: '__Host-meter_session=' + 'k'.repeat(43), 'x-meter-user': actor.id },
+      },
+      res,
+    );
+    return res;
+  };
+  const id = 'device_id=gas_source';
+  for (const params of [
+    'trend=6',
+    '&trend=6',
+    id + '&trend=',
+    id + '&hours=6',
+    id + '&hours=024',
+    id + '&hours=24.0',
+    id + '&hours=%2024',
+    id + '&trend=12',
+    id + '&hours=24&trend=6',
+    id + '&hours=24&previous=1',
+    id + '&day=2026-12-04&trend=6',
+    id + '&trend=6&trend=6',
+    id + '&hours=24&device_id=gas_source',
+    id + '&trend=6&extra=1',
+    'device_id=../bad&trend=6',
+  ]) {
+    const response = await get(params);
+    assert.equal(response.statusCode, 400, params);
+    assert.equal(response.body.error, 'INVALID_INPUT', params);
+    assert.match(response.body.requestId, /^[a-f0-9-]{36}$/);
+  }
+  assert.equal(historyCalls, 0);
+  for (const hours of [24, 168, 336]) {
+    const response = await get('hours=' + hours + '&' + id);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.hours, hours);
+    assert.deepEqual(response.body.consumption_nm3, Array(hours).fill(null));
+  }
+  for (const hours of [6, 24, 168, 336]) {
+    const response = await get(id + '&trend=' + hours);
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.body, {
+      ready: true,
+      interval_seconds: 300,
+      start: new Date(+time - hours * 3600000).toISOString(),
+      end: time.toISOString(),
+      points: [],
+    });
   }
 });
 

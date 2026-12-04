@@ -23,6 +23,10 @@ export const IOT_GAS_SILENT_CONTACT_SECONDS = 3 * IOT_GAS_HEARTBEAT_SECONDS;
 // A single open view makes roughly 500 requests per 15-minute window.
 export const IOT_GAS_WATCH_REQUESTS_PER_WINDOW = 3000;
 export const IOT_GAS_HOUR_MS = 3600000;
+export const IOT_GAS_TREND_SECONDS = 300;
+export const IOT_GAS_TREND_RETENTION_DAYS = 14;
+export const IOT_GAS_TREND_MAX_AGE_SECONDS = 900;
+export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 30;
 export const IOT_GAS_ROLLOVER_NM3 = '100000000';
 export const IOT_GAS_METRICS = {
   standard_volume_nm3: ['iotGasTotal', 'Nm³'],
@@ -246,22 +250,96 @@ export function validateIotEvent(value, now = Date.now()) {
   );
 }
 
-export function validateIotGasEvent(value, now = Date.now()) {
-  const invalid = () => {
-    throw Error('INVALID_IOT_EVENT');
-  };
-  const time = (value) => {
-    if (typeof value !== 'string' || !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value))
-      return invalid();
-    const ms = Date.parse(value);
-    if (
-      !Number.isFinite(ms) ||
-      new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
-      ms > now + 300000
+function invalidGasEvent() {
+  throw Error('INVALID_IOT_EVENT');
+}
+
+function gasEventTime(value, now) {
+  if (typeof value !== 'string' || !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value))
+    return invalidGasEvent();
+  const ms = Date.parse(value);
+  if (
+    !Number.isFinite(ms) ||
+    new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
+    ms > now + 300000
+  )
+    return invalidGasEvent();
+  return ms;
+}
+
+function validGasReadings(readings) {
+  return (
+    readings &&
+    !Array.isArray(readings) &&
+    Object.hasOwn(readings, 'standard_volume_nm3') &&
+    Object.entries(readings).every(
+      ([key, reading]) =>
+        Object.hasOwn(IOT_GAS_METRICS, key) &&
+        typeof reading === 'string' &&
+        (key === 'temperature_c' ? /^-?\d+(?:\.\d{1,6})?$/ : /^\d+(?:\.\d{1,6})?$/).test(reading),
     )
-      return invalid();
-    return ms;
-  };
+  );
+}
+
+function orderedGasEvent(value, keys) {
+  return Object.fromEntries(
+    keys
+      .filter((key) => Object.hasOwn(value, key))
+      .map((key) => [
+        key,
+        key === 'readings'
+          ? Object.fromEntries(
+              Object.keys(IOT_GAS_METRICS)
+                .filter((metric) => Object.hasOwn(value.readings, metric))
+                .map((metric) => [metric, value.readings[metric]]),
+            )
+          : value[key],
+      ]),
+  );
+}
+
+export function validateIotGasTrendEvent(value, now = Date.now()) {
+  const keys = [
+    'schema_version',
+    'device_id',
+    'meter_id',
+    'meter_profile',
+    'event_type',
+    'event_id',
+    'scheduled_at',
+    'captured_at',
+    'quality',
+    'readings',
+  ];
+  if (
+    !value ||
+    Array.isArray(value) ||
+    keys.some((key) => !Object.hasOwn(value, key)) ||
+    Object.keys(value).length !== keys.length ||
+    value.schema_version !== 1 ||
+    value.quality !== 'valid' ||
+    value.event_type !== 'trend' ||
+    !isIotGasProfile(value.meter_profile) ||
+    !['device_id', 'meter_id', 'meter_profile'].every((key) => iotIdentifier(value[key])) ||
+    !validGasReadings(value.readings) ||
+    !Object.hasOwn(value.readings, 'standard_flow_nm3h')
+  )
+    return invalidGasEvent();
+  const scheduled = gasEventTime(value.scheduled_at, now);
+  const captured = gasEventTime(value.captured_at, now);
+  const eventId = 'gast_' + value.scheduled_at.slice(0, 16).replace(/[-:]/g, '') + 'Z';
+  if (
+    scheduled % (IOT_GAS_TREND_SECONDS * 1000) ||
+    value.event_id !== eventId ||
+    captured < scheduled ||
+    captured - scheduled > IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS * 1000
+  )
+    return invalidGasEvent();
+  return orderedGasEvent(value, keys);
+}
+
+export function validateIotGasEvent(value, now = Date.now()) {
+  if (value?.event_type === 'trend') return validateIotGasTrendEvent(value, now);
   const keys = [
     'schema_version',
     'device_id',
@@ -285,31 +363,19 @@ export function validateIotGasEvent(value, now = Date.now()) {
     !isIotGasProfile(value.meter_profile) ||
     Object.keys(value).some((key) => !keys.includes(key))
   )
-    return invalid();
-  const captured = time(value.captured_at);
-  const readings = value.readings;
-  if (
-    !readings ||
-    Array.isArray(readings) ||
-    !Object.hasOwn(readings, 'standard_volume_nm3') ||
-    Object.entries(readings).some(
-      ([key, reading]) =>
-        !Object.hasOwn(IOT_GAS_METRICS, key) ||
-        typeof reading !== 'string' ||
-        !(key === 'temperature_c' ? /^-?\d+(?:\.\d{1,6})?$/ : /^\d+(?:\.\d{1,6})?$/).test(reading),
-    )
-  )
-    return invalid();
+    return invalidGasEvent();
+  const captured = gasEventTime(value.captured_at, now);
+  if (!validGasReadings(value.readings)) return invalidGasEvent();
   if (live) {
     if (
       Object.hasOwn(value, 'alarms') &&
       (!Array.isArray(value.alarms) ||
         value.alarms.some((alarm) => !IOT_GAS_ALARMS.includes(alarm)))
     )
-      return invalid();
+      return invalidGasEvent();
   } else {
-    const scheduled = time(value.scheduled_at),
-      started = time(value.started_at);
+    const scheduled = gasEventTime(value.scheduled_at, now),
+      started = gasEventTime(value.started_at, now);
     const eventId = 'gas_' + value.scheduled_at.slice(0, 13).replaceAll('-', '') + 'Z';
     if (
       scheduled % IOT_GAS_HOUR_MS ||
@@ -319,25 +385,17 @@ export function validateIotGasEvent(value, now = Date.now()) {
       captured - scheduled > 5000 ||
       captured - started > 2000
     )
-      return invalid();
+      return invalidGasEvent();
   }
-  return Object.fromEntries(
-    keys
-      .filter((key) => Object.hasOwn(value, key))
-      .map((key) => [
-        key,
-        key === 'readings'
-          ? Object.fromEntries(
-              Object.keys(IOT_GAS_METRICS)
-                .filter((metric) => Object.hasOwn(readings, metric))
-                .map((metric) => [metric, readings[metric]]),
-            )
-          : value[key],
-      ]),
-  );
+  return orderedGasEvent(value, keys);
 }
 
-export function iotGasHourlyConsumption(records, start, modulus = IOT_GAS_ROLLOVER_NM3) {
+export function iotGasHourlyConsumption(
+  records,
+  start,
+  modulus = IOT_GAS_ROLLOVER_NM3,
+  { hours = 24, asText = false } = {},
+) {
   const scale = (text) => {
     if (typeof text !== 'string' || !/^\d+(?:\.\d{1,6})?$/.test(text)) return null;
     const [whole, fraction = ''] = text.split('.');
@@ -347,7 +405,7 @@ export function iotGasHourlyConsumption(records, start, modulus = IOT_GAS_ROLLOV
   const totals = new Map(
     records.map((record) => [Date.parse(record.hour), scale(record.standard_volume_nm3)]),
   );
-  return Array.from({ length: 24 }, (_, index) => {
+  return Array.from({ length: hours }, (_, index) => {
     const hour = start + index * IOT_GAS_HOUR_MS;
     const before = totals.get(hour),
       after = totals.get(hour + IOT_GAS_HOUR_MS);
@@ -359,6 +417,12 @@ export function iotGasHourlyConsumption(records, start, modulus = IOT_GAS_ROLLOV
           ? limit - before + after
           : null;
     if (delta === null) return null;
+    if (asText) {
+      const fraction = String(delta % 1000000n)
+        .padStart(6, '0')
+        .replace(/0+$/, '');
+      return String(delta / 1000000n) + (fraction ? '.' + fraction : '');
+    }
     const result = Number(delta) / 1000000;
     return Number.isFinite(result) ? result : null;
   });
