@@ -18,7 +18,6 @@ const alarmLabels = {
   flow_high: 'iotGasFlowHigh',
   link_lost: 'iotGasLinkLost',
 };
-const wibDay = (value) => new Date(value + 7 * IOT_GAS_HOUR_MS).toISOString().slice(0, 10);
 const requestPath = '/api/iot-watch';
 const watchRetrySeconds = (cadence, previous, error) =>
   Math.min(60, Math.max(cadence * 2, previous * 2, error.message === 'RATE_LIMITED' ? 15 : 0));
@@ -167,7 +166,7 @@ function flowGauge(scale) {
   }
   return {
     element,
-    idle(noteKey = 'iotGaugeIdle') {
+    idle(noteKey) {
       draw(0, currentMax(), 'idle', '--', t(noteKey));
     },
     // state is live, stale, silent or unknown from the live panel. A reading that is not
@@ -213,148 +212,463 @@ function flowGauge(scale) {
   };
 }
 
-function hourlyChart(data) {
-  const values = data.consumption_nm3;
+const historyRefreshMs = 60000;
+const rangeLabel = (hours) =>
+  hours < 48
+    ? t('iotGasRangeHours', { count: hours })
+    : t('iotGasRangeDays', { count: hours / 24 });
+
+function wib(options) {
+  return new Intl.DateTimeFormat(getLanguage(), {
+    timeZone: 'Asia/Jakarta',
+    hourCycle: 'h23',
+    ...options,
+  });
+}
+
+function exactVolume(value) {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+function hourlyRecords(data) {
   const start = Date.parse(data.start);
-  const dayTime = new Intl.DateTimeFormat(getLanguage(), {
-    timeZone: 'Asia/Jakarta',
-    dateStyle: 'short',
-    timeStyle: 'short',
-    hourCycle: 'h23',
+  const checkpoints = new Map(
+    data.checkpoints.map(({ hour, standard_volume_nm3 }) => [
+      Date.parse(hour),
+      standard_volume_nm3,
+    ]),
+  );
+  const wrap = node('div', null, 'iot-scroll iot-gas-records');
+  wrap.tabIndex = 0;
+  wrap.setAttribute('role', 'region');
+  wrap.setAttribute('aria-label', t('iotGasRecords'));
+  const table = node('table', null, 'iot-table');
+  const head = table.createTHead().insertRow();
+  for (const [key, unit] of [
+    ['iotGasRange', ''],
+    ['iotGasStart', ' Nm³'],
+    ['iotGasEnd', ' Nm³'],
+    ['iotGasUsage', ' Nm³'],
+    ['iotGasStatus', ''],
+  ]) {
+    const th = node('th', t(key) + unit);
+    if (key === 'iotGasUsage') {
+      th.setAttribute('aria-label', t(key) + unit);
+      th.replaceChildren(
+        node('span', t(key) + unit, 'iot-gas-usage-full'),
+        node('span', t('iotGasUsed') + unit, 'iot-gas-usage-short'),
+      );
+    }
+    th.scope = 'col';
+    head.append(th);
+  }
+  const body = table.createTBody();
+  const dates = wib({ day: 'numeric', month: 'short' });
+  const times = wib({ hour: '2-digit', minute: '2-digit' });
+  const spansDays = dates.format(start) !== dates.format(start + data.hours * IOT_GAS_HOUR_MS);
+  for (let i = data.consumption_nm3.length - 1; i >= 0; i--) {
+    const from = start + i * IOT_GAS_HOUR_MS;
+    const to = from + IOT_GAS_HOUR_MS;
+    const before = checkpoints.get(from);
+    const after = checkpoints.get(to);
+    const value = data.consumption_nm3[i];
+    const status =
+      value == null
+        ? t('iotGasGap')
+        : after != null && before != null && exactVolume(after) < exactVolume(before)
+          ? t('iotGasRollover')
+          : '';
+    const row = body.insertRow();
+    const period = row.insertCell();
+    if (spansDays) period.append(node('span', dates.format(from), 'iot-meta'));
+    period.append(node('span', times.format(from) + '–' + times.format(to)));
+    for (const text of [before ?? '–', after ?? '–', value ?? '–']) {
+      const cell = row.insertCell();
+      const decimal = text.indexOf('.');
+      if (decimal < 0) cell.textContent = text;
+      else cell.append(text.slice(0, decimal), node('wbr'), text.slice(decimal));
+    }
+    row.insertCell().textContent = status;
+  }
+  wrap.append(table);
+  return wrap;
+}
+
+function hourlyTotal(values) {
+  let total = 0n;
+  let count = 0;
+  for (const value of values) {
+    if (value === null) continue;
+    total += exactVolume(value);
+    count++;
+  }
+  if (!count) return t('iotGasNoHistory');
+  const fraction = String(total % 1000000n)
+    .padStart(6, '0')
+    .replace(/0+$/, '');
+  return t('iotGasMeasuredTotal', {
+    total: String(total / 1000000n) + (fraction ? '.' + fraction : ''),
   });
-  const hourTime = new Intl.DateTimeFormat(getLanguage(), {
-    timeZone: 'Asia/Jakarta',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  const axis = graphYAxis(values);
-  const left = 82,
-    bottom = 147,
-    step = 21;
+}
+
+function historyChart(data, kind, hours, width) {
+  const hourly = kind === 'hours';
+  const trendStep = data.interval_seconds * 1000;
+  const step = hourly ? IOT_GAS_HOUR_MS : trendStep;
+  // Trend windows can start between scheduled five-minute ticks.
+  const start = Math.ceil(Date.parse(data.start) / step) * step;
+  const byTime = new Map(
+    data.points?.map((point) => [Date.parse(point.at), point.standard_flow_nm3h]),
+  );
+  const values = hourly
+    ? data.consumption_nm3
+    : Array.from(
+        { length: Math.ceil((Date.parse(data.end) - start) / step) },
+        (_, index) => byTime.get(start + index * step) ?? null,
+      );
+  const unit = hourly ? 'Nm³' : 'Nm³/h';
+  const recorded = values.filter((value) => value !== null);
+  const max = hourly
+    ? null
+    : recorded.reduce(
+        (peak, value) => (peak === null || Number(value) > Number(peak) ? value : peak),
+        null,
+      );
+  const summary = hourly
+    ? hourlyTotal(values)
+    : max === null
+      ? t('iotGasNoHistory')
+      : t('iotGasPeak', { peak: max, count: recorded.length });
+  const label =
+    t(hourly ? 'iotGasHourly' : 'iotGasTrend') + ' · ' + rangeLabel(hours) + ' · WIB · ' + summary;
+  const axis = graphYAxis(recorded.map(Number));
+  const left = 49,
+    right = width - 17,
+    top = 29,
+    bottom = 148;
+  const spacing = (right - left) / Math.max(1, values.length);
+  const x = (index) => left + (index + 0.5) * spacing;
+  const y = (value) => bottom - ((bottom - top) * Number(value)) / axis.max;
   const chart = svgNode('svg', {
-    viewBox: '0 0 600 180',
-    width: 600,
-    height: 180,
+    viewBox: '0 0 ' + width + ' 178',
     role: 'img',
-    'aria-label': t('iotGasHourly') + ' · WIB · Nm³',
+    'aria-label': label,
   });
-  const desc = svgNode('desc');
-  chart.append(desc, svgNode('text', { x: 7, y: 13 }, 'Nm³'));
-  const y = (value) => bottom - 125 * (value / axis.max);
+  chart.append(
+    svgNode('text', { x: 10, y: 16 }, unit),
+    svgNode('text', { x: right, y: 16, 'text-anchor': 'end' }, 'WIB'),
+  );
   for (const tick of axis.ticks) {
     const py = y(tick);
     chart.append(
-      svgNode('line', { x1: left, x2: left + 24 * step, y1: py, y2: py, class: 'iot-gas-grid' }),
+      svgNode('line', { x1: left, x2: right, y1: py, y2: py, class: 'iot-gas-grid' }),
       svgNode(
         'text',
-        { x: left - 8, y: py + 4, 'text-anchor': 'end' },
-        tick >= 1e6 || (tick > 0 && tick < 0.001) ? tick.toExponential(2) : formatNumber(tick),
+        { x: left - 7, y: py + 4, 'text-anchor': 'end' },
+        tick >= 1e5 || (tick > 0 && tick < 0.001) ? tick.toExponential(1) : formatNumber(tick),
       ),
     );
   }
-  const descriptions = [];
-  values.forEach((value, i) => {
-    const time = start + i * IOT_GAS_HOUR_MS;
-    const x = left + i * step;
-    const label =
-      dayTime.format(time) +
-      ' WIB · ' +
-      (value === null ? t('iotGasGap') : formatNumber(value) + ' Nm³');
-    descriptions.push(label);
-    const bar = svgNode('g', { 'data-nm3': value ?? 'gap' });
-    bar.append(svgNode('title', {}, label));
-    if (value !== null) {
-      const height = Math.max(1, bottom - y(value));
-      bar.append(
-        svgNode('rect', { x: x + 3, y: bottom - height, width: 15, height, class: 'iot-gas-bar' }),
-      );
-    }
-    // Transparent target keeps gaps and measured zero inspectable with a pointer.
-    bar.append(
-      svgNode('rect', { x, y: 17, width: step, height: bottom - 17, fill: 'transparent' }),
+  const clock = wib({ hour: '2-digit', minute: '2-digit' });
+  const dates = wib({ day: 'numeric', month: 'short' });
+  const exactTime = wib({ dateStyle: 'medium', timeStyle: 'short' });
+  const labels = Math.max(3, Math.floor((right - left) / 75));
+  const labelHours =
+    (hours <= 24 ? [1, 2, 3, 4, 6, 8, 12] : [24, 48, 72, 96, 168]).find(
+      (stride) => hours / stride <= labels,
+    ) || hours;
+  const labelMs = labelHours * IOT_GAS_HOUR_MS;
+  const offset = 7 * IOT_GAS_HOUR_MS;
+  for (
+    let time = Math.ceil((start + offset) / labelMs) * labelMs - offset;
+    time < start + values.length * step;
+    time += labelMs
+  ) {
+    const position = x((time - start) / step);
+    if (position > right - 16) break;
+    chart.append(
+      svgNode(
+        'text',
+        { x: position, y: 169, 'text-anchor': 'middle' },
+        hours > 24 ? dates.format(time) : clock.format(time),
+      ),
     );
-    chart.append(bar);
-    if (i % 3 === 0)
-      chart.append(
-        svgNode(
-          'text',
-          { x: x + step / 2, y: 166, 'text-anchor': 'middle' },
-          hourTime.format(time),
+  }
+  let path = '';
+  values.forEach((value, i) => {
+    if (hourly) {
+      const bar = svgNode('g', { 'data-nm3': value ?? 'gap' });
+      if (value !== null) {
+        const height = Math.max(1, bottom - y(value));
+        bar.append(
+          svgNode('rect', {
+            x: x(i) - spacing * 0.37,
+            y: bottom - height,
+            width: spacing * 0.74,
+            height,
+            class: 'iot-gas-bar',
+          }),
+        );
+      }
+      chart.append(bar);
+    } else if (value !== null) {
+      const adjacent = i > 0 && values[i - 1] !== null;
+      path += (adjacent ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(value).toFixed(2);
+      if (!adjacent && values[i + 1] == null)
+        chart.append(svgNode('circle', { cx: x(i), cy: y(value), r: 2.5, class: 'iot-gas-bar' }));
+    }
+  });
+  if (path) chart.append(svgNode('path', { d: path, class: 'iot-gas-trend-line' }));
+  const cursor = svgNode('line', {
+    y1: top,
+    y2: bottom,
+    class: 'iot-gas-cursor',
+    visibility: 'hidden',
+  });
+  chart.append(cursor);
+  const hit = svgNode('rect', {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+    fill: 'transparent',
+  });
+  chart.append(hit);
+  const tip = node('p', summary, 'iot-gas-tooltip');
+  tip.setAttribute('aria-live', 'polite');
+  function show(index) {
+    const value = values[index];
+    const time = start + index * step;
+    cursor.setAttribute('x1', x(index));
+    cursor.setAttribute('x2', x(index));
+    cursor.setAttribute('visibility', 'visible');
+    tip.textContent =
+      exactTime.format(time) +
+      (hourly ? '–' + clock.format(time + step) : '') +
+      ' WIB · ' +
+      (value === null ? t('iotGasGap') : value + ' ' + unit);
+  }
+  if (values.length) {
+    let index = values.findLastIndex((value) => value !== null);
+    index = Math.max(0, index);
+    chart.setAttribute('tabindex', '0');
+    chart.dataset.iotFocus = 'gas-' + kind + '-chart';
+    chart.addEventListener('focus', () => show(index));
+    chart.addEventListener('keydown', (event) => {
+      const change = {
+        ArrowLeft: index - 1,
+        ArrowRight: index + 1,
+        Home: 0,
+        End: values.length - 1,
+      }[event.key];
+      if (change === undefined) return;
+      event.preventDefault();
+      index = Math.max(0, Math.min(values.length - 1, change));
+      show(index);
+    });
+    function point(event) {
+      const rect = hit.getBoundingClientRect();
+      index = Math.max(
+        0,
+        Math.min(
+          values.length - 1,
+          Math.floor(((event.clientX - rect.left) / rect.width) * values.length),
         ),
       );
-  });
-  desc.textContent = descriptions.join('. ');
-  return chart;
+      show(index);
+    }
+    hit.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'mouse') point(event);
+    });
+    hit.addEventListener('click', point);
+  }
+  return [chart, tip];
+}
+
+function rangeSection(kind, values, selection, change) {
+  const title = t(kind === 'hours' ? 'iotGasHourly' : 'iotGasTrend');
+  const section = node('section', null, 'iot-gas-section');
+  const heading = node('div', null, 'iot-live-heading');
+  const controls = node('div', null, 'graph-view-switch iot-gas-ranges');
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', title);
+  const chart = node('div', null, 'iot-gas-chart');
+  for (const hours of values) {
+    const button = node('button', rangeLabel(hours));
+    button.type = 'button';
+    button.dataset.iotFocus = 'gas-' + kind + '-' + hours;
+    button.setAttribute('aria-pressed', String(hours === selection[kind]));
+    controls.append(button);
+    button.addEventListener('click', () => {
+      if (selection[kind] === hours) return;
+      controls.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+      button.setAttribute('aria-pressed', 'true');
+      selection[kind] = hours;
+      change();
+    });
+  }
+  heading.append(node('h3', title), controls);
+  section.append(heading, chart);
+  return { section, chart };
 }
 
 export function createIotGasView({ request, canRun, getUser }) {
-  let openedId = null;
-  let selection = null;
-  let active;
   const panels = new Map();
-  // Full-scale state per device survives card refreshes; cleared with the account view.
   const scales = new Map();
+  const selections = new Map();
+  const cache = new Map();
+  const renewAt = new Map();
+
   function stop() {
-    if (!active) return;
-    active.controller.abort();
-    clearTimeout(active.renewTimer);
-    clearTimeout(active.pollTimer);
-    clearInterval(active.ageTimer);
-    active.chartController?.abort();
-    active.panel.live.replaceChildren();
-    active.panel.gauge.idle(active.panel.device.active ? 'iotGaugeIdle' : 'iotGaugeInactive');
-    active = null;
+    for (const panel of panels.values()) {
+      panel.session?.abort();
+      panel.session = null;
+      panel.live.replaceChildren();
+      panel.gauge.idle(panel.device.active ? 'iotGasWaiting' : 'iotGaugeInactive');
+    }
   }
-  function clear(resetSelection = false) {
-    const panel = panels.get(openedId);
-    if (panel) selection = { range: panel.range.value, day: panel.day.value };
+
+  function clear({ endDialog = false, resetAccount = false } = {}) {
     stop();
     panels.clear();
-    if (resetSelection) {
-      openedId = null;
-      selection = null;
+    if (endDialog) {
+      selections.clear();
+      cache.clear();
+    }
+    if (resetAccount) {
       scales.clear();
+      renewAt.clear();
     }
   }
-  function mounted() {
-    const panel = panels.get(openedId);
-    if (!panel) {
-      openedId = null;
-      selection = null;
-      return;
+
+  function mountHistory(panel, kind, signal, userId) {
+    const chart = panel[kind].chart;
+    let controller, timer, frame, data, width;
+    const readWidth = () => Math.max(240, chart.clientWidth - 2);
+    function draw(next) {
+      const nextWidth = readWidth();
+      if (data === next && width === nextWidth) return;
+      data = next;
+      width = nextWidth;
+      if (kind === 'trend' && next.ready === false) {
+        chart.replaceChildren(node('p', t('iotGasTrendNotReady'), 'iot-gas-notice'));
+        return;
+      }
+      const focused = chart.matches(':focus-within');
+      chart.replaceChildren(...historyChart(next, kind, panel.selection[kind], width));
+      if (focused) chart.firstElementChild.focus({ preventScroll: true });
     }
-    panel.details.hidden = false;
-    panel.button.setAttribute('aria-expanded', 'true');
-    if (!canRun()) return;
-    const session = { panel, controller: new AbortController(), userId: getUser()?.id };
-    const { device, live, chart, day, range } = panel;
-    active = session;
-    const current = () => active === session && canRun() && getUser()?.id === session.userId;
-    const url = requestPath + '?device_id=' + encodeURIComponent(device.device_id);
-    async function loadChart() {
-      if (!current()) return;
-      session.chartController?.abort();
-      const controller = new AbortController();
-      session.chartController = controller;
-      chart.replaceChildren(node('p', t('iotLoading')));
-      const query =
-        range.value === 'previous' ? '&previous=1' : '&day=' + encodeURIComponent(day.value);
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (data) draw(data);
+      });
+    });
+    resize.observe(chart);
+    const available = () => !signal.aborted && canRun() && getUser()?.id === userId;
+    function schedule(delay) {
+      timer = setTimeout(() => void load(true), delay);
+    }
+    async function load(force = false) {
+      if (!available()) return;
+      clearTimeout(timer);
+      controller?.abort();
+      const hours = panel.selection[kind];
+      const key = panel.device.device_id + ':' + kind + ':' + hours;
+      const saved = cache.get(key);
+      function render(next) {
+        const changed = data !== next;
+        draw(next);
+        if (kind === 'hours' && changed) panel.rows.replaceChildren(hourlyRecords(next));
+      }
+      if (saved) render(saved.data);
+      else {
+        data = null;
+        chart.replaceChildren(node('p', t('iotLoading'), 'iot-gas-notice'));
+        if (kind === 'hours') panel.rows.replaceChildren();
+      }
+      const remaining = saved && historyRefreshMs - (performance.now() - saved.at);
+      if (!force && remaining > 0) {
+        schedule(remaining);
+        return;
+      }
+      const attempt = (controller = new AbortController());
+      const started = performance.now();
+      const current = () => available() && !attempt.signal.aborted;
       try {
-        const data = await request(url + query, {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        const result = await request(panel.url + '&' + kind + '=' + hours, {
+          signal: AbortSignal.any([attempt.signal, AbortSignal.timeout(10000)]),
         });
-        if (current() && !controller.signal.aborted) chart.replaceChildren(hourlyChart(data));
+        if (!current()) return;
+        // Reuse unchanged history to preserve chart and table interaction.
+        const snapshot = JSON.stringify(result);
+        const next = snapshot === saved?.snapshot ? saved.data : result;
+        cache.set(key, { data: next, snapshot, at: performance.now() });
+        render(next);
       } catch {
-        if (current() && !controller.signal.aborted)
-          chart.replaceChildren(node('p', t('iotLoadFailed')));
+        if (current() && !saved)
+          chart.replaceChildren(node('p', t('iotLoadFailed'), 'iot-gas-notice'));
+      } finally {
+        if (current()) schedule(historyRefreshMs - (performance.now() - started));
       }
     }
-    session.loadChart = loadChart;
-    void loadChart();
-    if (!device.active) return;
+    signal.addEventListener(
+      'abort',
+      () => {
+        controller?.abort();
+        clearTimeout(timer);
+        cancelAnimationFrame(frame);
+        resize.disconnect();
+      },
+      { once: true },
+    );
+    panel[kind].reload = () => void load(true);
+    void load();
+  }
+
+  function mounted() {
+    if (!canRun()) return;
+    const userId = getUser()?.id;
+    for (const panel of panels.values()) {
+      if (panel.session || !panel.ready || panel.device.archived_at) continue;
+      const controller = (panel.session = new AbortController());
+      mountHistory(panel, 'hours', controller.signal, userId);
+      mountHistory(panel, 'trend', controller.signal, userId);
+      if (panel.device.active) mountLive(panel, controller.signal, userId);
+    }
+  }
+
+  function mountLive(panel, panelSignal, userId) {
+    const { device, live, url } = panel;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([panelSignal, controller.signal]);
+    const current = () => !signal.aborted && canRun() && getUser()?.id === userId;
+    let renewTimer, pollTimer, ageTimer;
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(renewTimer);
+        clearTimeout(pollTimer);
+        clearInterval(ageTimer);
+      },
+      { once: true },
+    );
+    function unavailable(error) {
+      if (!current() || error.message !== 'NOT_FOUND') return false;
+      controller.abort();
+      live.replaceChildren();
+      panel.gauge.idle('iotGaugeInactive');
+      return true;
+    }
     const metrics = node('dl', undefined, 'iot-gas-metrics');
-    const cells = Object.keys(IOT_GAS_METRICS).map((key) => {
+    const cells = [
+      'standard_flow_nm3h',
+      'actual_flow_m3h',
+      'pressure_kpa',
+      'temperature_c',
+      'standard_volume_nm3',
+    ].map((key) => {
       const value = node('dd', t('iotNotSent'));
       const metric = node('div');
       metric.dataset.metric = key;
@@ -379,8 +693,6 @@ export function createIotGasView({ request, canRun, getUser }) {
       const captured = Date.parse(sample?.captured_at);
       const elapsed = Math.max(0, (serverTime + performance.now() - clockStart - captured) / 1000);
       const stale = elapsed > 3 * interval + 5;
-      // Authenticated contact keeps arriving while the meter itself is silent:
-      // the node is online but has no fresh Modbus sample (its link_lost case).
       const now = serverTime + performance.now() - clockStart;
       const silent = stale && now - contact < IOT_GAS_SILENT_CONTACT_SECONDS * 1000;
       const hasAge = Number.isFinite(elapsed);
@@ -397,9 +709,7 @@ export function createIotGasView({ request, canRun, getUser }) {
         );
       }
       age.textContent = hasAge
-        ? t(silent ? 'iotGasMeterSilent' : 'iotGasAge', {
-            age: Math.floor(elapsed),
-          })
+        ? t(silent ? 'iotGasMeterSilent' : 'iotGasAge', { age: Math.floor(elapsed) })
         : t('iotGasWaiting');
       age.dataset.stale = String(stale);
       panel.gauge.show(sample, state, (3 * interval + 5) * 1000);
@@ -412,130 +722,101 @@ export function createIotGasView({ request, canRun, getUser }) {
         ...labels.map((alarm) => node('span', t(alarmLabels[alarm]), 'iot-presence iot-gas-alarm')),
       );
     }
+    const renewMs = IOT_GAS_RENEW_SECONDS * 1000;
+    const remaining = () => Math.max(0, (renewAt.get(device.device_id) ?? 0) - performance.now());
     async function renew() {
       if (!current()) return;
-      const started = performance.now();
+      const delay = remaining();
+      if (delay > 0) {
+        renewTimer = setTimeout(renew, delay);
+        return;
+      }
+      renewAt.set(device.device_id, performance.now() + renewMs);
       try {
         await request(requestPath, {
           body: { device_id: device.device_id },
-          signal: AbortSignal.any([session.controller.signal, AbortSignal.timeout(10000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
         });
         renewBackoff = 0;
       } catch (error) {
-        renewBackoff = watchRetrySeconds(IOT_GAS_RENEW_SECONDS, renewBackoff, error);
-      } finally {
-        if (current()) {
-          const delay = renewBackoff
-            ? renewBackoff * 1000
-            : IOT_GAS_RENEW_SECONDS * 1000 - (performance.now() - started);
-          session.renewTimer = setTimeout(renew, delay);
+        if (!unavailable(error) && current()) {
+          renewBackoff = watchRetrySeconds(IOT_GAS_RENEW_SECONDS, renewBackoff, error);
+          renewAt.set(device.device_id, performance.now() + renewBackoff * 1000);
         }
+      } finally {
+        if (current()) renewTimer = setTimeout(renew, remaining());
       }
     }
     async function poll() {
       if (!current()) return;
+      const started = performance.now();
       try {
-        const data = await request(url, {
-          signal: AbortSignal.any([session.controller.signal, AbortSignal.timeout(5000)]),
+        const result = await request(url, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
         });
         if (!current()) return;
-        sample = data.latest;
-        serverTime = Date.parse(data.server_time);
-        contact = Date.parse(data.contact_at);
+        sample = result.latest;
+        serverTime = Date.parse(result.server_time);
+        contact = Date.parse(result.contact_at);
         clockStart = performance.now();
         if (
-          Number.isInteger(data.live_interval_seconds) &&
-          data.live_interval_seconds >= 1 &&
-          data.live_interval_seconds <= 10
+          Number.isInteger(result.live_interval_seconds) &&
+          result.live_interval_seconds >= 1 &&
+          result.live_interval_seconds <= 10
         )
-          interval = data.live_interval_seconds;
+          interval = result.live_interval_seconds;
         pollBackoff = 0;
       } catch (error) {
-        // Keep the last displayed sample and mark it stale using the server clock.
-        pollBackoff = watchRetrySeconds(interval, pollBackoff, error);
+        if (!unavailable(error))
+          pollBackoff = watchRetrySeconds(IOT_GAS_LIVE_SECONDS, pollBackoff, error);
       } finally {
         if (current()) {
           paint();
-          session.pollTimer = setTimeout(poll, (pollBackoff || interval) * 1000);
+          pollTimer = setTimeout(
+            poll,
+            pollBackoff
+              ? pollBackoff * 1000
+              : IOT_GAS_LIVE_SECONDS * 1000 - (performance.now() - started),
+          );
         }
       }
     }
     void renew();
     void poll();
-    session.ageTimer = setInterval(() => {
+    ageTimer = setInterval(() => {
       if (current()) paintAge();
     }, 1000);
   }
-  function add(card, device, ready, timestamp) {
-    if (!ready || device.archived_at) return;
-    const button = node('button', t('iotGasDetails'), 'button secondary iot-gas-toggle');
-    const details = node('section', undefined, 'iot-gas-details');
-    const live = node('div', undefined, 'iot-gas-live');
-    const chart = node('div', undefined, 'iot-scroll iot-gas-chart');
-    const controls = node('div', undefined, 'iot-gas-controls');
-    const period = node('label', t('iotGasRange'));
-    const range = node('select');
-    for (const [value, label] of [
-      ['previous', 'iotGasPrevious'],
-      ['day', 'iotGasDay'],
-    ]) {
-      const option = node('option', t(label));
-      option.value = value;
-      range.append(option);
-    }
-    const date = node('label', t('iotGasDay'));
-    const day = node('input');
-    day.type = 'date';
-    day.value = day.max = wibDay(Date.parse(timestamp));
-    if (device.device_id === openedId && selection) {
-      range.value = selection.range;
-      day.value = selection.day || day.max;
-    }
-    date.hidden = range.value !== 'day';
-    date.append(day);
-    period.append(range);
-    controls.append(period, date);
-    details.id = 'iot-gas-' + device.device_id;
-    details.hidden = true;
-    button.type = 'button';
-    button.dataset.iotFocus = 'gas-toggle';
-    range.dataset.iotFocus = 'gas-range';
-    day.dataset.iotFocus = 'gas-day';
-    chart.dataset.iotFocus = 'gas-chart';
-    chart.tabIndex = 0;
-    chart.setAttribute('role', 'region');
-    chart.setAttribute('aria-label', t('iotGasHourly'));
-    button.setAttribute('aria-controls', details.id);
-    button.setAttribute('aria-expanded', 'false');
-    button.addEventListener('click', () => {
-      const previous = panels.get(openedId);
-      stop();
-      if (previous) {
-        previous.details.hidden = true;
-        previous.button.setAttribute('aria-expanded', 'false');
-      }
-      openedId = openedId === device.device_id ? null : device.device_id;
-      mounted();
+
+  function add(card, device, ready) {
+    const id = device.device_id;
+    const selection = selections.get(id) || { hours: 24, trend: 6 };
+    selections.set(id, selection);
+    const details = node('div', null, 'iot-gas-details');
+    const live = node('div', null, 'iot-gas-live');
+    const liveArea = node('div', null, 'iot-gas-live-area');
+    const gauge = flowGauge({ get: () => scales.get(id), set: (state) => scales.set(id, state) });
+    gauge.idle(device.active ? 'iotGasWaiting' : 'iotGaugeInactive');
+    liveArea.append(gauge.element, live);
+    details.append(liveArea);
+    const hours = rangeSection('hours', [24, 168, 336], selection, () => hours.reload?.());
+    const trend = rangeSection('trend', [6, 24, 168, 336], selection, () => trend.reload?.());
+    const records = node('section', null, 'iot-gas-section');
+    const rows = node('div');
+    records.append(node('h3', t('iotGasRecords')), rows);
+    if (ready && !device.archived_at) details.append(hours.section, trend.section, records);
+    card.querySelector('.iot-card-heading').after(details);
+    panels.set(id, {
+      device,
+      ready,
+      selection,
+      live,
+      gauge,
+      hours,
+      trend,
+      rows,
+      url: requestPath + '?device_id=' + encodeURIComponent(id),
     });
-    range.addEventListener('change', () => {
-      date.hidden = range.value !== 'day';
-      if (active?.panel.device === device) void active.loadChart();
-    });
-    day.addEventListener('change', () => {
-      if (active?.panel.device === device && day.validity.valid && day.value)
-        void active.loadChart();
-    });
-    details.append(live, node('h3', t('iotGasHourly')), controls, chart);
-    const gauge = flowGauge({
-      get: () => scales.get(device.device_id),
-      set: (state) => scales.set(device.device_id, state),
-    });
-    gauge.idle(device.active ? 'iotGaugeIdle' : 'iotGaugeInactive');
-    const slot = card.querySelector('.iot-card-reading');
-    if (slot) slot.prepend(gauge.element);
-    else card.append(gauge.element);
-    card.append(button, details);
-    panels.set(device.device_id, { button, details, live, chart, day, range, device, gauge });
   }
   return { add, clear, mounted, stop };
 }

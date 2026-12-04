@@ -709,15 +709,17 @@ async function setup(
 for (const identityChange of ['session expiry', 'account switch']) {
   test(
     'gas card shows watched samples, stale age, alarms and hourly gaps through ' + identityChange,
-    async ({ page }, testInfo) => {
+    async ({ page }) => {
       const state = await setup(page);
       const captured = '2026-12-01T05:00:00Z';
       let now = Date.parse(captured);
       let pressure;
       let contact = null;
       await page.clock.install({ time: now });
+      await page.clock.pauseAt(now + 1000);
+      now += 1000;
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      const calls = { posts: 0, samples: 0, chart: [] };
+      const calls = { posts: 0, samples: 0, chart: [], trend: [] };
       await page.route('**/api/iot-readings?**', (route) =>
         route.fulfill({
           json: {
@@ -753,12 +755,24 @@ for (const identityChange of ['session expiry', 'account switch']) {
             });
           }
           expect(query.get('device_id')).toBe('gas_source');
-          if (query.has('day') || query.has('previous')) {
-            calls.chart.push(query.get('day') || query.get('previous'));
+          if (query.has('trend')) {
+            calls.trend.push(+query.get('trend'));
+            return route.fulfill({ json: { ready: false, interval_seconds: 300, points: [] } });
+          }
+          if (query.has('hours')) {
+            const hours = +query.get('hours');
+            const start = Date.parse(captured) - hours * 3600000;
+            calls.chart.push(hours);
+            const first = calls.chart.length > 3 ? '4.000002' : '4.000001';
             return route.fulfill({
               json: {
-                start: '2026-11-30T17:00:00Z',
-                consumption_nm3: [4, 0, null, ...Array(21).fill(null)],
+                start: new Date(start).toISOString(),
+                hours,
+                consumption_nm3: [first, '0', null, '4', ...Array(hours - 4).fill(null)],
+                checkpoints: ['0', first, first, '99999998', '2'].map((value, index) => ({
+                  hour: new Date(start + index * 3600000).toISOString(),
+                  standard_volume_nm3: value,
+                })),
               },
             });
           }
@@ -786,12 +800,8 @@ for (const identityChange of ['session expiry', 'account switch']) {
       );
       await page.goto('/iot-power-meter-reading');
       const card = page.locator('.iot-device-card');
-      const toggle = card.getByRole('button', { name: 'Gas readings' });
+      await expect(card.getByRole('button', { name: 'Gas readings' })).toHaveCount(0);
       const live = card.locator('.iot-gas-live');
-      await expect(card).toContainText('40 Nm³');
-      expect(calls.posts).toBe(0);
-      expect(calls.samples).toBe(0);
-      await toggle.click();
       await expect(live).toContainText('1.235 Nm³/h');
       await expect(live).toContainText('0 m³/h');
       await expect(live).toContainText('-1.235 °C');
@@ -800,18 +810,32 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await expect(live).toContainText('Low pressure');
       await expect(live).toContainText('Meter link lost');
       await expect(card).not.toContainText('kWh');
-      const chart = card.getByRole('img', { name: /Hourly gas consumption/ });
-      await expect(chart.locator('[data-nm3="4"] rect.iot-gas-bar')).toHaveCount(1);
+      const chart = card.getByRole('img', { name: /Hourly consumption/ });
+      await expect(chart.locator('[data-nm3="4.000001"] rect.iot-gas-bar')).toHaveCount(1);
       await expect(chart.locator('[data-nm3="0"] rect.iot-gas-bar')).toHaveCount(1);
       await expect(chart.locator('[data-nm3="gap"] rect.iot-gas-bar')).toHaveCount(0);
-      await expect(chart.locator('[data-nm3="gap"]')).toHaveCount(22);
-      expect(calls.chart).toEqual(['1']);
-      await card.getByLabel('Period (WIB)').selectOption('day');
-      await expect.poll(() => calls.chart).toEqual(['1', '2026-12-01']);
-      await card.getByLabel('Selected day', { exact: true }).fill('2026-11-30');
-      await expect.poll(() => calls.chart).toEqual(['1', '2026-12-01', '2026-11-30']);
-      await page.screenshot({ path: testInfo.outputPath('gas-card.png') });
-
+      await expect(chart.locator('[data-nm3="gap"]')).toHaveCount(21);
+      await chart.focus();
+      await chart.press('Home');
+      await expect(card.locator('.iot-gas-tooltip')).toContainText('4.000001 Nm³');
+      await chart.press('ArrowRight');
+      await expect(card.locator('.iot-gas-tooltip')).toContainText('0 Nm³');
+      await chart.press('ArrowRight');
+      await expect(card.locator('.iot-gas-tooltip')).toContainText('Gap');
+      const rows = card.getByRole('region', { name: 'Hourly records' }).locator('tbody tr');
+      await expect(rows).toHaveCount(24);
+      await expect(rows.last()).toContainText('4.000001');
+      await expect(rows.nth(20).locator('td').last()).toHaveText('Rollover');
+      await expect(rows.nth(21).locator('td').last()).toHaveText('Gap');
+      await expect(card.getByText('5-minute history is not set up yet')).toBeVisible();
+      expect(calls.chart).toEqual([24]);
+      expect(calls.trend).toEqual([6]);
+      const hours = card.getByRole('group', { name: 'Hourly consumption' });
+      await hours.getByRole('button', { name: '7 d' }).click();
+      await expect(rows).toHaveCount(168);
+      await hours.getByRole('button', { name: '14 d' }).click();
+      await expect(rows).toHaveCount(336);
+      expect(calls.chart).toEqual([24, 168, 336]);
       pressure = '202.75';
       now += 12000;
       await page.clock.fastForward(12000);
@@ -833,27 +857,32 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await page.clock.fastForward(9000);
       await expect.poll(() => calls.posts).toBe(2);
 
-      await toggle.click();
-      const count = () => [calls.posts, calls.samples];
-      const collapsed = count();
-      await page.clock.fastForward(45000);
-      expect(count()).toEqual(collapsed);
-      await toggle.click();
-      await expect(live).toContainText('41 Nm³');
-      const reopened = count();
+      await expect(page.locator('#iot-dialog')).toBeVisible();
+      const count = () => [calls.posts, calls.samples, calls.chart.length, calls.trend.length];
+      const beforeRefresh = count();
+      await chart.focus();
+      now += 39000;
+      await page.clock.fastForward(39000);
+      await expect.poll(() => calls.chart).toEqual([24, 168, 336, 336]);
+      await expect(chart.locator('[data-nm3="4.000002"]')).toHaveCount(1);
+      await expect(chart).toBeFocused();
+      await expect.poll(() => calls.trend).toEqual([6, 6]);
+      await expect.poll(() => calls.posts).toBeGreaterThan(beforeRefresh[0]);
+      const visible = count();
       await page.evaluate(() => {
         Object.defineProperty(document, 'hidden', { configurable: true, value: true });
         document.dispatchEvent(new Event('visibilitychange'));
       });
       await expect(live).toBeEmpty();
       await page.clock.fastForward(45000);
-      expect(count()).toEqual(reopened);
+      expect(count()).toEqual(visible);
       await page.evaluate(() => {
         delete document.hidden;
         document.dispatchEvent(new Event('visibilitychange'));
       });
       await expect(live).toContainText('41 Nm³');
-      await expect.poll(() => calls.posts).toBe(reopened[0] + 1);
+      await expect.poll(() => calls.posts).toBe(visible[0] + 1);
+      await expect(rows).toHaveCount(336);
       if (identityChange === 'session expiry') {
         state.expire();
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -881,9 +910,13 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   await setup(page);
   let now = Date.parse('2026-12-01T05:00:00Z');
   await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1000);
+  now += 1000;
   await page.emulateMedia({ reducedMotion: 'reduce' });
   let gets = 0;
   let posts = 0;
+  let active = true;
+  let history = 0;
   await page.route('**/api/iot-readings?**', (route) =>
     route.fulfill({
       json: {
@@ -896,7 +929,14 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
             device_id: 'gas_source',
             meter_id: 'gas_meter',
             meter_profile: 'gas-turbine',
-            active: true,
+            active,
+          },
+          {
+            device_id: 'archived_source',
+            meter_id: 'archived_meter',
+            meter_profile: 'gas-turbine',
+            active: false,
+            archived_at: new Date(now).toISOString(),
           },
         ],
       },
@@ -908,14 +948,25 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
       const request = route.request();
       const rateLimited = () => route.fulfill({ status: 429, json: { error: 'RATE_LIMITED' } });
       if (request.method() === 'POST') {
+        expect(request.postDataJSON()).toEqual({ device_id: 'gas_source' });
         if (++posts === 1) return rateLimited();
         return route.fulfill({
           json: { live_until_utc: now / 1000 + 45, live_interval_seconds: 2 },
         });
       }
-      if (new URL(request.url()).searchParams.has('previous'))
+      const query = new URL(request.url()).searchParams;
+      expect(query.get('device_id')).toBe('gas_source');
+      if (query.has('trend') || query.has('hours')) history++;
+      if (query.has('trend'))
+        return route.fulfill({ json: { ready: false, interval_seconds: 300, points: [] } });
+      if (query.has('hours'))
         return route.fulfill({
-          json: { start: new Date(now).toISOString(), consumption_nm3: Array(24).fill(null) },
+          json: {
+            hours: 24,
+            start: new Date(now).toISOString(),
+            consumption_nm3: Array(24).fill(null),
+            checkpoints: [],
+          },
         });
       if (++gets === 2) return rateLimited();
       if (gets === 3) return route.fulfill({ status: 503, json: { error: 'SERVICE_UNAVAILABLE' } });
@@ -937,8 +988,8 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
     await page.clock.fastForward(seconds * 1000);
   };
   await page.goto('/iot-power-meter-reading');
-  await page.getByRole('button', { name: 'Gas readings' }).click();
-  const live = page.locator('.iot-gas-live');
+  const card = page.locator('[data-iot-device="gas_source"]');
+  const live = card.locator('.iot-gas-live');
   await expect(live).toContainText('40 Nm³');
   expect(posts).toBe(1);
   await advance(3);
@@ -959,6 +1010,19 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   expect(gets).toBe(4);
   await advance(3);
   await expect.poll(() => gets).toBe(5);
+  active = false;
+  await page.locator('#iot-refresh').click();
+  await expect(card.locator('.iot-gauge-note')).toHaveText('Uploads are disabled.');
+  await expect(live).toBeEmpty();
+  await expect(card.getByRole('img', { name: /Hourly consumption/ })).toBeVisible();
+  const inactive = [gets, posts];
+  await advance(50);
+  expect([gets, posts]).toEqual(inactive);
+  await page.locator('[data-close-dialog="iot-dialog"]').click();
+  await expect(page.locator('#iot-dialog')).toBeHidden();
+  const closed = history;
+  await advance(65);
+  expect(history).toBe(closed);
 });
 
 test('gas setup notice and provisioning choice follow the server capability', async ({ page }) => {

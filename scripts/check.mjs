@@ -93,6 +93,7 @@ for (const file of PUBLIC_FILES) {
 // Gas cards add viewer polling, an hourly chart, and localized labels.
 // The standard-flow gauge adds a small pure scale module, dial markup and labels.
 // Gauge sweep, count-up and the navigation hover glide add a little presentation code.
-assert.ok(size < 1390000, `Static assets grew to ${size} bytes; review the footprint.`);
+// Gas history adds a trend chart, range controls and an hourly table.
+assert.ok(size < 1397000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);
