@@ -10,7 +10,7 @@ import {
   IOT_GAS_SILENT_CONTACT_SECONDS,
   formatIotReading,
 } from '../iot-contract.js';
-import { gaugeFraction, nextGaugeScale } from '../iot-gauge.js';
+import { gaugeFraction, nextGaugeScale, retainGasSample } from '../iot-gauge.js';
 
 const alarmLabels = {
   pressure_low: 'iotGasPressureLow',
@@ -42,7 +42,7 @@ const gaugeCalm = () =>
   document.getElementById('application-surface')?.dataset.panelMotion === 'off';
 const decimals = (text) => (/^-?\d+(?:\.(\d+))?$/.exec(text)?.[1] || '').length;
 // Standard-flow dial, modelled on the firmware OLED gauge: 0 to full scale, the needle stops
-// at the ends and clears when the reading is stale. Full scale follows iot-gauge.js.
+// at the ends and holds the last reading when stale. Full scale follows iot-gauge.js.
 function flowGauge(scale) {
   const id = 'iot-gauge-' + ++gaugeIds;
   const element = node('div', undefined, 'iot-gauge');
@@ -111,12 +111,18 @@ function flowGauge(scale) {
     glow.style.strokeDashoffset = fill.style.strokeDashoffset;
   }
   // Count the displayed number towards the exact reading; the last frame is the exact text.
-  function count(text) {
+  function count(text, animate) {
     cancelAnimationFrame(frame);
     const target = Number(text);
     const from = shownNumber;
     shownNumber = Number.isFinite(target) ? target : NaN;
-    if (gaugeCalm() || !Number.isFinite(from) || !Number.isFinite(target) || from === target) {
+    if (
+      !animate ||
+      gaugeCalm() ||
+      !Number.isFinite(from) ||
+      !Number.isFinite(target) ||
+      from === target
+    ) {
       if (value.textContent !== text) value.textContent = text;
       return;
     }
@@ -139,7 +145,7 @@ function flowGauge(scale) {
     element.classList.remove('sweeping');
     element.dataset.state = state;
     pose(fraction);
-    count(text);
+    count(text, state === 'live' || state === 'range');
     if (note.textContent !== noteText) note.textContent = noteText;
     if (max !== shownMax) {
       // Replay the label animation only when the full scale actually changes.
@@ -169,32 +175,33 @@ function flowGauge(scale) {
     idle(noteKey) {
       draw(0, currentMax(), 'idle', '--', t(noteKey));
     },
-    // state is live, stale, silent or unknown from the live panel. A reading that is not
-    // live clears the number and needle like the firmware; the full scale is kept.
     show(sample, state, gapMs) {
       const raw = sample?.readings?.standard_flow_nm3h;
       const number = typeof raw === 'string' ? Number(raw) : NaN;
-      if (state !== 'live' || !Number.isFinite(number)) {
-        const waiting = state === 'unknown' || !sample || !Number.isFinite(number);
-        draw(
-          0,
-          currentMax(),
-          waiting ? 'unknown' : state,
-          '--',
-          t(
-            waiting ? 'iotGasWaiting' : state === 'silent' ? 'iotGasSilentChip' : 'iotGasStaleChip',
-          ),
-        );
+      if (!Number.isFinite(number)) {
+        draw(0, currentMax(), 'unknown', '--', t('iotGasWaiting'));
         return;
       }
       const first = !scale.get();
-      const next = nextGaugeScale(
-        scale.get(),
-        { value: number, at: Date.parse(sample.captured_at) },
-        { gapMs },
-      );
-      scale.set(next);
-      const max = next?.max ?? currentMax();
+      if (first || state === 'live')
+        scale.set(
+          nextGaugeScale(
+            scale.get(),
+            { value: number, at: Date.parse(sample.captured_at) },
+            { gapMs },
+          ),
+        );
+      const max = currentMax();
+      if (state !== 'live') {
+        draw(
+          gaugeFraction(number, max),
+          max,
+          state,
+          gasValue(raw),
+          t(state === 'silent' ? 'iotGasSilentChip' : 'iotGasStaleChip'),
+        );
+        return;
+      }
       const over = number > max;
       const settle = () => {
         if (first && !Number.isFinite(shownNumber)) shownNumber = 0;
@@ -206,8 +213,8 @@ function flowGauge(scale) {
           over ? t('iotGaugeOver') : number < 0 ? t('iotGaugeUnder') : '',
         );
       };
-      if (first && !element.classList.contains('sweeping')) sweep(settle);
-      else if (!element.classList.contains('sweeping')) settle();
+      if (first) sweep(settle);
+      else if (gaugeCalm() || !element.classList.contains('sweeping')) settle();
     },
   };
 }
@@ -509,13 +516,14 @@ export function createIotGasView({ request, canRun, getUser }) {
   const selections = new Map();
   const cache = new Map();
   const renewAt = new Map();
+  const observations = new Map();
 
   function stop() {
     for (const panel of panels.values()) {
       panel.session?.abort();
       panel.session = null;
-      panel.live.replaceChildren();
-      panel.gauge.idle(panel.device.active ? 'iotGasWaiting' : 'iotGaugeInactive');
+      if (document.hidden) panel.paintAge?.();
+      else panel.gauge.idle('iotGasWaiting');
     }
   }
 
@@ -529,6 +537,7 @@ export function createIotGasView({ request, canRun, getUser }) {
     if (resetAccount) {
       scales.clear();
       renewAt.clear();
+      observations.clear();
     }
   }
 
@@ -650,6 +659,7 @@ export function createIotGasView({ request, canRun, getUser }) {
     function unavailable(error) {
       if (!current() || error.message !== 'NOT_FOUND') return false;
       controller.abort();
+      panel.paintAge = null;
       live.replaceChildren();
       panel.gauge.idle('iotGaugeInactive');
       return true;
@@ -674,14 +684,11 @@ export function createIotGasView({ request, canRun, getUser }) {
     const alarms = node('div', undefined, 'iot-gas-alarms');
     heading.append(node('h3', t('iotGasLive')), badge);
     live.replaceChildren(heading, metrics, age, alarms);
-    let sample = null;
-    let serverTime = NaN,
-      contact = NaN,
-      clockStart = NaN,
-      interval = IOT_GAS_LIVE_SECONDS;
+    const observation = observations.get(device.device_id) || { interval: IOT_GAS_LIVE_SECONDS };
     let renewBackoff = 0;
     let pollBackoff = 0;
     function paintAge() {
+      const { sample, serverTime, contact, clockStart, interval } = observation;
       const captured = Date.parse(sample?.captured_at);
       const elapsed = Math.max(0, (serverTime + performance.now() - clockStart - captured) / 1000);
       const stale = elapsed > 3 * interval + 5;
@@ -701,13 +708,18 @@ export function createIotGasView({ request, canRun, getUser }) {
         );
       }
       age.textContent = hasAge
-        ? t(silent ? 'iotGasMeterSilent' : 'iotGasAge', { age: Math.floor(elapsed) })
+        ? t(silent ? 'iotGasMeterSilent' : stale ? 'iotGasHeldAge' : 'iotGasAge', {
+            age: Math.floor(elapsed),
+          })
         : t('iotGasWaiting');
       age.dataset.stale = String(stale);
+      live.toggleAttribute('data-held', stale);
       panel.gauge.show(sample, state, (3 * interval + 5) * 1000);
     }
+    panel.paintAge = paintAge;
     function paint() {
       paintAge();
+      const { sample } = observation;
       for (const [key, value, unit] of cells) {
         const raw = sample?.readings?.[key];
         unit.hidden = typeof raw !== 'string';
@@ -752,16 +764,17 @@ export function createIotGasView({ request, canRun, getUser }) {
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
         });
         if (!current()) return;
-        sample = result.latest;
-        serverTime = Date.parse(result.server_time);
-        contact = Date.parse(result.contact_at);
-        clockStart = performance.now();
+        observation.sample = retainGasSample(observation.sample, result.latest);
+        observation.serverTime = Date.parse(result.server_time);
+        observation.contact = Date.parse(result.contact_at);
+        observation.clockStart = performance.now();
+        if (observation.sample) observations.set(device.device_id, observation);
         if (
           Number.isInteger(result.live_interval_seconds) &&
           result.live_interval_seconds >= 1 &&
           result.live_interval_seconds <= 10
         )
-          interval = result.live_interval_seconds;
+          observation.interval = result.live_interval_seconds;
         pollBackoff = 0;
       } catch (error) {
         if (!unavailable(error))
@@ -778,6 +791,7 @@ export function createIotGasView({ request, canRun, getUser }) {
         }
       }
     }
+    paint();
     void renew();
     void poll();
     ageTimer = setInterval(() => {

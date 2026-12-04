@@ -702,6 +702,7 @@ async function setup(
     },
     switchAccount() {
       user = { ...operator, id: 'eb90c39b-1801-4aa4-98f7-bcb591e68c68' };
+      return user.id;
     },
   };
 }
@@ -715,6 +716,8 @@ for (const identityChange of ['session expiry', 'account switch']) {
       let now = Date.parse(captured);
       let pressure;
       let contact = null;
+      let hasSample = false;
+      let expectedUserId = operator.id;
       await page.clock.install({ time: now });
       await page.clock.pauseAt(now + 1000);
       now += 1000;
@@ -746,7 +749,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
         (route) => {
           const req = route.request();
           const query = new URL(req.url()).searchParams;
-          expect(req.headers()['x-meter-user']).toBe(operator.id);
+          expect(req.headers()['x-meter-user']).toBe(expectedUserId);
           if (req.method() === 'POST') {
             calls.posts++;
             expect(req.postDataJSON()).toEqual({ device_id: 'gas_source' });
@@ -779,18 +782,20 @@ for (const identityChange of ['session expiry', 'account switch']) {
           calls.samples++;
           return route.fulfill({
             json: {
-              latest: {
-                captured_at: captured,
-                received_at: captured,
-                readings: {
-                  standard_volume_nm3: '41',
-                  standard_flow_nm3h: '1.234567',
-                  actual_flow_m3h: '0',
-                  temperature_c: '-1.234567',
-                  ...(pressure ? { pressure_kpa: pressure } : {}),
-                },
-                alarms: ['pressure_low', 'link_lost'],
-              },
+              latest: hasSample
+                ? {
+                    captured_at: captured,
+                    received_at: captured,
+                    readings: {
+                      standard_volume_nm3: '41',
+                      standard_flow_nm3h: '1.234567',
+                      actual_flow_m3h: '0',
+                      temperature_c: '-1.234567',
+                      ...(pressure ? { pressure_kpa: pressure } : {}),
+                    },
+                    alarms: ['pressure_low', 'link_lost'],
+                  }
+                : null,
               live_interval_seconds: 2,
               contact_at: contact,
               server_time: new Date(now).toISOString(),
@@ -802,7 +807,16 @@ for (const identityChange of ['session expiry', 'account switch']) {
       const card = page.locator('.iot-device-card');
       await expect(card.getByRole('button', { name: 'Gas readings' })).toHaveCount(0);
       const live = card.locator('.iot-gas-live');
-      await expect(card.locator('.iot-gauge-value')).toHaveText('1.235');
+      const gauge = card.locator('.iot-gauge');
+      const gaugeValue = gauge.locator('.iot-gauge-value');
+      const needle = gauge.locator('.iot-gauge-needle');
+      await expect.poll(() => calls.samples).toBe(1);
+      await expect(gaugeValue).toHaveText('--');
+      hasSample = true;
+      now += 2000;
+      await page.clock.fastForward(2000);
+      await expect(gaugeValue).toHaveText('1.235');
+      const measuredAngle = await needle.evaluate((element) => element.style.transform);
       await expect(live.locator('.iot-gas-metrics > div')).toHaveCount(4);
       await expect(live).toContainText('0 m³/h');
       await expect(live).toContainText('-1.235 °C');
@@ -846,12 +860,20 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await page.clock.fastForward(12000);
       await expect(live).toContainText('Stale');
       await expect(live).toContainText('202.75 kPa');
+      await expect(live).toHaveAttribute('data-held', '');
+      await expect(live).toContainText('Last reading');
+      await expect(gaugeValue).toHaveText('1.235');
+      expect(await needle.evaluate((element) => element.style.transform)).toBe(measuredAngle);
       // Heartbeats still arrive while samples stop: the node is online, the meter is silent.
       contact = new Date(now).toISOString();
       now += 2000;
       await page.clock.fastForward(2000);
       await expect(live.locator('.iot-presence[data-state="silent"]')).toHaveText('Meter silent');
       await expect(live).toContainText('Node online. Check the meter and RS485 link.');
+      await expect(gaugeValue).toHaveText('1.235');
+      await expect(live).toContainText('0 m³/h');
+      await expect(live).toContainText('-1.235 °C');
+      await expect(live).toContainText('41 Nm³');
       contact = null;
       now += 2000;
       await page.clock.fastForward(2000);
@@ -878,21 +900,24 @@ for (const identityChange of ['session expiry', 'account switch']) {
         Object.defineProperty(document, 'hidden', { configurable: true, value: true });
         document.dispatchEvent(new Event('visibilitychange'));
       });
-      await expect(live).toBeEmpty();
+      await expect(gaugeValue).toHaveText('1.235');
       await page.clock.fastForward(45000);
       expect(count()).toEqual(visible);
+      hasSample = false;
       await page.evaluate(() => {
         delete document.hidden;
         document.dispatchEvent(new Event('visibilitychange'));
       });
       await expect(live).toContainText('41 Nm³');
+      await expect(gaugeValue).toHaveText('1.235');
       await expect.poll(() => calls.posts).toBe(visible[0] + 1);
       await expect(rows).toHaveCount(336);
+      let switchedUserId;
       if (identityChange === 'session expiry') {
         state.expire();
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       } else {
-        state.switchAccount();
+        switchedUserId = state.switchAccount();
         await page.evaluate(() =>
           window.dispatchEvent(
             new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
@@ -904,6 +929,13 @@ for (const identityChange of ['session expiry', 'account switch']) {
       const signedOut = count();
       await page.clock.fastForward(45000);
       expect(count()).toEqual(signedOut);
+      if (switchedUserId) {
+        expectedUserId = switchedUserId;
+        await page.locator('#open-iot').click();
+        await expect.poll(() => calls.samples).toBeGreaterThan(signedOut[1]);
+        await expect(gaugeValue).toHaveText('--');
+        await expect(live).not.toContainText('41 Nm³');
+      }
       expect(state.errors).toEqual([]);
     },
   );

@@ -596,6 +596,17 @@ test('gas trend storage checks all grants and applies database-time age and rete
   assert.ok(calls.every(({ sql }) => !/^INSERT|^DELETE/.test(sql)));
 });
 
+test('gas live display keeps the newest accepted sample across missing or out-of-order replies', async () => {
+  const { retainGasSample } = await import('../iot-gauge.js');
+  const first = { captured_at: '2026-12-04T12:00:00Z', readings: { standard_flow_nm3h: '0' } };
+  const next = { captured_at: '2026-12-04T12:00:02Z', readings: { standard_flow_nm3h: '32.17' } };
+  assert.equal(retainGasSample(undefined, null), undefined);
+  assert.equal(retainGasSample(undefined, first), first);
+  assert.equal(retainGasSample(first, next), next);
+  assert.equal(retainGasSample(next, null), next);
+  assert.equal(retainGasSample(next, first), next);
+});
+
 test('gas watch accepts exactly one supported range with a device ID', async () => {
   const actor = { id: 'viewer', role: 'operator', must_change_password: false };
   const env = {

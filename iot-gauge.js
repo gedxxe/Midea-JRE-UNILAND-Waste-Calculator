@@ -60,3 +60,11 @@ export function gaugeFraction(value, max) {
   if (!Number.isFinite(value) || !(max > 0)) return 0;
   return Math.min(1, Math.max(0, value / max));
 }
+
+// A missing or out-of-order response cannot erase a reading already shown in this view.
+export function retainGasSample(previous, latest) {
+  const captured = Date.parse(latest?.captured_at);
+  if (Number.isFinite(captured) && (!previous || captured >= Date.parse(previous.captured_at)))
+    return latest;
+  return previous;
+}
