@@ -2,9 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
-## Unreleased
+## v0.11.70-alpha - 2026-12-04
 
-- Start live gas readings when Smart Meter Reading opens. Add hourly consumption, 5-minute flow history and hourly checkpoint records to flow cards. The reviewed static asset limit is 1,397,000 bytes.
+- Stream live gas readings automatically while Smart Meter Reading is open, every 2 seconds, without the Gas readings button. Live samples are never stored as history.
+- Accept one 5-minute gas `trend` event per device and keep it for 14 days (migration 014). Flow cards show a flow-rate chart in Nm³/h at 5-minute resolution for 6 h, 24 h, 7 d or 14 d.
+- Show hourly consumption for 24 h, 7 d or 14 d, calculated from consecutive hourly cumulative readings, with an hourly records table. Missing hours stay gaps.
+- Extend the existing gas reading endpoint for these ranges; no new API function. The reviewed static asset limit is 1,400,000 bytes.
 
 ## v0.11.69-alpha - 2026-12-03
 
