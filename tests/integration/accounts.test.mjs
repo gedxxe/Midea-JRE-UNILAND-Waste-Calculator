@@ -6,7 +6,7 @@ import {
   iotRefreshHandler,
 } from '../../server/iot.js';
 import { iotWatchHandler } from '../../server/iot-gas.js';
-import { gasCheckpoint, gasHeartbeat, gasLive } from '../fixtures/iot-gas.mjs';
+import { gasCheckpoint, gasHeartbeat, gasLive, gasTrend } from '../fixtures/iot-gas.mjs';
 import { tokenHash } from '../../server/password.js';
 import { gasCalibration, GAS_TABLE_VERSION, JRE_GAS_INPUT_VERSION } from '../../gas.js';
 import {
@@ -465,6 +465,232 @@ test('migration 013 records both gas tables and grants only operational columns 
       ddl: false,
       updates: true,
     });
+  }
+});
+
+test('migration 014 records the gas trend table and grants only select, insert and delete', async () => {
+  assert.equal(
+    (
+      await db.query(
+        "SELECT 1 FROM meter_app.migrations WHERE name='014_iot_gas_trend.sql' AND length(checksum)=64",
+      )
+    ).rowCount,
+    1,
+  );
+  if (runtime === db) return;
+  const { rows } = await runtime.query(
+    `SELECT has_table_privilege(t,'SELECT') AS can_read,
+            has_table_privilege(t,'INSERT') AS can_insert,
+            has_table_privilege(t,'DELETE') AS can_delete,
+            has_any_column_privilege(t,'UPDATE') AS can_update,
+            has_table_privilege(t,'TRUNCATE') AS can_truncate
+     FROM (SELECT 'meter_app.iot_gas_trend'::text AS t) AS relation`,
+  );
+  assert.deepEqual(rows[0], {
+    can_read: true,
+    can_insert: true,
+    can_delete: true,
+    can_update: false,
+    can_truncate: false,
+  });
+});
+
+test('gas trend ingest is independent of watches and hourly history and expires only its own old rows', async () => {
+  const source = 'trend_' + randomUUID();
+  const otherSource = 'trend_' + randomUUID();
+  const bearer = randomBytes(32).toString('base64url');
+  const upload = (body) =>
+    call('/api/iot-ingest', {
+      body,
+      headers: { Authorization: 'Bearer ' + bearer, 'X-Device-ID': source },
+    });
+  const get = (query, actor = admin, headers) =>
+    call('/api/iot-watch?device_id=' + source + '&' + query, { actor, headers });
+  const wireTime = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
+  const seeds = [source, otherSource];
+  const lastContact = async () =>
+    (
+      await db.query('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [
+        source,
+      ])
+    ).rows[0].last_received_at;
+  const clearContact = () =>
+    db.query('UPDATE meter_app.iot_devices SET last_received_at=NULL WHERE device_id=$1', [source]);
+  try {
+    for (const id of seeds)
+      await db.query(
+        `INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash)
+         VALUES($1,$2,'UNILAND','meter_1','gas-turbine',$3)`,
+        [id, admin.id, tokenHash(bearer)],
+      );
+    const { time } = (await db.query('SELECT clock_timestamp() AS time')).rows[0];
+    const slot = Math.floor(+time / 300000) * 300000 - 300000;
+    const sample = gasTrend(source, wireTime(slot));
+    const expired = gasTrend(source, wireTime(slot - 1200000));
+    const disabled = await upload(sample);
+    assert.deepEqual([disabled.status, disabled.value], [503, { error: 'IOT_GAS_NOT_READY' }]);
+
+    env.IOT_GAS_ENABLED = '1';
+    const stranger = await login(await seed('admin'));
+    await db.query('ALTER TABLE meter_app.iot_gas_trend RENAME TO iot_gas_trend_unavailable_test');
+    try {
+      const unavailable = await upload(sample);
+      assert.deepEqual(
+        [unavailable.status, unavailable.value],
+        [503, { error: 'IOT_GAS_TREND_NOT_READY' }],
+      );
+      const report = await get('trend=6', operator);
+      assert.deepEqual(
+        [report.status, report.value],
+        [200, { ready: false, interval_seconds: 300, points: [] }],
+      );
+      assert.equal((await get('trend=6', stranger)).status, 404);
+      assert.equal(
+        (await call('/api/iot-readings', { actor: admin })).value.connection.trend_ready,
+        false,
+      );
+      const hour = Math.floor(+time / 3600000) * 3600000;
+      assert.equal((await upload(gasLive(source, wireTime(hour)))).status, 200);
+      assert.equal((await upload(gasCheckpoint(source, wireTime(hour)))).status, 201);
+    } finally {
+      await db.query(
+        'ALTER TABLE meter_app.iot_gas_trend_unavailable_test RENAME TO iot_gas_trend',
+      );
+    }
+    assert.equal(
+      (await call('/api/iot-readings', { actor: admin })).value.connection.trend_ready,
+      true,
+    );
+    await clearContact();
+    const rejected = await upload(expired);
+    assert.deepEqual([rejected.status, rejected.value], [409, { error: 'TREND_EXPIRED' }]);
+    assert.equal(await lastContact(), null);
+
+    const dayMs = 86400000;
+    const old = slot - 15 * dayMs;
+    const retained = slot - 13 * dayMs;
+    const earlier = gasTrend(source, wireTime(slot - 300000));
+    earlier.readings.temperature_c = '-1.25';
+    for (const point of [
+      gasTrend(source, wireTime(old)),
+      gasTrend(otherSource, wireTime(old)),
+      gasTrend(source, wireTime(retained)),
+      earlier,
+    ])
+      await db.query(
+        `INSERT INTO meter_app.iot_gas_trend(device_id,event_id,scheduled_at,captured_at,readings,payload_hash)
+         VALUES($1,$2,$3,$4,$5,$6)`,
+        [
+          point.device_id,
+          point.event_id,
+          point.scheduled_at,
+          point.captured_at,
+          point.readings,
+          'seed',
+        ],
+      );
+    const inserted = await upload(sample);
+    assert.deepEqual(
+      [inserted.status, inserted.value],
+      [201, { event_id: sample.event_id, duplicate: false }],
+    );
+    assert.ok(await lastContact());
+    const retry = Object.fromEntries(Object.entries(sample).reverse());
+    retry.readings = Object.fromEntries(Object.entries(sample.readings).reverse());
+    await clearContact();
+    const duplicate = await upload(retry);
+    assert.deepEqual(
+      [duplicate.status, duplicate.value],
+      [200, { event_id: sample.event_id, duplicate: true }],
+    );
+    assert.ok(await lastContact());
+    retry.readings.standard_flow_nm3h = '12.34';
+    const conflict = await upload(retry);
+    assert.deepEqual([conflict.status, conflict.value], [409, { error: 'EVENT_CONFLICT' }]);
+    const stored = (
+      await db.query(
+        'SELECT device_id,scheduled_at,readings FROM meter_app.iot_gas_trend WHERE device_id=ANY($1) ORDER BY scheduled_at',
+        [seeds],
+      )
+    ).rows;
+    assert.deepEqual(
+      stored.map(({ device_id, scheduled_at }) => [device_id, +scheduled_at]),
+      [
+        [otherSource, old],
+        [source, retained],
+        [source, slot - 300000],
+        [source, slot],
+      ],
+    );
+    assert.deepEqual(stored.at(-1).readings, sample.readings);
+    assert.deepEqual(
+      (await db.query('SELECT event_type FROM meter_app.iot_readings WHERE device_id=$1', [source]))
+        .rows,
+      [{ event_type: 'checkpoint' }],
+    );
+    assert.equal(
+      (await db.query('SELECT 1 FROM meter_app.iot_gas_watch WHERE device_id=$1', [source]))
+        .rowCount,
+      0,
+    );
+    for (const actor of [admin, operator]) {
+      const series = await get('trend=6', actor);
+      assert.equal(series.status, 200);
+      assert.equal(series.value.ready, true);
+      assert.equal(series.value.interval_seconds, 300);
+      assert.equal(Date.parse(series.value.end) - Date.parse(series.value.start), 6 * 3600000);
+      assert.deepEqual(series.value.points, [
+        {
+          at: new Date(slot - 300000).toISOString(),
+          standard_flow_nm3h: '12.340000',
+          temperature_c: '-1.25',
+        },
+        { at: new Date(slot).toISOString(), standard_flow_nm3h: '12.340000' },
+      ]);
+    }
+    assert.equal((await get('trend=6', stranger)).status, 404);
+    assert.equal(
+      (await get('trend=6', operator, { Origin: 'https://external.example.com' })).status,
+      403,
+    );
+
+    const hourMs = 3600000;
+    const currentHour = Math.floor(+time / hourMs) * hourMs;
+    const first = currentHour - 3 * hourMs;
+    for (const [hour, total] of [
+      [first, '99999999.999999'],
+      [first + hourMs, '0.000001'],
+    ])
+      assert.equal((await upload(gasCheckpoint(source, wireTime(hour), total))).status, 201);
+    for (const [actor, hours] of [
+      [admin, 24],
+      [operator, 336],
+    ]) {
+      const history = await get('hours=' + hours, actor);
+      assert.equal(history.status, 200);
+      assert.equal(history.value.hours, hours);
+      const start = Date.parse(history.value.start);
+      assert.equal(start % hourMs, 0);
+      const expected = Array(hours).fill(null);
+      expected[(first - start) / hourMs] = '0.000002';
+      assert.deepEqual(history.value.consumption_nm3, expected);
+      assert.deepEqual(history.value.checkpoints, [
+        { hour: wireTime(first), standard_volume_nm3: '99999999.999999' },
+        { hour: wireTime(first + hourMs), standard_volume_nm3: '0.000001' },
+        { hour: wireTime(currentHour), standard_volume_nm3: '70.000001' },
+      ]);
+    }
+    assert.equal((await get('hours=168', stranger)).status, 404);
+    await db.query(
+      'UPDATE meter_app.iot_devices SET active=false,archived_at=now() WHERE device_id=$1',
+      [source],
+    );
+    assert.equal((await get('hours=24', operator)).status, 404);
+    assert.equal((await get('trend=6', admin)).status, 404);
+  } finally {
+    delete env.IOT_GAS_ENABLED;
+    await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [source]);
+    await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1)', [seeds]);
   }
 });
 

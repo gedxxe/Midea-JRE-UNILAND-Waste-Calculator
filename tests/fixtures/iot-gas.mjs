@@ -24,3 +24,13 @@ export const gasLive = (id, captured_at) => ({
   readings: { temperature_c: '-1.25', standard_volume_nm3: '70.000001', pressure_kpa: '0' },
   alarms: ['flow_high', 'link_lost'],
 });
+
+export const gasTrend = (id, scheduled_at) => ({
+  ...identity(id),
+  event_type: 'trend',
+  event_id: 'gast_' + scheduled_at.slice(0, 16).replace(/[-:]/g, '') + 'Z',
+  scheduled_at,
+  captured_at: scheduled_at.replace(/:00Z$/, ':01Z'),
+  quality: 'valid',
+  readings: { standard_volume_nm3: '70.000001', standard_flow_nm3h: '12.340000' },
+});

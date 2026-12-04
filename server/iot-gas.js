@@ -7,6 +7,9 @@ import {
   IOT_GAS_LIVE_SECONDS,
   IOT_GAS_PROFILES,
   IOT_GAS_ROLLOVER_NM3,
+  IOT_GAS_TREND_MAX_AGE_SECONDS,
+  IOT_GAS_TREND_RETENTION_DAYS,
+  IOT_GAS_TREND_SECONDS,
   IOT_GAS_WATCH_REQUESTS_PER_WINDOW,
   IOT_GAS_WATCH_SECONDS,
   iotGasHourlyConsumption,
@@ -35,6 +38,50 @@ export async function iotGasReady(db) {
   ).rows[0].ready;
 }
 
+export async function iotGasTrendReady(db) {
+  return (
+    await db.query(`SELECT COALESCE(
+      has_table_privilege(to_regclass('meter_app.iot_gas_trend'),'SELECT') AND
+      has_table_privilege(to_regclass('meter_app.iot_gas_trend'),'INSERT') AND
+      has_table_privilege(to_regclass('meter_app.iot_gas_trend'),'DELETE'),
+      false) AS ready`)
+  ).rows[0].ready;
+}
+
+// The caller holds the device row lock for the whole ingest transaction.
+export async function recordIotGasTrend(db, payload, hash) {
+  if (!(await iotGasTrendReady(db))) return { status: 503, error: 'IOT_GAS_TREND_NOT_READY' };
+  const [deviceId, eventId] = [payload.device_id, payload.event_id];
+  const { expired } = (
+    await db.query(
+      "SELECT $1::timestamptz < clock_timestamp() - $2::int * interval '1 second' AS expired",
+      [payload.captured_at, IOT_GAS_TREND_MAX_AGE_SECONDS],
+    )
+  ).rows[0];
+  if (expired) return { status: 409, error: 'TREND_EXPIRED' };
+  const previous = (
+    await db.query(
+      'SELECT payload_hash FROM meter_app.iot_gas_trend WHERE device_id=$1 AND event_id=$2',
+      [deviceId, eventId],
+    )
+  ).rows[0];
+  if (previous) {
+    if (previous.payload_hash !== hash) return { status: 409, error: 'EVENT_CONFLICT' };
+    return { status: 200, event_id: eventId, duplicate: true };
+  }
+  await db.query(
+    `INSERT INTO meter_app.iot_gas_trend(device_id,event_id,scheduled_at,captured_at,readings,payload_hash)
+     VALUES($1,$2,$3,$4,$5,$6)`,
+    [deviceId, eventId, payload.scheduled_at, payload.captured_at, payload.readings, hash],
+  );
+  await db.query(
+    `DELETE FROM meter_app.iot_gas_trend
+     WHERE device_id=$1 AND scheduled_at < clock_timestamp() - $2::int * interval '1 day'`,
+    [deviceId, IOT_GAS_TREND_RETENTION_DAYS],
+  );
+  return { status: 201, event_id: eventId, duplicate: false };
+}
+
 export async function iotGasDeadline(db, id) {
   const row = (
     await db.query(
@@ -60,6 +107,69 @@ export async function saveIotGasLive(db, payload) {
 const gasSource = `FROM meter_app.iot_devices d WHERE ${visibleIotSource}
   AND d.device_id=$3 AND d.meter_profile=ANY($4::text[]) AND to_jsonb(d)->>'archived_at' IS NULL`;
 
+const gasRollover = (env) =>
+  /^(?=.*[1-9])\d+(?:\.\d{1,6})?$/.test(env.IOT_GAS_ROLLOVER_NM3 || '')
+    ? env.IOT_GAS_ROLLOVER_NM3
+    : IOT_GAS_ROLLOVER_NM3;
+
+async function readGasHours(db, scope, hours, env) {
+  const serverTime = (await db.query('SELECT clock_timestamp() AS time')).rows[0].time;
+  const end = Math.floor(+serverTime / IOT_GAS_HOUR_MS) * IOT_GAS_HOUR_MS;
+  const start = end - hours * IOT_GAS_HOUR_MS;
+  const result = await db.query(
+    `SELECT ARRAY(
+       SELECT jsonb_build_object('hour',r.payload->>'scheduled_at',
+                                 'standard_volume_nm3',r.payload->'readings'->>'standard_volume_nm3')
+       FROM meter_app.iot_readings r
+       WHERE r.device_id=d.device_id AND r.event_type='checkpoint'
+       AND r.payload->'readings' ? 'standard_volume_nm3'
+       AND r.captured_at >= $5 AND r.captured_at <= $6::timestamptz+interval '5 seconds'
+       AND (r.payload->>'scheduled_at')::timestamptz BETWEEN $5 AND $6
+       ORDER BY r.captured_at LIMIT $7
+     ) AS checkpoints ${gasSource}`,
+    [...scope, new Date(start), new Date(end), hours + 1],
+  );
+  if (!result.rowCount) fail(404, 'NOT_FOUND');
+  const { checkpoints } = result.rows[0];
+  return {
+    start: new Date(start),
+    hours,
+    consumption_nm3: iotGasHourlyConsumption(checkpoints, start, gasRollover(env), {
+      hours,
+      asText: true,
+    }),
+    checkpoints,
+  };
+}
+
+async function readGasTrend(db, scope, hours) {
+  const interval_seconds = IOT_GAS_TREND_SECONDS;
+  if (!(await iotGasTrendReady(db))) {
+    const result = await db.query(`SELECT 1 ${gasSource}`, scope);
+    if (!result.rowCount) fail(404, 'NOT_FOUND');
+    return { ready: false, interval_seconds, points: [] };
+  }
+  const { time: end } = (await db.query('SELECT clock_timestamp() AS time')).rows[0];
+  const start = new Date(+end - hours * IOT_GAS_HOUR_MS);
+  const result = await db.query(
+    `SELECT ARRAY(
+       SELECT jsonb_strip_nulls(jsonb_build_object(
+         'at',t.scheduled_at,
+         'standard_flow_nm3h',t.readings->>'standard_flow_nm3h',
+         'actual_flow_m3h',t.readings->>'actual_flow_m3h',
+         'pressure_kpa',t.readings->>'pressure_kpa',
+         'temperature_c',t.readings->>'temperature_c'))
+       FROM meter_app.iot_gas_trend t
+       WHERE t.device_id=d.device_id AND t.scheduled_at >= $5 AND t.scheduled_at < $6
+       ORDER BY t.scheduled_at LIMIT $7
+     ) AS points ${gasSource}`,
+    [...scope, start, end, (hours * IOT_GAS_HOUR_MS) / (interval_seconds * 1000)],
+  );
+  if (!result.rowCount) fail(404, 'NOT_FOUND');
+  const points = result.rows[0].points.map((point) => ({ ...point, at: new Date(point.at) }));
+  return { ready: true, interval_seconds, start, end, points };
+}
+
 export function iotWatchHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
     if (!['GET', 'POST'].includes(req.method)) {
@@ -78,8 +188,9 @@ export function iotWatchHandler(database = getPool, env = process.env) {
     const db = database();
     const user = await requireUser(db, req, origin);
     await limit(db, 'iot:gas:' + user.id, IOT_GAS_WATCH_REQUESTS_PER_WINDOW, env);
-    if (!(await iotGasReady(db))) fail(503, 'IOT_GAS_NOT_READY');
     const params = new URL(req.url, origin).searchParams;
+    const historyRange = req.method === 'GET' && (params.has('hours') || params.has('trend'));
+    if (!historyRange && !(await iotGasReady(db))) fail(503, 'IOT_GAS_NOT_READY');
     const scope = (actor, id) => [actor.id, actor.role === 'operator', id, IOT_GAS_PROFILES];
     if (req.method === 'POST') {
       const body = await readBody(req, 512);
@@ -105,6 +216,24 @@ export function iotWatchHandler(database = getPool, env = process.env) {
       });
     }
     const id = params.get('device_id');
+    if (historyRange) {
+      const hours = params.get('hours');
+      const trend = params.get('trend');
+      if (
+        !iotIdentifier(id) ||
+        [...params].length !== 2 ||
+        (hours !== null && !['24', '168', '336'].includes(hours)) ||
+        (trend !== null && !['6', '24', '168', '336'].includes(trend))
+      )
+        fail(400, 'INVALID_INPUT');
+      return send(
+        res,
+        200,
+        hours === null
+          ? await readGasTrend(db, scope(user, id), Number(trend))
+          : await readGasHours(db, scope(user, id), Number(hours), env),
+      );
+    }
     const day = params.get('day');
     const previous = params.get('previous');
     if (
@@ -132,13 +261,13 @@ export function iotWatchHandler(database = getPool, env = process.env) {
         [...scope(user, id), new Date(start), new Date(start + 24 * IOT_GAS_HOUR_MS)],
       );
       if (!result.rowCount) fail(404, 'NOT_FOUND');
-      const configuredModulus = env.IOT_GAS_ROLLOVER_NM3;
-      const modulus = /^(?=.*[1-9])\d+(?:\.\d{1,6})?$/.test(configuredModulus || '')
-        ? configuredModulus
-        : IOT_GAS_ROLLOVER_NM3;
       return send(res, 200, {
         start: new Date(start),
-        consumption_nm3: iotGasHourlyConsumption(result.rows[0].checkpoints, start, modulus),
+        consumption_nm3: iotGasHourlyConsumption(
+          result.rows[0].checkpoints,
+          start,
+          gasRollover(env),
+        ),
       });
     }
     const result = await db.query(

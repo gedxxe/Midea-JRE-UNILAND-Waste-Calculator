@@ -347,8 +347,8 @@ export function createIotReading({ request, opened, getUser }) {
     $('iot-device-form').hidden = false;
     $(editingId ? 'iot-display-name' : 'iot-source-id').focus();
   }
-  function clearManagement() {
-    gasView.clear(true);
+  function clearManagement(resetAccount = false) {
+    gasView.clear({ endDialog: true, resetAccount });
     gasOption.remove();
     scope++;
     manualController?.abort();
@@ -383,7 +383,7 @@ export function createIotReading({ request, opened, getUser }) {
     requestLocks.clear();
     lastReloadAt = -Infinity;
     stopPresence();
-    clearManagement();
+    clearManagement(true);
     identity++;
     controller?.abort();
     clearTimeout(timer);
@@ -543,19 +543,8 @@ export function createIotReading({ request, opened, getUser }) {
           heading.append(name, chips);
           card.append(heading);
           const reading = node('div', null, 'iot-card-reading');
-          card.append(reading);
-          if (gas) {
-            if (d.latest_reading?.readings?.standard_volume_nm3 !== undefined) {
-              reading.append(
-                node('p', t('iotGasCheckpointTotal'), 'iot-meta'),
-                node(
-                  'strong',
-                  iotGasMetric(d.latest_reading.readings, 'standard_volume_nm3'),
-                  'iot-reading',
-                ),
-              );
-            } else reading.append(node('p', t('iotNoReadings'), 'iot-meta'));
-          } else if (d.latest_reading) {
+          if (!gas) card.append(reading);
+          if (!gas && d.latest_reading) {
             const latest = d.latest_reading;
             reading.append(
               node('p', t('iotLatest'), 'iot-meta'),
@@ -566,8 +555,8 @@ export function createIotReading({ request, opened, getUser }) {
               ),
             );
             reading.append(node('p', t('iotCurrent') + ': ' + currentText(latest.readings)));
-          } else reading.append(node('p', t('iotNoReadings'), 'iot-meta'));
-          if (capture) {
+          } else if (!gas) reading.append(node('p', t('iotNoReadings'), 'iot-meta'));
+          if (!gas && capture) {
             const sample = node('div', null, 'iot-chips iot-sample');
             if (freshness) sample.append(freshness);
             sample.append(capture);
@@ -584,6 +573,16 @@ export function createIotReading({ request, opened, getUser }) {
           );
           if (timestamp)
             details.append(node('p', t('iotCaptured') + ': ' + date(timestamp), 'iot-meta'));
+          if (gas && d.latest_reading?.readings?.standard_volume_nm3 !== undefined)
+            details.append(
+              node(
+                'p',
+                t('iotGasCheckpointTotal') +
+                  ' · ' +
+                  iotGasMetric(d.latest_reading.readings, 'standard_volume_nm3'),
+                'iot-meta',
+              ),
+            );
           if (!gas && d.latest_reading?.received_at)
             details.append(
               node('p', t('iotReceived') + ': ' + date(d.latest_reading.received_at), 'iot-meta'),
@@ -657,7 +656,7 @@ export function createIotReading({ request, opened, getUser }) {
             }
           }
           if (actions.childElementCount) card.append(actions);
-          if (gas) gasView.add(card, d, gasReady, data.server_time);
+          if (gas) gasView.add(card, d, gasReady);
           groups[gas ? 'flow' : 'power'].list.append(card);
         }
         for (const { section, list, count } of Object.values(groups)) {

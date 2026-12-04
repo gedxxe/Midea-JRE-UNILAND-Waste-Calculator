@@ -6,8 +6,10 @@ import { tokenHash, secretToken } from './password.js';
 import {
   gasEnabled,
   iotGasReady,
+  iotGasTrendReady,
   iotGasDeadline,
   saveIotGasLive,
+  recordIotGasTrend,
   visibleIotSource,
 } from './iot-gas.js';
 import {
@@ -106,7 +108,6 @@ export function iotIngestHandler(database = getPool, env = process.env) {
         payload.meter_profile !== device.meter_profile
       )
         return { status: 403, error: 'DEVICE_BINDING_MISMATCH' };
-      if (gas && !(await iotGasReady(client))) return { status: 503, error: 'IOT_GAS_NOT_READY' };
       const touch = async () =>
         (
           await client.query(
@@ -114,6 +115,13 @@ export function iotIngestHandler(database = getPool, env = process.env) {
             [id],
           )
         ).rows[0].last_received_at;
+      if (payload.event_type === 'trend') {
+        const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+        const receipt = await recordIotGasTrend(client, payload, hash);
+        if (receipt.status === 200 || receipt.status === 201) await touch();
+        return receipt;
+      }
+      if (gas && !(await iotGasReady(client))) return { status: 503, error: 'IOT_GAS_NOT_READY' };
       if (gas && payload.event_type === 'heartbeat') {
         const deadline = await iotGasDeadline(client, id);
         return {
@@ -278,7 +286,9 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         ...connection(env),
         manual_refresh_enabled: user.role === 'admin' && manualEnabled(env),
         card_management_ready: user.role === 'admin' && (await cardManagementReady(db)),
-        ...(gas ? { gas_ready: await iotGasReady(db) } : {}),
+        ...(gas
+          ? { gas_ready: await iotGasReady(db), trend_ready: await iotGasTrendReady(db) }
+          : {}),
       },
     });
   });
