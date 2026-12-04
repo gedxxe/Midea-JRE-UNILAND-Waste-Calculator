@@ -317,7 +317,12 @@ export const catalog = {
   iotGasStart: ['Start', '起始', 'Awal'],
   iotGasEnd: ['End', '结束', 'Akhir'],
   iotGasUsage: ['Consumption', '用量', 'Pemakaian'],
-  iotGasUsed: ['Used', '用量', 'Pakai'],
+  iotGasRecordCount: [
+    '{count} hours · newest first',
+    '{count} 小时 · 最新在前',
+    '{count} jam · terbaru dahulu',
+  ],
+  iotGasNoHourlyRecords: ['No hourly records yet', '暂无每小时记录', 'Belum ada catatan per jam'],
   iotGasStatus: ['Status', '状态', 'Status'],
   iotGasGap: ['Gap', '缺失', 'Kosong'],
   iotGasRollover: ['Rollover', '计数翻转', 'Putaran ulang'],

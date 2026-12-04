@@ -253,13 +253,6 @@ function hourlyRecords(data) {
     ['iotGasStatus', ''],
   ]) {
     const th = node('th', t(key) + unit);
-    if (key === 'iotGasUsage') {
-      th.setAttribute('aria-label', t(key) + unit);
-      th.replaceChildren(
-        node('span', t(key) + unit, 'iot-gas-usage-full'),
-        node('span', t('iotGasUsed') + unit, 'iot-gas-usage-short'),
-      );
-    }
     th.scope = 'col';
     head.append(th);
   }
@@ -281,18 +274,15 @@ function hourlyRecords(data) {
           : '';
     const row = body.insertRow();
     const period = row.insertCell();
-    if (spansDays) period.append(node('span', dates.format(from), 'iot-meta'));
-    period.append(node('span', times.format(from) + '–' + times.format(to)));
-    for (const text of [before ?? '–', after ?? '–', value ?? '–']) {
-      const cell = row.insertCell();
-      const decimal = text.indexOf('.');
-      if (decimal < 0) cell.textContent = text;
-      else cell.append(text.slice(0, decimal), node('wbr'), text.slice(decimal));
-    }
+    if (spansDays) period.append(node('span', dates.format(from) + ' · ', 'iot-meta'));
+    period.append(times.format(from) + '–' + times.format(to));
+    for (const text of [before, after, value]) row.insertCell().textContent = text ?? '–';
     row.insertCell().textContent = status;
   }
   wrap.append(table);
-  return wrap;
+  return data.hours > 24
+    ? [node('p', t('iotGasRecordCount', { count: data.hours }), 'iot-meta iot-gas-caption'), wrap]
+    : [wrap];
 }
 
 function hourlyTotal(values) {
@@ -501,7 +491,7 @@ function rangeSection(kind, values, selection, change) {
     button.setAttribute('aria-pressed', String(hours === selection[kind]));
     controls.append(button);
     button.addEventListener('click', () => {
-      if (selection[kind] === hours) return;
+      if (selection[kind] === hours || controls.getAttribute('aria-disabled') === 'true') return;
       controls.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
       button.setAttribute('aria-pressed', 'true');
       selection[kind] = hours;
@@ -510,7 +500,7 @@ function rangeSection(kind, values, selection, change) {
   }
   heading.append(node('h3', title), controls);
   section.append(heading, chart);
-  return { section, chart };
+  return { section, chart, controls };
 }
 
 export function createIotGasView({ request, canRun, getUser }) {
@@ -543,16 +533,24 @@ export function createIotGasView({ request, canRun, getUser }) {
   }
 
   function mountHistory(panel, kind, signal, userId) {
-    const chart = panel[kind].chart;
+    const { chart, controls } = panel[kind];
     let controller, timer, frame, data, width;
-    const readWidth = () => Math.max(240, chart.clientWidth - 2);
+    const readWidth = () => Math.max(240, chart.clientWidth);
     function draw(next) {
       const nextWidth = readWidth();
       if (data === next && width === nextWidth) return;
+      const empty = kind === 'hours' && next.consumption_nm3.every((value) => value === null);
+      const unavailable = kind === 'trend' && next.ready === false;
+      if (kind === 'trend') controls.setAttribute('aria-disabled', String(unavailable));
+      if (kind === 'hours' && data !== next) {
+        panel.records.hidden = empty;
+        panel.rows.replaceChildren(...(empty ? [] : hourlyRecords(next)));
+      }
       data = next;
       width = nextWidth;
-      if (kind === 'trend' && next.ready === false) {
-        chart.replaceChildren(node('p', t('iotGasTrendNotReady'), 'iot-gas-notice'));
+      if (empty || unavailable) {
+        const notice = empty ? 'iotGasNoHourlyRecords' : 'iotGasTrendNotReady';
+        chart.replaceChildren(node('p', t(notice), 'iot-gas-notice'));
         return;
       }
       const focused = chart.matches(':focus-within');
@@ -577,16 +575,11 @@ export function createIotGasView({ request, canRun, getUser }) {
       const hours = panel.selection[kind];
       const key = panel.device.device_id + ':' + kind + ':' + hours;
       const saved = cache.get(key);
-      function render(next) {
-        const changed = data !== next;
-        draw(next);
-        if (kind === 'hours' && changed) panel.rows.replaceChildren(hourlyRecords(next));
-      }
-      if (saved) render(saved.data);
+      if (saved) draw(saved.data);
       else {
         data = null;
         chart.replaceChildren(node('p', t('iotLoading'), 'iot-gas-notice'));
-        if (kind === 'hours') panel.rows.replaceChildren();
+        if (kind === 'hours') panel.records.hidden = true;
       }
       const remaining = saved && historyRefreshMs - (performance.now() - saved.at);
       if (!force && remaining > 0) {
@@ -605,7 +598,7 @@ export function createIotGasView({ request, canRun, getUser }) {
         const snapshot = JSON.stringify(result);
         const next = snapshot === saved?.snapshot ? saved.data : result;
         cache.set(key, { data: next, snapshot, at: performance.now() });
-        render(next);
+        draw(next);
       } catch {
         if (current() && !saved)
           chart.replaceChildren(node('p', t('iotLoadFailed'), 'iot-gas-notice'));
@@ -662,20 +655,19 @@ export function createIotGasView({ request, canRun, getUser }) {
       return true;
     }
     const metrics = node('dl', undefined, 'iot-gas-metrics');
-    const cells = [
-      'standard_flow_nm3h',
-      'actual_flow_m3h',
-      'pressure_kpa',
-      'temperature_c',
-      'standard_volume_nm3',
-    ].map((key) => {
-      const value = node('dd', t('iotNotSent'));
-      const metric = node('div');
-      metric.dataset.metric = key;
-      metric.append(node('dt', t(IOT_GAS_METRICS[key][0])), value);
-      metrics.append(metric);
-      return [key, value];
-    });
+    const cells = ['actual_flow_m3h', 'pressure_kpa', 'temperature_c', 'standard_volume_nm3'].map(
+      (key) => {
+        const value = node('span', t('iotNotSent'));
+        const unit = node('span', IOT_GAS_METRICS[key][1], 'iot-gas-unit');
+        unit.hidden = true;
+        const reading = node('dd');
+        reading.append(value, ' ', unit);
+        const metric = node('div');
+        metric.append(node('dt', t(IOT_GAS_METRICS[key][0])), reading);
+        metrics.append(metric);
+        return [key, value, unit];
+      },
+    );
     const heading = node('div', undefined, 'iot-live-heading');
     const badge = node('span', t('iotGasWaitingChip'), 'iot-presence');
     const age = node('p', t('iotGasWaiting'), 'iot-meta');
@@ -716,7 +708,12 @@ export function createIotGasView({ request, canRun, getUser }) {
     }
     function paint() {
       paintAge();
-      for (const [key, value] of cells) value.textContent = iotGasMetric(sample?.readings, key);
+      for (const [key, value, unit] of cells) {
+        const raw = sample?.readings?.[key];
+        unit.hidden = typeof raw !== 'string';
+        value.textContent = unit.hidden ? t('iotNotSent') : gasValue(raw);
+        value.title = value.textContent;
+      }
       const labels = (sample?.alarms || []).filter((alarm) => Object.hasOwn(alarmLabels, alarm));
       alarms.replaceChildren(
         ...labels.map((alarm) => node('span', t(alarmLabels[alarm]), 'iot-presence iot-gas-alarm')),
@@ -802,6 +799,7 @@ export function createIotGasView({ request, canRun, getUser }) {
     const hours = rangeSection('hours', [24, 168, 336], selection, () => hours.reload?.());
     const trend = rangeSection('trend', [6, 24, 168, 336], selection, () => trend.reload?.());
     const records = node('section', null, 'iot-gas-section');
+    records.hidden = true;
     const rows = node('div');
     records.append(node('h3', t('iotGasRecords')), rows);
     if (ready && !device.archived_at) details.append(hours.section, trend.section, records);
@@ -814,6 +812,7 @@ export function createIotGasView({ request, canRun, getUser }) {
       gauge,
       hours,
       trend,
+      records,
       rows,
       url: requestPath + '?device_id=' + encodeURIComponent(id),
     });

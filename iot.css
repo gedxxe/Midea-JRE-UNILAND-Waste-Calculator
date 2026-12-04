@@ -241,10 +241,8 @@
 }
 .iot-gas-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-}
-.iot-gas-section .iot-scroll {
-  margin-top: 0;
 }
 .iot-gas-ranges {
   max-width: 100%;
@@ -256,50 +254,55 @@
   font-size: var(--type-small);
   white-space: nowrap;
 }
+.iot-gas-ranges button:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+.iot-gas-ranges[aria-disabled='true'] {
+  opacity: 0.6;
+}
+.iot-gas-ranges[aria-disabled='true'] button {
+  cursor: default;
+}
 .iot-gas-records {
-  max-height: 21rem;
+  max-height: 360px;
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
 }
 .iot-gas-records .iot-table {
-  table-layout: fixed;
-  white-space: normal;
+  min-width: 580px;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .iot-gas-records :is(td, th) {
-  padding: var(--space-2) var(--space-1);
+  height: 40px;
+  padding: var(--space-1) var(--space-3);
   text-align: end;
 }
 .iot-gas-records :is(td, th):first-child {
-  width: 25%;
   text-align: start;
-  padding-inline-start: var(--space-2);
 }
 .iot-gas-records :is(td, th):last-child {
-  width: 16%;
+  width: 72px;
+  min-width: 72px;
   text-align: start;
-  padding-inline-start: var(--space-2);
 }
-.iot-gas-records td:first-child span {
-  display: block;
+#iot-dialog .iot-gas-caption {
+  margin-bottom: var(--space-2);
 }
-.iot-gas-usage-short {
-  display: none;
-}
-.iot-gas-notice,
-.iot-gas-tooltip {
-  padding: var(--space-2) var(--space-3);
+.iot-gas-tooltip,
+.iot-gas-notice {
   color: var(--panel-help);
   font-size: var(--type-small);
 }
 .iot-gas-notice {
+  padding: var(--space-2) var(--space-3);
   background: var(--inset);
   border-radius: var(--radius-control);
 }
-.iot-gas-tooltip {
-  border-top: 1px solid var(--border);
-}
-.iot-gas-chart:has(svg) {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+#iot-dialog .iot-gas-tooltip {
+  margin-top: var(--space-2);
 }
 .iot-gas-chart svg:focus-visible {
   outline-offset: -2px;
@@ -309,7 +312,7 @@
 }
 .iot-gas-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-2);
   margin-block: var(--space-3);
 }
@@ -317,17 +320,27 @@
   padding: var(--space-2);
   border-inline-start: 2px solid var(--border);
 }
-.iot-gas-metrics > [data-metric='standard_flow_nm3h'] {
-  border-color: var(--teal);
-}
 .iot-gas-metrics dt {
   color: var(--panel-help);
   font-size: var(--type-small);
 }
 .iot-gas-metrics dd {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
   margin: 0;
-  font-size: clamp(0.92rem, 2vw, 1.15rem);
+  font-size: 1.25rem;
   font-weight: 650;
+  white-space: nowrap;
+}
+.iot-gas-metrics dd > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.iot-gas-unit {
+  color: var(--panel-help);
+  font-size: var(--type-small);
+  font-weight: 500;
 }
 .iot-gas-alarms {
   margin-top: var(--space-2);
@@ -405,28 +418,22 @@
   .iot-gas-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .iot-gas-metrics > :last-child {
-    grid-column: 1 / -1;
+  .iot-gas-ranges button {
+    min-height: 44px;
   }
-  .iot-gas-records :is(td, th) {
-    padding-inline: 2px;
-    font-size: 0.67rem;
+  .iot-gas-records :is(td, th):first-child {
+    position: sticky;
+    inset-inline-start: 0;
   }
-  .iot-gas-records :is(td, th):first-child,
-  .iot-gas-records :is(td, th):last-child {
-    padding-inline-start: var(--space-1);
+  .iot-gas-records td:first-child {
+    z-index: 1;
+    background: var(--surface);
   }
-  .iot-gas-records :is(td, th):last-child {
-    width: 17%;
+  .iot-gas-records th {
+    z-index: 2;
   }
-  .iot-gas-records :is(td, th):nth-child(4) {
-    width: 16%;
-  }
-  .iot-gas-usage-full {
-    display: none;
-  }
-  .iot-gas-usage-short {
-    display: inline;
+  .iot-gas-records th:first-child {
+    z-index: 3;
   }
   .iot-gas-section > .iot-live-heading {
     display: grid;
@@ -435,11 +442,14 @@
 }
 @media (min-width: 960px) {
   .iot-gas-live-area:has(.iot-gas-live:not(:empty)) {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     align-items: stretch;
   }
+  .iot-gas-live-area .iot-gauge {
+    gap: var(--space-3);
+  }
   .iot-gas-live-area .iot-gauge-dial {
-    width: min(51%, 192px);
+    width: min(48%, 192px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

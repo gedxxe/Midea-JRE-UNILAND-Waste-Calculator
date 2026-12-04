@@ -802,7 +802,8 @@ for (const identityChange of ['session expiry', 'account switch']) {
       const card = page.locator('.iot-device-card');
       await expect(card.getByRole('button', { name: 'Gas readings' })).toHaveCount(0);
       const live = card.locator('.iot-gas-live');
-      await expect(live).toContainText('1.235 Nm³/h');
+      await expect(card.locator('.iot-gauge-value')).toHaveText('1.235');
+      await expect(live.locator('.iot-gas-metrics > div')).toHaveCount(4);
       await expect(live).toContainText('0 m³/h');
       await expect(live).toContainText('-1.235 °C');
       await expect(live).toContainText('Not sent');
@@ -828,6 +829,10 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await expect(rows.nth(20).locator('td').last()).toHaveText('Rollover');
       await expect(rows.nth(21).locator('td').last()).toHaveText('Gap');
       await expect(card.getByText('5-minute history is not set up yet')).toBeVisible();
+      await expect(card.getByRole('group', { name: 'Flow rate' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
       expect(calls.chart).toEqual([24]);
       expect(calls.trend).toEqual([6]);
       const hours = card.getByRole('group', { name: 'Hourly consumption' });
@@ -1014,7 +1019,9 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   await page.locator('#iot-refresh').click();
   await expect(card.locator('.iot-gauge-note')).toHaveText('Uploads are disabled.');
   await expect(live).toBeEmpty();
-  await expect(card.getByRole('img', { name: /Hourly consumption/ })).toBeVisible();
+  await expect(card.getByText('No hourly records yet')).toBeVisible();
+  await expect(card.getByRole('img', { name: /Hourly consumption/ })).toHaveCount(0);
+  await expect(card.getByRole('heading', { name: 'Hourly records' })).toBeHidden();
   const inactive = [gets, posts];
   await advance(50);
   expect([gets, posts]).toEqual(inactive);

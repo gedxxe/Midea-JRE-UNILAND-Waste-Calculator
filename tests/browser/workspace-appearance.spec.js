@@ -255,7 +255,7 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
       dialog.scrollTop +=
         element.getBoundingClientRect().top - dialog.getBoundingClientRect().top - height - 12;
     });
-    const prefix = info.project.name === 'desktop' ? 'desktop-1440-' : 'mobile-390-';
+    const prefix = info.project.name + '-' + page.viewportSize().width + '-';
     const file = prefix + name + '.png';
     const dir = process.env.IOT_GAS_SCREENSHOT_DIR;
     await page.screenshot({ path: dir ? join(dir, file) : info.outputPath(file), scale: 'css' });
@@ -265,15 +265,80 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   const chart = card.getByRole('img', { name: /Hourly consumption/ });
   const rate = card.getByRole('img', { name: /Flow rate/ });
   const records = card.getByRole('region', { name: 'Hourly records' });
+  const assertMetricLayout = async () => {
+    expect(
+      await gauge.locator('.iot-gauge-value').evaluate((value) => {
+        const text = document.createRange();
+        text.selectNodeContents(value);
+        return text.getClientRects().length;
+      }),
+    ).toBe(1);
+    const metric = card.locator('.iot-gas-metrics');
+    await expect(metric.locator('dt')).toHaveText([
+      'Actual flow',
+      'Pressure',
+      'Temperature',
+      'Standard total',
+    ]);
+    expect(
+      await metric.evaluate((strip) =>
+        [...strip.querySelectorAll('dd')].every(
+          ({ firstElementChild: value, lastElementChild: unit }) => {
+            const name = value.getBoundingClientRect();
+            const suffix = unit.getBoundingClientRect();
+            return (
+              value.scrollWidth <= value.clientWidth + 1 &&
+              name.right <= suffix.left &&
+              Math.abs(name.bottom - suffix.bottom) < 6
+            );
+          },
+        ),
+      ),
+    ).toBe(true);
+  };
+  await assertMetricLayout();
+  for (const ranges of [hours, trend]) {
+    for (const button of await ranges.getByRole('button').all()) {
+      expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(
+        info.project.name === 'mobile' ? 44 : 36,
+      );
+    }
+  }
   await sheet(card, 'live');
   await expect(chart).toHaveAttribute('aria-label', /24 h.*Measured total/);
   await sheet(hours.locator('..'), 'hourly-24h');
   await hours.getByRole('button', { name: '7 d' }).click();
   await expect(chart).toHaveAttribute('aria-label', /7 d.*Measured total/);
   await expect(records.locator('tbody tr')).toHaveCount(168);
+  await expect(card.getByText('168 hours · newest first')).toBeVisible();
   await sheet(hours.locator('..'), 'hourly-7d');
   await hours.getByRole('button', { name: '14 d' }).click();
   await expect(records.locator('tbody tr')).toHaveCount(336);
+  await expect(card.getByText('336 hours · newest first')).toBeVisible();
+  expect(
+    await records.evaluate((wrap) => {
+      const head = wrap.querySelector('th');
+      const before = head.getBoundingClientRect();
+      wrap.scrollTop = 80;
+      wrap.scrollLeft = 80;
+      const after = head.getBoundingClientRect();
+      const result = {
+        height: wrap.clientHeight,
+        x: after.x - before.x,
+        y: after.y - before.y,
+        verticalScroll: wrap.scrollTop,
+        horizontalScroll: wrap.scrollLeft,
+      };
+      wrap.scrollTop = wrap.scrollLeft = 0;
+      return result;
+    }),
+  ).toEqual({
+    height: 360,
+    x: 0,
+    y: 0,
+    verticalScroll: 80,
+    horizontalScroll: info.project.name === 'mobile' ? 80 : 0,
+  });
   await expect(chart).toHaveAttribute('aria-label', /14 d.*Measured total/);
   expect(
     await chart.evaluate(
@@ -295,6 +360,8 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   trendReady = false;
   await trend.getByRole('button', { name: '7 d' }).click();
   await expect(card.getByText('5-minute history is not set up yet')).toBeVisible();
+  await expect(trend).toHaveAttribute('aria-disabled', 'true');
+  await expect(trend.getByRole('button', { name: '24 h' })).toBeDisabled();
   await expect(rate).toHaveCount(0);
   await sheet(trend.locator('..'), 'trend-not-ready');
   await sheet(records.locator('..').locator('..'), 'records');
@@ -304,11 +371,20 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
       return [
         document.documentElement,
         ...document.querySelectorAll(
-          '#iot-dialog, .iot-group-flow .iot-device-card, .iot-gas-chart, .iot-gas-records',
+          '#iot-dialog, .iot-group-flow .iot-device-card, .iot-gas-chart',
         ),
       ].every(fits);
     }),
   ).toBe(true);
+  if (info.project.name === 'desktop') {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await assertMetricLayout();
+    await sheet(card, 'live');
+    await hours.getByRole('button', { name: '7 d' }).click();
+    await expect(records.locator('tbody tr')).toHaveCount(168);
+    await sheet(records.locator('..').locator('..'), 'records');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
   await page.locator('#iot-add').click();
   await expect(page.locator('#iot-device-form')).toBeVisible();
   await screenshot('add-meter');
