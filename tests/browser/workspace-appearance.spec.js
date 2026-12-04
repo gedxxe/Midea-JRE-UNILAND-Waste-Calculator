@@ -1,7 +1,10 @@
+import { join } from 'node:path';
 import { test, expect, modernWorkspace } from './fixtures.js';
 import { excelWorkspace } from '../fixtures/excel-periods.mjs';
 
 test('signed-in workspace stays light under a dark system preference', async ({ page }, info) => {
+  // This visual scenario includes both dialog views and six gas card screenshots.
+  test.setTimeout(60000);
   const baseline = false;
   await page.setViewportSize(
     info.project.name === 'desktop' ? { width: 1440, height: 900 } : { width: 390, height: 844 },
@@ -82,48 +85,89 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
       },
     }),
   );
+  let liveReady = false;
+  let trendReady = true;
   await page.route('**/api/iot-watch**', (route) => {
     const query = new URL(route.request().url()).searchParams;
-    const json =
-      route.request().method() === 'POST'
-        ? { live_until_utc: Date.parse(timestamp) / 1000 + 45, live_interval_seconds: 2 }
-        : query.has('day') || query.has('previous')
+    if (route.request().method() === 'POST')
+      return route.fulfill({
+        json: { live_until_utc: Date.parse(timestamp) / 1000 + 45, live_interval_seconds: 2 },
+      });
+    if (query.has('hours')) {
+      const hours = Number(query.get('hours'));
+      const hour = 3600000;
+      const start = Date.parse(timestamp) - hours * hour;
+      let volume = 720;
+      const checkpoints = [{ hour: new Date(start).toISOString(), standard_volume_nm3: '720' }];
+      const consumption = Array.from({ length: hours }, (_, index) => {
+        const amount = +(
+          11 +
+          6 * Math.sin(index / 3) +
+          2 * Math.cos(index * 2) +
+          (index % 3)
+        ).toFixed(3);
+        volume += amount;
+        const missing = index % 29 === 8 || index === hours - 4;
+        if (!missing) {
+          checkpoints.push({
+            hour: new Date(start + (index + 1) * hour).toISOString(),
+            standard_volume_nm3: volume.toFixed(3),
+          });
+        }
+        return [8, 9].includes(index % 29) || [hours - 4, hours - 3].includes(index)
+          ? null
+          : String(amount);
+      });
+      return route.fulfill({
+        json: {
+          hours,
+          start: new Date(start).toISOString(),
+          consumption_nm3: consumption,
+          checkpoints,
+        },
+      });
+    }
+    if (query.has('trend')) {
+      const hours = Number(query.get('trend'));
+      const start = Date.parse(timestamp) - hours * 3600000;
+      const interval = 300000;
+      const points = Array.from({ length: hours * 12 }, (_, index) => ({
+        at: new Date(start + index * interval).toISOString(),
+        standard_flow_nm3h: (13 + 4 * Math.sin(index / 20) + 1.6 * Math.cos(index / 7)).toFixed(3),
+      })).filter((_, index) => index % 47 < 42);
+      return route.fulfill({
+        json: trendReady
           ? {
-              start: '2026-10-30T17:00:00Z',
-              consumption_nm3: [
-                null,
-                8,
-                9,
-                5,
-                6,
-                3,
-                10,
-                null,
-                12,
-                14,
-                9,
-                12,
-                ...Array(12).fill(null),
-              ],
+              ready: true,
+              interval_seconds: 300,
+              start: new Date(start - 65000).toISOString(),
+              end: new Date(Date.parse(timestamp) - 65000).toISOString(),
+              points,
             }
-          : {
-              latest: {
-                captured_at: timestamp,
-                received_at: timestamp,
-                readings: {
-                  standard_volume_nm3: '741.051',
-                  standard_flow_nm3h: '14.625',
-                  actual_flow_m3h: '13.02',
-                  pressure_kpa: '201.5',
-                  temperature_c: '28.2',
-                },
-                alarms: [],
+          : { ready: false, interval_seconds: 300, points: [] },
+      });
+    }
+    return route.fulfill({
+      json: {
+        latest: liveReady
+          ? {
+              captured_at: timestamp,
+              received_at: timestamp,
+              readings: {
+                standard_volume_nm3: '741.051',
+                standard_flow_nm3h: '14.625',
+                actual_flow_m3h: '13.02',
+                pressure_kpa: '201.5',
+                temperature_c: '28.2',
               },
-              live_interval_seconds: 2,
-              contact_at: timestamp,
-              server_time: timestamp,
-            };
-    return route.fulfill({ json });
+              alarms: [],
+            }
+          : null,
+        live_interval_seconds: 2,
+        contact_at: timestamp,
+        server_time: timestamp,
+      },
+    });
   });
   await page.goto('/app');
   await expect(page.locator('#report-workspace')).toBeVisible();
@@ -173,29 +217,174 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   expect(headerBox.x - dialogBox.x).toBeLessThan(3);
   expect(titleBox.y).toBeGreaterThanOrEqual(headerBox.y);
   expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height);
-  // A flow card shows its gauge before live data, with an empty reading.
-  const gauge = page.locator('.iot-gauge');
-  await expect(gauge).toHaveCount(1);
-  await expect(gauge).toHaveAttribute('data-state', 'idle');
+  const card = page.locator('.iot-group-flow .iot-device-card');
+  const gauge = card.locator('.iot-gauge');
+  await expect(card.getByRole('button', { name: 'Gas readings' })).toHaveCount(0);
+  await expect(gauge).toHaveAttribute('data-state', 'unknown');
   await expect(gauge.locator('.iot-gauge-value')).toHaveText('--');
   await expect(gauge.locator('.iot-gauge-range')).toHaveText('Scale 0–50 Nm³/h');
-  // A gap longer than the arc keeps the next round cap from drawing a stray end dot.
   for (const selector of ['.iot-gauge-fill', '.iot-gauge-glow']) {
     const gap = await gauge
       .locator(selector)
       .evaluate((path) => parseFloat(getComputedStyle(path).strokeDasharray.split(',')[1]));
-    expect(gap).toBeGreaterThanOrEqual(100);
+    expect(gap).toBeGreaterThan(100);
   }
-  await page.getByRole('button', { name: 'Gas readings' }).click();
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+  const sweepFrames = gauge.evaluate((dial) => {
+    const fill = dial.querySelector('.iot-gauge-fill');
+    const offsets = new Set();
+    const deadline = performance.now() + 7000;
+    return new Promise((resolve) => {
+      function frame(now) {
+        if (dial.classList.contains('sweeping'))
+          offsets.add(getComputedStyle(fill).strokeDashoffset);
+        else if (offsets.size || now >= deadline) return resolve([...offsets]);
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  });
+  liveReady = true;
   await expect(gauge).toHaveAttribute('data-state', 'live');
   await expect(gauge.locator('.iot-gauge-value')).toHaveText('14.625');
-  await expect(gauge.locator('.iot-gauge-range')).toHaveText('Scale 0–50 Nm³/h');
-  await gauge.scrollIntoViewIfNeeded();
-  await screenshot('flow-gauge');
-  const chart = page.getByRole('img', { name: /Hourly gas consumption/ });
-  await expect(chart).toBeVisible();
-  await chart.scrollIntoViewIfNeeded();
-  await screenshot('hourly-flow');
+  expect((await sweepFrames).length).toBeGreaterThan(2);
+  const sheet = async (target, name) => {
+    await target.evaluate((element) => {
+      const dialog = element.closest('dialog');
+      const height = dialog.querySelector('header').getBoundingClientRect().height;
+      dialog.scrollTop +=
+        element.getBoundingClientRect().top - dialog.getBoundingClientRect().top - height - 12;
+    });
+    const prefix = info.project.name + '-' + page.viewportSize().width + '-';
+    const file = prefix + name + '.png';
+    const dir = process.env.IOT_GAS_SCREENSHOT_DIR;
+    await page.screenshot({ path: dir ? join(dir, file) : info.outputPath(file), scale: 'css' });
+  };
+  const hours = card.getByRole('group', { name: 'Hourly consumption' });
+  const trend = card.getByRole('group', { name: 'Flow rate' });
+  const chart = card.getByRole('img', { name: /Hourly consumption/ });
+  const rate = card.getByRole('img', { name: /Flow rate/ });
+  const records = card.getByRole('region', { name: 'Hourly records' });
+  const assertMetricLayout = async () => {
+    expect(
+      await gauge.locator('.iot-gauge-value').evaluate((value) => {
+        const text = document.createRange();
+        text.selectNodeContents(value);
+        return text.getClientRects().length;
+      }),
+    ).toBe(1);
+    const metric = card.locator('.iot-gas-metrics');
+    await expect(metric.locator('dt')).toHaveText([
+      'Actual flow',
+      'Pressure',
+      'Temperature',
+      'Standard total',
+    ]);
+    expect(
+      await metric.evaluate((strip) =>
+        [...strip.querySelectorAll('dd')].every(
+          ({ firstElementChild: value, lastElementChild: unit }) => {
+            const name = value.getBoundingClientRect();
+            const suffix = unit.getBoundingClientRect();
+            return (
+              value.scrollWidth <= value.clientWidth + 1 &&
+              name.right <= suffix.left &&
+              Math.abs(name.bottom - suffix.bottom) < 6
+            );
+          },
+        ),
+      ),
+    ).toBe(true);
+  };
+  await assertMetricLayout();
+  for (const ranges of [hours, trend]) {
+    for (const button of await ranges.getByRole('button').all()) {
+      expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(
+        info.project.name === 'mobile' ? 44 : 36,
+      );
+    }
+  }
+  await sheet(card, 'live');
+  await expect(chart).toHaveAttribute('aria-label', /24 h.*Measured total/);
+  await sheet(hours.locator('..'), 'hourly-24h');
+  await hours.getByRole('button', { name: '7 d' }).click();
+  await expect(chart).toHaveAttribute('aria-label', /7 d.*Measured total/);
+  await expect(records.locator('tbody tr')).toHaveCount(168);
+  await expect(card.getByText('168 hours · newest first')).toBeVisible();
+  await sheet(hours.locator('..'), 'hourly-7d');
+  await hours.getByRole('button', { name: '14 d' }).click();
+  await expect(records.locator('tbody tr')).toHaveCount(336);
+  await expect(card.getByText('336 hours · newest first')).toBeVisible();
+  expect(
+    await records.evaluate((wrap) => {
+      const head = wrap.querySelector('th');
+      const before = head.getBoundingClientRect();
+      wrap.scrollTop = 80;
+      wrap.scrollLeft = 80;
+      const after = head.getBoundingClientRect();
+      const result = {
+        height: wrap.clientHeight,
+        x: after.x - before.x,
+        y: after.y - before.y,
+        verticalScroll: wrap.scrollTop,
+        horizontalScroll: wrap.scrollLeft,
+      };
+      wrap.scrollTop = wrap.scrollLeft = 0;
+      return result;
+    }),
+  ).toEqual({
+    height: 360,
+    x: 0,
+    y: 0,
+    verticalScroll: 80,
+    horizontalScroll: info.project.name === 'mobile' ? 80 : 0,
+  });
+  await expect(chart).toHaveAttribute('aria-label', /14 d.*Measured total/);
+  expect(
+    await chart.evaluate(
+      (svg) => svg.parentElement.scrollWidth <= svg.parentElement.clientWidth + 1,
+    ),
+  ).toBe(true);
+  await hours.getByRole('button', { name: '24 h' }).click();
+  await expect(records.locator('tbody tr')).toHaveCount(24);
+  await trend.getByRole('button', { name: '24 h' }).click();
+  await expect(rate).toHaveAttribute('aria-label', /24 h.*Peak/);
+  const data = await rate.locator('path.iot-gas-trend-line').getAttribute('d');
+  expect(data.match(/M/g).length).toBeGreaterThan(1);
+  await sheet(trend.locator('..'), 'trend-24h');
+  if (info.project.name === 'mobile') {
+    const hit = rate.locator('rect[fill="transparent"]');
+    await hit.tap({ position: { x: 18, y: 30 } });
+    await expect(rate.locator('..').locator('.iot-gas-tooltip')).toContainText(/WIB.*Nm³\/h/);
+  }
+  trendReady = false;
+  await trend.getByRole('button', { name: '7 d' }).click();
+  await expect(card.getByText('5-minute history is not set up yet')).toBeVisible();
+  await expect(trend).toHaveAttribute('aria-disabled', 'true');
+  await expect(trend.getByRole('button', { name: '24 h' })).toBeDisabled();
+  await expect(rate).toHaveCount(0);
+  await sheet(trend.locator('..'), 'trend-not-ready');
+  await sheet(records.locator('..').locator('..'), 'records');
+  expect(
+    await page.evaluate(() => {
+      const fits = (element) => element.scrollWidth <= element.clientWidth + 1;
+      return [
+        document.documentElement,
+        ...document.querySelectorAll(
+          '#iot-dialog, .iot-group-flow .iot-device-card, .iot-gas-chart',
+        ),
+      ].every(fits);
+    }),
+  ).toBe(true);
+  if (info.project.name === 'desktop') {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await assertMetricLayout();
+    await sheet(card, 'live');
+    await hours.getByRole('button', { name: '7 d' }).click();
+    await expect(records.locator('tbody tr')).toHaveCount(168);
+    await sheet(records.locator('..').locator('..'), 'records');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
   await page.locator('#iot-add').click();
   await expect(page.locator('#iot-device-form')).toBeVisible();
   await screenshot('add-meter');

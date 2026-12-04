@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## Unreleased
+
+- Start live gas readings when Smart Meter Reading opens. Add hourly consumption, 5-minute flow history and hourly checkpoint records to flow cards. The reviewed static asset limit is 1,397,000 bytes.
+
 ## v0.11.69-alpha - 2026-12-03
 
 - Remove the stray dot at the full-scale end of the idle flow gauge. No data, API or database change.
