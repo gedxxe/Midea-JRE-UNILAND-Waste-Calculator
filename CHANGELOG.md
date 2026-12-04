@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.11.71-alpha - 2026-12-04
+
+- Keep the last gas reading visible when live uploads pause. The gauge and values turn grey, and the card shows the reading's age and Stale or Meter silent status. Held values clear on account change. No data, API or database change.
+
 ## v0.11.70-alpha - 2026-12-04
 
 - Stream live gas readings automatically while Smart Meter Reading is open, every 2 seconds, without the Gas readings button. Live samples are never stored as history.

@@ -294,6 +294,11 @@ export const catalog = {
   iotGasStaleChip: ['Stale', '读数过期', 'Data lama'],
   iotGasSilentChip: ['Meter silent', '仪表无新读数', 'Meter tidak merespons'],
   iotGasAge: ['Captured {age} s ago', '采集于 {age} 秒前', 'Direkam {age} dtk lalu'],
+  iotGasHeldAge: [
+    'Last reading {age} s ago',
+    '上次采集于 {age} 秒前',
+    'Data terakhir {age} dtk lalu',
+  ],
   iotGasMeterSilent: [
     'Last reading {age} s ago. Node online. Check the meter and RS485 link.',
     '上次采集于 {age} 秒前。节点在线，请检查仪表与 RS485 线路。',
