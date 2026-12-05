@@ -1,5 +1,6 @@
 import { t } from '../i18n/index.js';
 import { node } from './dom.js';
+import { panelIcon } from './panel-icons.js';
 
 export function cancelMeterConfigConfirmation() {
   document
@@ -25,10 +26,8 @@ export function confirmMeterConfigChange({ title, summaryLines, warning }) {
   heading.id = 'meter-config-confirm-title';
   const notice = node('div', undefined, 'meter-config-confirm-warning');
   notice.id = 'meter-config-confirm-warning';
-  const icon = node('span', '⚠');
-  icon.setAttribute('aria-hidden', 'true');
   const warningHeading = node('h3');
-  warningHeading.append(icon, translatedNode('span', 'meterConfigWarning'));
+  warningHeading.append(panelIcon('triangle-alert'), translatedNode('span', 'meterConfigWarning'));
   notice.append(warningHeading, translatedNode('p', 'meterConfigConfirmQuestion'));
   if (warning) notice.append(node('p', warning));
   const summary = node('ul');

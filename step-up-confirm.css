@@ -43,6 +43,14 @@
   width: 100%;
   margin-top: 0.3rem;
 }
+#meter-config-confirm input:focus-visible {
+  outline: none;
+}
+@media (forced-colors: active) {
+  #meter-config-confirm input:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 .meter-config-confirm-actions {
   display: flex;
   justify-content: flex-end;

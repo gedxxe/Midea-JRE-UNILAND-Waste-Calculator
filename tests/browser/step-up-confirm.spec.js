@@ -65,7 +65,10 @@ test('localizes the warning and supports a complete keyboard-only confirmation',
     const cancel = dialog.getByRole('button', { name: cancelText, exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await expect(dialog.getByRole('heading', { name: warning, exact: true })).toBeVisible();
+    const heading = dialog.getByRole('heading', { name: warning, exact: true });
+    await expect(heading).toBeVisible();
+    await expect(heading.locator('svg.panel-svg')).toHaveAttribute('aria-hidden', 'true');
+    await expect(heading.locator('svg path')).toHaveCount(3);
     await expect(dialog.getByText(question, { exact: true })).toBeVisible();
     if (language !== 'en') {
       await expect(dialog.getByText('<img src=x onerror=alert(1)>', { exact: true })).toBeVisible();
@@ -80,6 +83,9 @@ test('localizes the warning and supports a complete keyboard-only confirmation',
     await page.keyboard.press('Tab');
     await expect(password).toBeFocused();
     if (language === 'en') {
+      await expect(password).toHaveCSS('outline-style', 'none');
+      await expect(password).toHaveCSS('border-top-color', 'rgb(38, 149, 189)');
+      await expect(password).toHaveCSS('box-shadow', 'rgba(38, 149, 189, 0.09) 0px 0px 0px 4px');
       await page.screenshot({
         path: testInfo.outputPath('meter-config-confirm.png'),
         animations: 'disabled',
