@@ -137,7 +137,8 @@ body.login-page {
     border-color 180ms,
     box-shadow 180ms;
 }
-.login-page .account-form input:focus {
+.login-page .account-form input:focus,
+#meter-config-confirm input:focus {
   border-color: #2695bd;
   box-shadow: 0 0 0 4px #2695bd17;
   background: #fff;

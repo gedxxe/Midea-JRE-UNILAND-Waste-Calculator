@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { endpoint, appOrigin, checkOrigin, readBody, send, fail, uuid } from './http.js';
 import { getPool, transaction } from './db.js';
+import { isMeterConfigEditor } from './meter-config-auth.js';
 import {
   username,
   validatePassword,
@@ -33,7 +34,7 @@ export function authHandler(database = getPool, env = process.env) {
     if (req.method === 'GET')
       return send(res, 200, {
         available: true,
-        user: publicOrNull(await getSession(db, req, origin)),
+        user: publicSessionUser(await getSession(db, req, origin)),
       });
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'GET, POST');
@@ -66,7 +67,7 @@ export function authHandler(database = getPool, env = process.env) {
         return issueSession(client, user);
       });
       res.setHeader('Set-Cookie', sessionCookie(origin, token));
-      return send(res, 200, { user: publicUser(user) });
+      return send(res, 200, { user: publicSessionUser(user) });
     }
     if (body.action === 'changePassword') {
       const user = await requireUser(db, req, origin, { allowPasswordChange: true });
@@ -92,7 +93,7 @@ export function authHandler(database = getPool, env = process.env) {
         await client.query('DELETE FROM meter_app.sessions WHERE user_id=$1', [user.id]);
         const token = await issueSession(client, updated);
         await audit(client, user.id, 'password.changed', user.id);
-        return { token, user: publicUser(updated) };
+        return { token, user: publicSessionUser(updated) };
       });
       res.setHeader('Set-Cookie', sessionCookie(origin, result.token));
       return send(res, 200, { user: result.user });
@@ -100,7 +101,8 @@ export function authHandler(database = getPool, env = process.env) {
     fail(400, 'INVALID_INPUT');
   });
 }
-const publicOrNull = (user) => (user ? publicUser(user) : null);
+const publicSessionUser = (user) =>
+  user ? { ...publicUser(user), canEditMeterConfig: isMeterConfigEditor(user) } : null;
 
 export function usersHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {

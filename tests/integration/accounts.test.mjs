@@ -34,8 +34,10 @@ import { createServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createPool, transaction } from '../../server/db.js';
 import { hashPassword } from '../../server/password.js';
-import { rateKey, issueSession, sessionCookie } from '../../server/auth.js';
+import { audit, getSession, rateKey, issueSession, sessionCookie } from '../../server/auth.js';
 import { authHandler, usersHandler } from '../../server/auth-handlers.js';
+import { withMeterConfigPublish } from '../../server/meter-config-auth.js';
+import { HttpError } from '../../server/http.js';
 import { reportsHandler } from '../../server/reports.js';
 import { migrate } from '../../scripts/migrations.mjs';
 import { exampleDraft } from '../../examples.js';
@@ -2077,9 +2079,9 @@ async function call(path, { body, actor, headers = {}, method } = {}) {
     cookie: response.headers.get('set-cookie')?.split(';')[0],
   };
 }
-async function seed(role = 'operator', temporary = false) {
+async function seed(role = 'operator', temporary = false, fixedName) {
   const id = randomUUID();
-  const name = 'test-' + id.slice(0, 12);
+  const name = fixedName ?? 'test-' + id.slice(0, 12);
   ids.push(id);
   names.push(name);
   await db.query(
@@ -2095,6 +2097,116 @@ async function login(user, pwd = password) {
   assert.equal(result.status, 200);
   return { ...user, cookie: result.cookie };
 }
+
+test('meter configuration step-up verifies fresh credentials and audits each attempt', async () => {
+  const editor = await login(await seed('admin', false, 'power-engineer'));
+  const sessionFor = (actor) => getSession(runtime, { headers: { cookie: actor.cookie } }, origin);
+  const session = await sessionFor(editor);
+  for (const [actor, canEditMeterConfig] of [
+    [editor, true],
+    [admin, false],
+    [operator, false],
+    [other, false],
+  ]) {
+    const me = await call('/api/auth', { actor });
+    assert.equal(me.status, 200);
+    assert.equal(me.value.user.canEditMeterConfig, canEditMeterConfig);
+    assert.equal(Object.hasOwn(me.value.user, 'password_hash'), false);
+  }
+
+  let validations = 0;
+  let mutations = 0;
+  const publish = (candidate, actor = session, ip = '192.0.2.1', rejectMutation = false) =>
+    withMeterConfigPublish(
+      runtime,
+      actor,
+      { ip, env },
+      {
+        validate() {
+          validations++;
+          return { password: candidate, change: { factory: 'JRE' } };
+        },
+        async mutate(client, change) {
+          mutations++;
+          assert.deepEqual(change, { factory: 'JRE' });
+          if (rejectMutation) {
+            await audit(client, editor.id, 'test_meter_config_mutation', editor.id);
+            throw new HttpError(409, 'TEST_PUBLISH_REJECTED');
+          }
+          return change.factory;
+        },
+      },
+    );
+  const rejected = (status, code) => (error) =>
+    error instanceof HttpError && error.status === status && error.code === code;
+  for (const actor of [admin, operator]) {
+    await assert.rejects(
+      publish(password, await sessionFor(actor)),
+      rejected(403, 'METER_CONFIG_FORBIDDEN'),
+    );
+  }
+  assert.equal(validations, 0);
+  await assert.rejects(
+    withMeterConfigPublish(
+      runtime,
+      session,
+      { ip: '192.0.2.1', env },
+      {
+        validate() {
+          throw new HttpError(400, 'INVALID_INPUT');
+        },
+        mutate() {
+          assert.fail('Invalid submissions cannot publish');
+        },
+      },
+    ),
+    rejected(400, 'INVALID_INPUT'),
+  );
+
+  const currentPassword = 'Another test-only passphrase 456';
+  await db.query('UPDATE meter_app.users SET password_hash=$2 WHERE id=$1', [
+    editor.id,
+    await hashPassword(currentPassword),
+  ]);
+  await assert.rejects(publish(password), rejected(401, 'METER_CONFIG_STEP_UP_FAILED'));
+  assert.equal(await publish(currentPassword), 'JRE');
+  await assert.rejects(
+    publish(currentPassword, session, '192.0.2.1', true),
+    rejected(409, 'TEST_PUBLISH_REJECTED'),
+  );
+  assert.equal(mutations, 2);
+
+  // A different IP can independently be locked, even with a valid password.
+  await db.query(
+    `INSERT INTO meter_app.rate_limits(key_hash,window_start,hits)
+     VALUES ($1,to_timestamp(floor(extract(epoch FROM now()) / 900) * 900),5)`,
+    [rateKey('meter-config:step-up:ip:192.0.2.2', env)],
+  );
+  await assert.rejects(
+    publish(currentPassword, session, '192.0.2.2'),
+    rejected(429, 'METER_CONFIG_STEP_UP_LOCKED'),
+  );
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await assert.rejects(publish(password), rejected(401, 'METER_CONFIG_STEP_UP_FAILED'));
+  }
+  await assert.rejects(publish(currentPassword), rejected(429, 'METER_CONFIG_STEP_UP_LOCKED'));
+  await db.query('UPDATE meter_app.users SET role=$2 WHERE id=$1', [editor.id, 'operator']);
+  const demoted = await call('/api/auth', { actor: editor });
+  assert.equal(demoted.value.user.canEditMeterConfig, false);
+  await assert.rejects(publish(currentPassword), rejected(403, 'METER_CONFIG_FORBIDDEN'));
+  assert.equal(mutations, 2);
+
+  const { rows } = await db.query(
+    'SELECT action, target_id FROM meter_app.audit_events WHERE actor_id=$1',
+    [editor.id],
+  );
+  assert.deepEqual(rows.map((row) => row.action).sort(), [
+    ...Array(7).fill('meter_config_step_up_failed'),
+    ...Array(2).fill('meter_config_step_up_ok'),
+  ]);
+  assert.ok(rows.every((row) => row.target_id === editor.id));
+});
+
 before(async () => {
   await migrate(db);
   assert.deepEqual(await migrate(db), []);
@@ -2147,6 +2259,8 @@ after(async () => {
       await client.query('DELETE FROM meter_app.users WHERE id=ANY($1::uuid[])', [ids]);
       const keys = [
         'auth:ip:127.0.0.1',
+        'meter-config:step-up:ip:192.0.2.1',
+        'meter-config:step-up:ip:192.0.2.2',
         ...names.map((n) => 'login:user:' + n),
         ...ids.flatMap((id) => [
           'password:' + id,
@@ -2155,6 +2269,7 @@ after(async () => {
           'drafts:' + id,
           'reads:' + id,
           'graphs:read:' + id,
+          'meter-config:step-up:user:' + id,
         ]),
       ].map((k) => rateKey(k, env));
       await client.query('DELETE FROM meter_app.rate_limits WHERE key_hash=ANY($1::text[])', [
