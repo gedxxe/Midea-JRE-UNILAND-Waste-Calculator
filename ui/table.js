@@ -19,19 +19,20 @@ function includedMeterNames(sources) {
 
 export function createMeterTable({ getPlant, current, getReport, changed, rememberUndo, toast }) {
   const coordinates = [];
-  const rowNodes = [];
+  const groups = [];
   const inputNodes = [];
   const outputNodes = [];
   const meterUsageNodes = [];
   function buildTable() {
     coordinates.length = 0;
-    rowNodes.length = 0;
+    groups.length = 0;
     inputNodes.length = 0;
     outputNodes.length = 0;
     meterUsageNodes.length = 0;
     const fragment = document.createDocumentFragment();
     PLANT_SCHEMAS[getPlant()].rows.forEach((row, ri) => {
-      rowNodes[ri] = [];
+      const group = node('tbody');
+      groups.push(group);
       inputNodes[ri] = [];
       meterUsageNodes[ri] = [];
       row.factors.forEach((factor, mi) => {
@@ -137,14 +138,16 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
           outputNodes[ri] = output;
           tr.append(output);
         }
-        rowNodes[ri].push(tr);
-        fragment.append(tr);
+        group.append(tr);
       });
+      fragment.append(group);
     });
-    $('meter-body').replaceChildren(fragment);
+    const table = $('meter-table');
+    for (const body of [...table.tBodies]) body.remove();
+    table.append(fragment);
   }
   function visibleCoordinates() {
-    return coordinates.filter(({ ri }) => !rowNodes[ri][0].hidden);
+    return coordinates.filter(({ ri }) => !groups[ri].hidden);
   }
   function handlePaste(event) {
     const text = event.clipboardData.getData('text/plain');
@@ -233,9 +236,7 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
       const hidden =
         !normalizeName(row.name).includes(query) ||
         ($('only-incomplete').checked && !needsCheck && !editing);
-      rowNodes[ri].forEach((tr) => {
-        tr.hidden = hidden;
-      });
+      groups[ri].hidden = hidden;
       if (!hidden) visible++;
     });
     $('no-matches').hidden = visible !== 0;

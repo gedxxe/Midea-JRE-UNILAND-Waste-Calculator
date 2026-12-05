@@ -88,6 +88,103 @@ async function setup(page, { role = 'admin', theme = true } = {}) {
   return errors;
 }
 
+test('meter hover and keyboard focus highlight the whole equipment group', async ({ page }) => {
+  test.setTimeout(60000); // Exercise both factories in all three modes on each viewport.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const errors = await setup(page);
+  const table = page.locator('#meter-table');
+  const headers = table.getByRole('columnheader');
+  await expect(headers).toHaveCount(5);
+  expect(await headers.evaluateAll((cells) => cells.map((cell) => cell.scope))).toEqual(
+    Array(5).fill('col'),
+  );
+  await expect(headers.first()).toHaveCSS('position', 'sticky');
+
+  const backgrounds = (group) =>
+    group
+      .getByRole('cell')
+      .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor));
+  for (const [plant, equipment, next] of [
+    ['JRE', 'Utility Area', 'Heater LPG'],
+    ['UNILAND', 'Heat Exchanger', 'Energy Area'],
+  ]) {
+    await page.locator(`[data-plant="${plant}"]`).click();
+    const groupFor = (name) =>
+      table.locator('tbody').filter({ has: page.getByRole('cell', { name: new RegExp(name) }) });
+    const group = groupFor(equipment);
+    const neighbour = groupFor(next);
+    const rows = group.getByRole('row');
+    const meter1 = rows.nth(0);
+    const meter2 = rows.nth(1);
+    const sharedCells = meter1.locator('.equipment, .energy');
+    const usage = meter2.locator('.meter-usage');
+    const meter2End = meter2
+      .getByRole('textbox', { name: new RegExp(`${equipment}, meter 2`) })
+      .last();
+    for (const mode of ['daily', 'workingHours', 'nightShift']) {
+      await test.step(`${plant} ${mode}`, async () => {
+        await page.locator('#reading-mode').selectOption(mode);
+        await page.mouse.move(0, 0);
+        const idle = await backgrounds(group);
+        const neighbourIdle = await backgrounds(neighbour);
+        const span = await rows.count();
+        expect(span).toBeGreaterThan(1);
+        expect(await sharedCells.evaluateAll((cells) => cells.map((cell) => cell.rowSpan))).toEqual(
+          [span, span],
+        );
+        await expect(meter2End).toBeVisible();
+        await expect(sharedCells.first()).toHaveCSS('transition-duration', '0.18s, 0.18s');
+
+        await usage.hover();
+        const hoveredCell = usage.locator('..');
+        await expect(hoveredCell).toHaveCSS('background-color', 'rgb(234, 242, 255)');
+        const highlight = await hoveredCell.evaluate(
+          (cell) => getComputedStyle(cell).backgroundColor,
+        );
+        const highlighted = idle.map(() => highlight);
+        expect(highlighted).not.toEqual(idle);
+        await expect.poll(() => backgrounds(group)).toEqual(highlighted);
+        await expect.poll(() => backgrounds(neighbour)).toEqual(neighbourIdle);
+        await expect(meter1.locator('.ratio')).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+
+        await meter1.locator('.ratio').hover();
+        expect(await backgrounds(group)).toEqual(highlighted);
+        await neighbour.locator('.ratio').hover();
+        await expect.poll(() => backgrounds(neighbour)).toEqual(neighbourIdle.map(() => highlight));
+        await expect.poll(() => backgrounds(group)).toEqual(idle);
+
+        await page.mouse.move(0, 0);
+        const firstEnd = meter1.locator('[data-side="end"]');
+        await firstEnd.focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(meter2End).toBeFocused();
+        await expect.poll(() => backgrounds(group)).toEqual(highlighted);
+        await expect.poll(() => backgrounds(neighbour)).toEqual(neighbourIdle);
+        if (plant === 'JRE' && mode === 'daily') {
+          const original = await meter2End.inputValue();
+          await meter2End.fill('invalid');
+          await usage.hover();
+          await expect(meter2End).toHaveAttribute('aria-invalid', 'true');
+          await expect(meter2End).toHaveCSS('background-color', 'rgb(255, 240, 197)');
+          await expect.poll(() => backgrounds(group)).toEqual(highlighted);
+          await meter2End.fill(original);
+          await expect(meter2End).toHaveAttribute('aria-invalid', 'false');
+        }
+      });
+    }
+  }
+
+  const cell = table.locator('tbody .equipment').first();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(cell).toHaveCSS('transition-duration', '0s');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page
+    .locator('#application-surface')
+    .evaluate((surface) => (surface.dataset.panelMotion = 'off'));
+  await expect(cell).toHaveCSS('transition-duration', '0s');
+  expect(errors).toEqual([]);
+});
+
 test('workspace controls fit across languages and preserve entry, period tools and report bytes', async ({
   page,
 }, info) => {
