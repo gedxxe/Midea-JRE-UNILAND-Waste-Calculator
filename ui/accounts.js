@@ -4,6 +4,7 @@ import { t } from '../i18n/index.js';
 import { createDraft } from '../engine.js';
 import { restoreDrafts } from '../storage.js';
 import { createSaveFuse } from './save-fuse.js';
+import { cancelMeterConfigConfirmation } from './step-up-confirm.js';
 
 export function createAccounts({
   current,
@@ -40,6 +41,7 @@ export function createAccounts({
     user = next;
     ready = true;
     if (changed) {
+      cancelMeterConfigConfirmation();
       saveFuse?.reset();
       generation++;
       links = {};

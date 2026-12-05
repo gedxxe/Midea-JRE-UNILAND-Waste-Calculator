@@ -13,6 +13,8 @@
 
 The app checks every request for session, immutable owner UUID and role. Admins manage accounts. Reports and saved drafts remain private to their owner. Sessions expire after eight hours and are revoked on password reset/change or disable. Tokens are stored as hashes. Rate-limit and expired-session cleanup is available through `node scripts/database.mjs cleanup`.
 
+Meter configuration editing requires an active admin whose stored username is exactly `power-engineer` and whose password change is complete. Account creation and sign-in trim whitespace and lowercase usernames. The editor check uses the stored name as-is. The session response's `user.canEditMeterConfig` is a display hint. Publishing must use `withMeterConfigPublish`, which checks access, validates the submission, and verifies the current password before applying the change in one transaction. Each publish requires a fresh password. Five failed verifications per account or per IP exhaust that scope's 15-minute rate-limit window. The existing audit log records password verification outcomes, including lockouts, without the password or configuration contents.
+
 ## Restore or inspect
 
 Use Historian to view working copies and stored checkpoint revisions. Loading an old checkpoint opens an editable copy with current calculations. The original revision stays intact. See [autosave and recovery](autosave.md).

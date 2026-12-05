@@ -31,7 +31,7 @@ export async function getSession(database, req, origin) {
   const token = readToken(req, origin);
   if (!token) return null;
   const { rows } = await database.query(
-    `SELECT u.id, u.username, u.role, u.must_change_password, u.auth_version
+    `SELECT u.id, u.username, u.role, u.active, u.must_change_password, u.auth_version
     FROM meter_app.sessions s JOIN meter_app.users u ON u.id = s.user_id
     WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active AND u.auth_version = s.auth_version`,
     [tokenHash(token)],

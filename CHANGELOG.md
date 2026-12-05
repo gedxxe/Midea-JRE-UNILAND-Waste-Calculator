@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## Unreleased
+
+- Add the meter configuration editor access check and password confirmation dialog. The static asset limit rises to 1,407,000 bytes for the dialog and its translations.
+
 ## v0.11.71-alpha - 2026-12-04
 
 - Keep the last gas reading visible when live uploads pause. The gauge and values turn grey, and the card shows the reading's age and Stale or Meter silent status. Held values clear on account change. No data, API or database change.
