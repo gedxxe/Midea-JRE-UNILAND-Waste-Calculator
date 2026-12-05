@@ -475,7 +475,7 @@ test('an old account draft drops obsolete compressor ratio warnings and keeps ze
   await page.reload();
   await expect(cell(page, 11)).toHaveValue(drafts.JRE.rows[11].start[0]);
   await expect(cell(page, 11, 'end')).toHaveValue(drafts.JRE.rows[11].start[0]);
-  await expect(page.locator('#meter-body tr[data-row="11"] .energy > span')).toHaveText('0');
+  await expect(page.locator('#meter-table tbody tr[data-row="11"] .energy > span')).toHaveText('0');
   await expect(page.locator('#report-preview')).not.toHaveValue(/input ratio|template ratio/);
   await expect(page.locator('#report-preview')).toHaveValue(/12\. Air Compressor 1#: 0 kWh/);
   await expect(page.locator('#copy-report')).toBeEnabled();
@@ -489,7 +489,7 @@ test('Structural shows net usage with original inputs and translated guidance', 
   await cell(page, 19, 'end').fill('1150');
   await cell(page, 15).fill('10');
   await cell(page, 15, 'end').fill('11');
-  const row = page.locator('#meter-body tr[data-row="19"]');
+  const row = page.locator('#meter-table tbody tr[data-row="19"]');
   await expect(row.locator('.energy > span')).toHaveText('110.00');
   await expect(row.locator('.energy')).toHaveAttribute(
     'title',
@@ -545,7 +545,9 @@ test('language changes preserve readings, report bytes, and the saved draft', as
     await page.locator('#language-select').selectOption(language);
     await expect(page.locator('html')).toHaveAttribute('lang', language);
     await expect(page.locator('#save-draft')).toHaveCount(0);
-    await expect(page.locator('#meter-body tr[data-row="11"] .ratio strong')).toHaveText('× 40');
+    await expect(page.locator('#meter-table tbody tr[data-row="11"] .ratio strong')).toHaveText(
+      '× 40',
+    );
     await expect(cell(page)).toHaveValue(reading);
     await expect(page.locator('#report-preview')).toHaveValue(report);
   }
