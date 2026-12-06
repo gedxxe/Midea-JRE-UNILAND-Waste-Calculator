@@ -96,6 +96,7 @@ for (const file of PUBLIC_FILES) {
 // Gas history adds a trend chart, range controls and an hourly table; the shared
 // contract module also carries the trend validator.
 // Configurable meters, draft recovery and stable-ID graph views measured 1,458,135 bytes.
-assert.ok(size < 1462000, `Static assets grew to ${size} bytes; review the footprint.`);
+// Meter configuration adds a localized password confirmation dialog and its styles.
+assert.ok(size < 1470000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);
