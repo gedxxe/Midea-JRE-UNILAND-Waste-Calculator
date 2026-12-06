@@ -29,8 +29,11 @@ export const IOT_GAS_WATCH_REQUESTS_PER_WINDOW = 3000;
 export const IOT_GAS_HOUR_MS = 3600000;
 export const IOT_GAS_TREND_SECONDS = 300;
 export const IOT_GAS_TREND_RETENTION_DAYS = 14;
-export const IOT_GAS_TREND_MAX_AGE_SECONDS = 900;
-export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 30;
+// Firmware 4.2.0-rc.12 stores unacknowledged trend points in flash and resends them later,
+// so a late point is accepted for the whole retention period instead of 15 minutes.
+export const IOT_GAS_TREND_MAX_AGE_SECONDS = IOT_GAS_TREND_RETENTION_DAYS * 24 * 60 * 60;
+// The first fresh sample inside the first two minutes of a slot belongs to that slot.
+export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
 export const IOT_GAS_ROLLOVER_NM3 = '100000000';
 export const IOT_GAS_METRICS = {
   standard_volume_nm3: ['iotGasTotal', 'Nm³'],
