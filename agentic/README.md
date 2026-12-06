@@ -6,6 +6,8 @@ This folder is the operating manual for the AI team that maintains this reposito
 
 ## Start here (new auditor session)
 
+Paste the prompt in [prompts/new-auditor-session.md](prompts/new-auditor-session.md) as the first message of a new Claude session. It points to the reading order below.
+
 Read in this order. Budget about 30 minutes.
 
 1. [policies/guardrails.md](policies/guardrails.md): what must never happen (secrets, production, data loss, force push).
@@ -24,7 +26,7 @@ Then read `AGENTS.md` sections "Purpose and current state", "Architecture", "Acc
 | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | [agents/](agents/)       | Role definitions: auditor (Claude), worker (Codex), owner profile.                                         |
 | [skills/](skills/)       | Repeatable recipes: Orca orchestration, release and CI, production migration, UI audit, firmware hand-off. |
-| [prompts/](prompts/)     | Templates: worker spec, audit feedback, handoff file.                                                      |
+| [prompts/](prompts/)     | Templates: new auditor session, worker spec, audit feedback, handoff file.                                 |
 | [policies/](policies/)   | Guardrails, approval gates, data preservation.                                                             |
 | [workflows/](workflows/) | Team loop and one folder per active workstream with its contract and state.                                |
 | [mcp/](mcp/)             | External tools the team uses (Orca CLI, gh, Vercel, Neon) and their limits.                                |

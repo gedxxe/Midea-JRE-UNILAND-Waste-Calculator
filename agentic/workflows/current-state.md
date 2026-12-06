@@ -22,11 +22,17 @@ Integration branch `codex/v0.12.0-alpha` head `6a5ed54` (contains #151 design, #
 | Editor         | `ctx_2778aa54a292` / `term_591a1254-...` | `mc-editor` on `feat/mc-editor`                                                        | PR #155 head `f86a642` audited: logic OK, needed density fixes. Local commit `5410858` "Fit more equipment..." exists, not pushed; tests were running when quota ended.               | After reset: "finish the density task (one-line equipment header, collapsible meters, search, expand/collapse all, wording 'Built-in configuration (version 0)', real JRE screenshots), rerun spec, push, report, do not poll CI." Then audit screenshots in `C:/Users/Lenovo/AppData/Local/Temp/midea-meter-config-editor/`. |
 | S-DB follow-up | `ctx_a9e9e4c76614` / `term_1ead62bc-...` | `mc-db` on `feat/mc-db` (3 uncommitted files)                                          | Adding author display name and reason to `GET ?meterConfig=versions` for editor sessions only. Stopped by quota.                                                                      | After reset: "commit WIP to a new branch feat/mc-db-meta from origin/codex/v0.12.0-alpha (merge or cherry-pick your work), finish, tests for both audiences, PR, do not poll CI."                                                                                                                                             |
 
+Ready-to-send resume bodies for these three workers: [meter-config-v0.12/resume-messages.md](meter-config-v0.12/resume-messages.md).
+
 Merge order into integration: editor (#155) and S-DB follow-up in any order, then S-CORE-B last (it wires the editor entry point). Then the finish line in [meter-config-v0.12/README.md](meter-config-v0.12/README.md#finish-line).
 
 ## Workstream: IoT gas live upload ([iot-gas-live.md](iot-gas-live.md))
 
 Website `0.11.71` holds the last live value (greyed) instead of dropping to "--". Firmware rc.11 adds live-path counters to find why live samples arrive intermittently; needs a USB flash and 5-minute observation when the owner has access.
+
+## Documentation PRs
+
+- Website #156 `docs/agentic-workspace` (this folder) and firmware #59 `docs/agentic-workspace` (firmware `agentic/`). Merge when their checks pass on the exact head.
 
 ## Open PRs not ours
 
