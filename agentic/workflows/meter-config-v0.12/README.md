@@ -39,7 +39,7 @@ Exact heads and next actions: [../current-state.md](../current-state.md).
 
 ## Finish line
 
-1. Merge S-CORE-B, editor and the W4 follow-up into `codex/v0.12.0-alpha` after audit and green CI.
+1. Merge S-CORE-B, editor and the W4 follow-up into `codex/v0.12.0-alpha` after audit and green CI (the integration branch is not protected: read `gh pr checks` yourself). Confirm the editor files are allowlisted in `scripts/assets.mjs` and that a production build loads the editor for `power-engineer` (no 404).
 2. On the integration branch: bump to `0.12.0-alpha` (package.json, lock, README x3, AGENTS milestone, CHANGELOG), add a concise "Configurable meters" section to `AGENTS.md`, update `docs/meter-rules.md` Excel wording (JRE E:BA).
 3. Full gates (verify, integration, full e2e), PR `codex/v0.12.0-alpha` -> `main`, audit, merge on green, verify production `build-info.json`. The feature flag stays off.
 4. Ask the owner to approve production migration 015 (procedure in [../../skills/production-migration.md](../../skills/production-migration.md)), then, separately, to turn on `METER_CONFIG_ENABLED`.

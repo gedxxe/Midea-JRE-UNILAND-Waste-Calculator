@@ -26,9 +26,10 @@ Orca run: all these workers belong to run `run_867dd2920de1` (its title mentions
 | Editor         | `ctx_2778aa54a292` / `term_591a1254-5f06-424e-9a6e-b95a3e3b7518` | `mc-editor` on `feat/mc-editor`                                                        | PR #155 head `f86a642` audited: logic OK, needed density fixes. **Its Quality gate FAILED** (mobile `tests/browser/meter-config-editor.spec.js:235`, pointer-drag reorder, run `47600622525`). Local commit `5410858` "Fit more equipment..." exists, not pushed; tests were running when quota ended. | After reset: "finish the density task (one-line equipment header, collapsible meters, search, expand/collapse all, wording 'Built-in configuration (version 0)', real JRE screenshots), rerun spec, push, report, do not poll CI." Then audit screenshots in `C:/Users/Lenovo/AppData/Local/Temp/midea-meter-config-editor/`. |
 | S-DB follow-up | `ctx_a9e9e4c76614` / `term_1ead62bc-7006-44cd-8ca1-5a1b17323e45` | `mc-db` on `feat/mc-db` (3 uncommitted files)                                          | Adding author display name and reason to `GET ?meterConfig=versions` for editor sessions only. Stopped by quota.                                                                                                                                                                                       | After reset: "commit WIP to a new branch feat/mc-db-meta from origin/codex/v0.12.0-alpha (merge or cherry-pick your work), finish, tests for both audiences, PR, do not poll CI."                                                                                                                                             |
 
-Safety snapshots (pushed 2026-12-06 without touching the worktrees, not reviewed, never merge them): `wip/mc-core-b-snapshot` (`897fba6`, the 9 uncommitted S-CORE-B files on top of `3bb0351`), `wip/mc-db-meta-snapshot` (`70fbde3`, the 3 S-DB follow-up files on top of `015a972`), `wip/mc-editor-snapshot` (`cdec2d7`, empty commit on top of the unpushed editor commit `5410858`). If the worktrees are lost (other machine, cleanup), recreate them exactly:
+Safety snapshots (pushed 2026-12-06 without touching the worktrees, not reviewed, never merge them): `wip/mc-core-b-snapshot` (`897fba6`, the 9 uncommitted S-CORE-B files on top of `3bb0351`), `wip/mc-db-meta-snapshot` (`70fbde3`, the 3 S-DB follow-up files on top of `015a972`), `wip/mc-editor-snapshot` (`cdec2d7`, empty commit on top of the unpushed editor commit `5410858`). If the worktrees are lost (other machine, cleanup), recreate them exactly. Only for the lost-worktree case: run from the owner checkout `D:/2026 - Midea Internship/Website/Midea-JRE-UNILAND-Waste-Calculator` after `git fetch origin`, with `<path>` under `C:/Users/Lenovo/orca/workspaces/Midea-JRE-UNILAND-Waste-Calculator/` (for example `.../mc-core-b-restored`). `git branch -f feat/mc-editor` fails while the `mc-editor` worktree still exists. Then start a worker in the restored folder with `--worktree path:<path>` and the resume message.
 
 ```sh
+git fetch origin
 # S-CORE-B: real branch plus the uncommitted files, left uncommitted
 git worktree add <path> feat/mc-core-b && cd <path> && git checkout origin/wip/mc-core-b-snapshot -- . && git reset -q
 # S-DB follow-up: start the new branch, then take the 3 files
@@ -88,6 +89,7 @@ Everything else that is open, deferred or waiting on the owner: [backlog.md](bac
 
 - Website #156 `docs/agentic-workspace` (this folder). Until it merges, `agentic/` exists only on that branch: work from the `agentic-docs` worktree or read files with `git show origin/docs/agentic-workspace:agentic/<file>`.
 - Firmware #59 merged (`57e939f`); firmware follow-up fixes in #60.
+- After both merge, run `git pull --ff-only` in both owner checkouts (the website checkout is at `8cb355b` and has no `agentic/` until then).
 
 ## Open PRs not ours
 
