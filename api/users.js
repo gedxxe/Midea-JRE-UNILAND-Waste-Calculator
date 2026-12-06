@@ -7,9 +7,9 @@ import {
   meterConfigHandler,
 } from '../server/meter-config-handlers.js';
 
-export function usersApiHandler(database = getPool, env = process.env, options) {
+export function usersApiHandler(database = getPool, env = process.env) {
   const users = usersHandler(database, env);
-  const meterConfig = meterConfigHandler(database, env, options);
+  const meterConfig = meterConfigHandler(database, env);
   return endpoint(async (req, res) => {
     if (new URL(req.url, 'http://localhost').searchParams.has('meterConfig'))
       return meterConfig(req, res);

@@ -35,7 +35,17 @@ CREATE TABLE meter_app.meter_config_audit (
   created_at timestamptz NOT NULL DEFAULT now(),
   request_meta jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (
     jsonb_typeof(request_meta) = 'object' AND octet_length(request_meta::text) <= 1024 AND
-    request_meta - ARRAY['code', 'baseVersion', 'publishedVersion', 'documentHash', 'stepUp'] = '{}'::jsonb
+    request_meta - ARRAY['code', 'baseVersion', 'publishedVersion', 'documentHash', 'stepUp'] = '{}'::jsonb AND
+    (NOT request_meta ? 'code' OR (jsonb_typeof(request_meta->'code') = 'string' AND
+      request_meta->>'code' ~ '^[A-Z][A-Z0-9_]{0,63}$')) AND
+    (NOT request_meta ? 'baseVersion' OR (jsonb_typeof(request_meta->'baseVersion') = 'number' AND
+      request_meta->>'baseVersion' ~ '^[0-9]{1,10}$')) AND
+    (NOT request_meta ? 'publishedVersion' OR (jsonb_typeof(request_meta->'publishedVersion') = 'number' AND
+      request_meta->>'publishedVersion' ~ '^[1-9][0-9]{0,9}$')) AND
+    (NOT request_meta ? 'documentHash' OR (jsonb_typeof(request_meta->'documentHash') = 'string' AND
+      request_meta->>'documentHash' ~ '^[0-9a-f]{64}$')) AND
+    (NOT request_meta ? 'stepUp' OR (jsonb_typeof(request_meta->'stepUp') = 'string' AND
+      request_meta->>'stepUp' IN ('accepted', 'failed', 'locked')))
   )
 );
 
@@ -179,4 +189,3 @@ CREATE TRIGGER preserve_meter_config_period
 CREATE TRIGGER preserve_meter_config_checkpoint
   BEFORE INSERT ON meter_app.report_revisions
   FOR EACH ROW EXECUTE FUNCTION meter_app.guard_meter_config_snapshot();
-

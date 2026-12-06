@@ -9,7 +9,6 @@ import {
   canonicalJSON,
   countAffectedMeterConfigPeriods,
   factories,
-  firstMeterConfigBoundary,
   insertMeterConfigVersion,
   loadMeterConfigCatalog,
   lockMeterConfig,
@@ -148,7 +147,7 @@ function parseProposal(body, action, selector) {
   return { factory, effectiveFrom, baseVersion, document, reason, planHash };
 }
 
-function reviewProposal(proposal, catalog, validate, publishing) {
+function reviewProposal(proposal, catalog, publishing) {
   const history = catalog.versions[proposal.factory];
   const head = history.at(-1);
   if (proposal.baseVersion !== undefined && proposal.baseVersion !== head.version) {
@@ -164,7 +163,7 @@ function reviewProposal(proposal, catalog, validate, publishing) {
     issues = [],
     warnings = [],
     diff,
-  } = validate(
+  } = validateMeterConfig(
     {
       factory: proposal.factory,
       document: proposal.document,
@@ -175,18 +174,10 @@ function reviewProposal(proposal, catalog, validate, publishing) {
     },
     { head, history, nowWIB },
   );
-  const problems = [...issues];
-  if (
-    proposal.effectiveFrom < firstMeterConfigBoundary ||
-    Number(proposal.effectiveFrom.slice(0, 4)) > Number(nowWIB.slice(0, 4)) + 5
-  )
-    problems.push({ code: 'INVALID_EFFECTIVE_FROM', path: 'effectiveFrom' });
-  if (document && Buffer.byteLength(canonicalJSON(document)) > 192 * 1024)
-    problems.push({ code: 'DOCUMENT_TOO_LARGE', path: 'document' });
-  const valid = Boolean(document) && !problems.length;
+  const valid = Boolean(document) && !issues.length;
   if (publishing && !valid) {
     const error = new HttpError(422, 'METER_CONFIG_INVALID');
-    error.issues = problems;
+    error.issues = issues;
     throw error;
   }
   const documentHash = valid ? meterConfigHash(document) : null;
@@ -210,7 +201,7 @@ function reviewProposal(proposal, catalog, validate, publishing) {
       ...(valid ? { planHash } : {}),
       diff,
       warnings,
-      issues: problems,
+      issues,
     },
   };
 }
@@ -226,11 +217,7 @@ async function confirmPublishSession(client, req, origin, user) {
   if (!rowCount) fail(401, 'LOGIN_REQUIRED');
 }
 
-export function meterConfigHandler(
-  database = getPool,
-  env = process.env,
-  { validate = validateMeterConfig } = {},
-) {
+export function meterConfigHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
     const params = new URL(req.url, 'http://localhost').searchParams;
     const selector = params.get('meterConfig');
@@ -298,7 +285,7 @@ export function meterConfigHandler(
       const catalog = await loadMeterConfigCatalog(db, env);
       if (!catalog.enabled) fail(503, 'METER_CONFIG_UNAVAILABLE');
       if (!publishing) {
-        const { review } = reviewProposal(proposal, catalog, validate, false);
+        const { review } = reviewProposal(proposal, catalog, false);
         const affected = await countAffectedMeterConfigPeriods(
           db,
           proposal.factory,
@@ -317,14 +304,14 @@ export function meterConfigHandler(
         { ip, env },
         {
           validate() {
-            reviewProposal(proposal, catalog, validate, true);
+            reviewProposal(proposal, catalog, true);
             return { password: body.password, change: proposal };
           },
           async mutate(client, change) {
             await confirmPublishSession(client, req, origin, user);
             await lockMeterConfig(client);
             const current = await loadMeterConfigCatalog(client, env);
-            const { document } = reviewProposal(change, current, validate, true);
+            const { document } = reviewProposal(change, current, true);
             const config = await insertMeterConfigVersion(client, {
               ...change,
               document,

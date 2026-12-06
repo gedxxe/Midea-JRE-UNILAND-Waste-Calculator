@@ -11,7 +11,10 @@ import { createPool, transaction } from '../../server/db.js';
 import { draftsHandler } from '../../server/drafts.js';
 import { hashPassword } from '../../server/password.js';
 import { reportSnapshot } from '../../server/report-data.js';
-import { insertMeterConfigVersion } from '../../server/meter-config-store.js';
+import {
+  insertMeterConfigVersion,
+  loadMeterConfigCatalog,
+} from '../../server/meter-config-store.js';
 import { buildBuiltinMeterConfig } from '../../server/meter-config-model.js';
 import { emptyWorkingHours } from '../../storage.js';
 import { emptyNightShifts } from '../../shifts.js';
@@ -60,7 +63,6 @@ async function call(path, { auth, body, headers } = {}) {
   };
 }
 
-const fixtureValidate = ({ document }) => ({ document, issues: [], warnings: [], diff: {} });
 const candidate = (plant = factory) => {
   const document = buildBuiltinMeterConfig(plant);
   document.rows[0].notes = note;
@@ -108,6 +110,12 @@ before(async () => {
   await admin.query(`CREATE DATABASE ${name}`);
   created = true;
   db = createPool(url.toString());
+  const beforeMigration = await loadMeterConfigCatalog(db, env);
+  assert.equal(beforeMigration.enabled, false);
+  assert.deepEqual(
+    beforeMigration.versions.JRE.map(({ version }) => version),
+    [0],
+  );
 });
 
 after(async () => {
@@ -182,7 +190,7 @@ test('migration 015 grants only select and insert and rejects owner rewrites', a
     const sql = (await readFile(new URL(file, dir), 'utf8')).replaceAll('\r\n', '\n');
     assert.equal(checksum, createHash('sha256').update(sql).digest('hex'));
   }
-  const enabled = usersApiHandler(() => db, env, { validate: fixtureValidate });
+  const enabled = usersApiHandler(() => db, env);
   const off = usersApiHandler(() => assert.fail('Flag-off public route constructed a pool'), {
     ...env,
     METER_CONFIG_ENABLED: 'TRUE',
@@ -240,6 +248,13 @@ test('preview shows counts and publishing appends without changing existing appl
   assert.equal(preview.value.valid, true);
   assert.equal(preview.value.affected.drafts.daily, 1);
   assert.equal(preview.value.affected.autosaves.daily, 1);
+  const invalid = await call('/api/users', {
+    auth: editor,
+    body: { ...body, action: 'meterConfigValidate', effectiveFrom: '2026-12-04T23:59+07:00' },
+  });
+  assert.equal(invalid.status, 200);
+  assert.equal(invalid.value.valid, false);
+  assert.ok(invalid.value.issues.some(({ code }) => code === 'EFFECTIVE_BEFORE_FLOOR'));
   assert.deepEqual(await contents(), snapshot);
   const result = await publish();
   assert.equal(result.status, 201);

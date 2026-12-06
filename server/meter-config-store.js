@@ -3,21 +3,13 @@ import { validDate } from '../numbers.js';
 import { observationTime } from '../reading-period.js';
 import { fail, HttpError, send } from './http.js';
 import { transaction } from './db.js';
-import { buildBuiltinMeterConfig } from './meter-config-model.js';
+import { canonicalMeterConfig, createMeterConfigResolver } from './meter-config-model.js';
 
 export const factories = ['JRE', 'UNILAND'];
 export const firstMeterConfigBoundary = '2026-12-05T00:00+07:00';
+const builtins = createMeterConfigResolver();
 
-export function canonicalJSON(value) {
-  if (Array.isArray(value))
-    return `[${Array.from(value, (item) => canonicalJSON(item) ?? 'null').join(',')}]`;
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  const properties = Object.keys(value)
-    .sort()
-    .filter((key) => value[key] !== undefined)
-    .map((key) => `${JSON.stringify(key)}:${canonicalJSON(value[key])}`);
-  return `{${properties.join(',')}}`;
-}
+export const canonicalJSON = canonicalMeterConfig;
 
 export const meterConfigHash = (value) =>
   createHash('sha256').update(canonicalJSON(value)).digest('hex');
@@ -57,37 +49,24 @@ export async function meterConfigTablesExist(db) {
 export async function loadMeterConfigCatalog(db, env = process.env) {
   const enabled = env.METER_CONFIG_ENABLED === 'true' && (await meterConfigTablesExist(db));
   const versions = Object.fromEntries(
-    factories.map((factory) => {
-      const document = buildBuiltinMeterConfig(factory);
-      return [
-        factory,
-        [
-          {
-            factory,
-            version: 0,
-            effectiveFrom: null,
-            documentHash: meterConfigHash(document),
-            document,
-          },
-        ],
-      ];
-    }),
+    factories.map((factory) => [factory, [builtins.get(factory, 0)]]),
   );
-  if (enabled) {
-    const { rows } = await db.query(
-      `SELECT factory, version, effective_from, document_hash, document
-       FROM meter_app.meter_config_versions ORDER BY factory, version`,
-    );
-    for (const row of rows) versions[row.factory].push(envelope(row));
-  }
-  return { enabled, versions };
+  if (!enabled) return { enabled, versions, resolver: builtins };
+  const { rows } = await db.query(
+    `SELECT factory, version, effective_from, document_hash, document
+     FROM meter_app.meter_config_versions ORDER BY factory, version`,
+  );
+  const published = rows.map(envelope);
+  const resolver = published.length ? createMeterConfigResolver(published) : builtins;
+  for (const { factory, version } of published)
+    versions[factory].push(resolver.get(factory, version));
+  return { enabled, versions, resolver };
 }
 
 export function resolveMeterConfig(catalog, factory, at) {
-  return catalog.versions[factory].findLast(
-    (config) =>
-      config.effectiveFrom === null || (validMeterConfigTime(at) && config.effectiveFrom <= at),
-  );
+  return validMeterConfigTime(at)
+    ? catalog.resolver.resolve(factory, at)
+    : catalog.resolver.get(factory, 0);
 }
 
 export function assertMeterConfigVersion(draft, current) {
