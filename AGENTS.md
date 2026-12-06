@@ -1,5 +1,9 @@
 # Working on this repository
 
+## AI team navigation
+
+Start with [agentic/README.md](agentic/README.md): roles (Claude auditor/coordinator, Codex workers), guardrails, approval gates, Orca orchestration recipes, prompt templates and [agentic/workflows/current-state.md](agentic/workflows/current-state.md) with the live status of every open workstream. This file remains the binding product decision record and calculation rules below.
+
 ## Purpose and current state
 
 - Fixed 2026-12-05, v0.11.72: hovering or focusing within the reading table highlights the full equipment group, including every meter row and the shared equipment and total cells. Keep the group boundary and input validation visible. The highlight changes instantly when motion is disabled.

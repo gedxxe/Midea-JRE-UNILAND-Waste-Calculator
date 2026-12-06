@@ -1,0 +1,25 @@
+<!-- Historical worker spec as sent by the coordinator. Kept as a template and audit trail. -->
+
+ROLE: W4, slice S-DB (migration 015, store, API routes, stale-writer fences) of the configurable power-meter redesign.
+
+READ fully: CONTRACT agentic/workflows/meter-config-v0.12/contract.md ; design `git show origin/feat/mc-design:docs/meter-config-design.md` (sections 2, 4, 5, 6, 7, 9 S-DB are yours) ; AMENDMENTS agentic/workflows/meter-config-v0.12/amendments.md (A1 auth interfaces, A2, A7, A8 binding) ; AGENTS.md "Accounts and database"; docs/accounts.md; scripts/migrations.mjs; migrations 007, 012, 013, 014 as style references; server/http.js; api/users.js; server/auth-handlers.js.
+S-AUTH code lives on origin/feat/mc-auth (PR #150, not merged yet): base your branch on origin/codex/v0.12.0-alpha and `git merge --no-ff origin/feat/mc-auth` into your branch FIRST so you can import server/meter-config-auth.js (state this in the PR; the coordinator merges #150 first).
+
+Branch `feat/mc-db`. PR into codex/v0.12.0-alpha. Do not merge. No version bump.
+
+BUILD (exclusive files per design §9 S-DB):
+
+1. migrations/015_meter_config.sql: meter_config_versions + meter_config_audit per design §5 (append-only triggers rejecting UPDATE/DELETE, CHECKs, unique (factory, effective_from), version >= 1, document size cap, hash format), plus the stale-writer fences of design §5 for first positive-config writes, restricted grants for meter_app_runtime (SELECT, INSERT only on the new tables). Additive only; NEVER edit migrations 001-014 or their checksums. Idempotent under the existing runner (run it twice in tests).
+2. server/meter-config-store.js: loadMeterConfigCatalog(db, env) (flag METER_CONFIG_ENABLED === 'true' AND tables present, else v0-only catalog {enabled:false}; cache-safe), insertMeterConfigVersion(client, {...}) with advisory lock per factory, monotonic version and effective_from checks, hash recomputed server-side.
+3. server/meter-config-handlers.js + routing inside the EXISTING api/users.js (I10, no new api/ file):
+   GET /api/users?meterConfig=versions (any authenticated active user; full documents incl. notes; ETag + private,no-cache; Vary Cookie,X-Meter-User)
+   GET /api/users?meterConfig=public&at=<WIB> (no session needed; NO DB connection when flag off; publicMeterConfigProjection: no notes key at any depth; public,max-age=0,must-revalidate)
+   POST /api/users { action:'meterConfigValidate', factory, candidate, effectiveFrom } (editor only; returns issues/warnings/diff/affected counts; no writes)
+   POST /api/users { action:'meterConfigPublish', factory, candidate, effectiveFrom, reason, baseVersion, password } through withMeterConfigPublish (A1): guard -> server-side validateMeterConfig against the stored head -> step-up -> insert version + audit, all one transaction; 409 on baseVersion mismatch; never touches any saved draft/autosave/report row (assert in tests).
+   Reuse existing origin/body-size/rate-limit helpers; error codes as design §6; logs never contain password, document body or notes.
+   Until W5's meter-config.js lands (A7), import validator/projection through server/meter-config-model.js which re-exports from '../meter-config.js'; if that file does not exist yet on your base, put a minimal clearly-marked TEMPORARY stub in server/meter-config-model.js that the coordinator will replace, and keep tests independent of stub internals.
+4. Stale-writer fences in server/drafts.js, server/period-autosaves.js, server/report-data.js, server/report-store.js, server/reports.js, server/graphs.js exactly per design §2/§5: drafts carry meterConfigVersion (absent = v0), reject writes whose version is older than the stored one with the existing 409 pattern, recompute server-side with the resolved config. With the flag off everything must behave byte-identically to today (prove with the existing integration suite unchanged).
+5. scripts/runtime-role.mjs grants if that script manages them.
+   TESTS: tests/integration/meter-config.test.mjs on a disposable development database (TEST_DATABASE_URL; see docs/accounts.md for the local mechanism; NEVER production): migration idempotence/checksum; append-only (UPDATE/DELETE denied for runtime and owner where designed); runtime least privilege; public route recursive no-notes for both factories incl. v0 and with a seeded note; authenticated route shows the note; publish happy path; wrong password 401 + audit + counter; other admin / operator 403; baseVersion conflict 409; concurrent publishes serialize; publish leaves every existing table row byte-identical (snapshot compare like earlier migrations did); stale old-version draft write 409; flag-off returns v0 and makes no DB query on the public route. Then the FULL existing suites: npm run verify, npm run test:integration (all must pass).
+   Rules: no production connection, no secrets printed, no force push. Handover at ~5%: HANDOFF-db.md + worker_done partial.
+   DELIVERABLE: worker_done with PR URL, head sha, migration summary, route table, test PASS counts, and anything that depends on W5's real validator.
