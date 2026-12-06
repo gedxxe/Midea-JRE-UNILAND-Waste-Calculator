@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.3-alpha - 2026-12-07
+
+- Accept five-minute gas trend points captured anywhere in the first two minutes of their slot (was 30 seconds) and late uploads for the whole 14-day retention (was 15 minutes). Firmware 4.2.0-rc.12 keeps unacknowledged points in flash and resends them after a network or TLS outage, so these points fill their original slot instead of leaving a gap. Older firmware keeps working unchanged.
+
 ## v0.12.2-alpha - 2026-12-07
 
 - Apply the meter configuration version in force automatically. Every daily, After production and Night draft of both plants and every queued period follows the version that applies to its start, on open, navigation, Next day, mode switches and Undo. Readings are remapped by meter id and kept; no confirmation dialog. A version conflict from the server refreshes the catalog, applies the version and retries the autosave once.

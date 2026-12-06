@@ -511,7 +511,7 @@ test('gas trend enforces strict UTC dates, slot alignment and both timestamp bou
     [gasTrend('gas_source', '2026-12-04T03:05:01Z'), start],
     [gasTrend('gas_source', '2026-11-31T03:05:00Z'), start],
     [{ ...good, captured_at: '2026-12-04T03:04:59Z' }, start],
-    [{ ...good, captured_at: '2026-12-04T03:05:31Z' }, start],
+    [{ ...good, captured_at: '2026-12-04T03:07:01Z' }, start],
     [{ ...good, captured_at: '2026-12-04T03:05:01+00:00' }, start],
     [{ ...good, captured_at: '2026-12-04T03:05:01.000Z' }, start],
     [{ ...good, scheduled_at: '2026-12-04T03:05:00.000Z' }, start],
@@ -568,7 +568,7 @@ test('gas trend storage checks all grants and applies database-time age and rete
   });
   assert.equal(calls.length, 2);
   assert.match(calls[1].sql, /\$1::timestamptz < clock_timestamp\(\)/);
-  assert.deepEqual(calls[1].args, [payload.captured_at, 900]);
+  assert.deepEqual(calls[1].args, [payload.captured_at, 14 * 24 * 60 * 60]);
   calls.length = 0;
   expired = false;
   assert.deepEqual(await recordIotGasTrend(db, payload, hash), {
@@ -909,4 +909,19 @@ test('telemetry follows the device clock within five minutes, reset clocks are r
   // A checkpoint keeps the slot the device scheduled, independent of the server clock.
   const checkpoint = event();
   assert.equal(validateEvent(checkpoint, now + 240000).scheduled_at, checkpoint.scheduled_at);
+});
+
+test('trend points inside the first two minutes of a slot belong to it', () => {
+  const now = Date.parse('2026-12-04T03:10:00Z');
+  const slot = gasTrend('gas_source', '2026-12-04T03:05:00Z');
+  for (const captured_at of [
+    '2026-12-04T03:05:00Z',
+    '2026-12-04T03:06:59Z',
+    '2026-12-04T03:07:00Z',
+  ])
+    assert.equal(validateIotGasEvent({ ...slot, captured_at }, now).captured_at, captured_at);
+  assert.throws(
+    () => validateIotGasEvent({ ...slot, captured_at: '2026-12-04T03:07:01Z' }, now),
+    /INVALID_IOT_EVENT/,
+  );
 });
