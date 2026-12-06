@@ -11,6 +11,11 @@ import {
 } from '../draft-records.js';
 import { reportSnapshot } from './report-data.js';
 import { gasFormatDowngrade } from '../gas.js';
+import {
+  assertMeterConfigVersion,
+  assertStoredMeterConfigVersion,
+  resolveDraftConfig,
+} from './meter-config-store.js';
 
 const identity = (row) => [row.plant, row.report_kind, row.start_date, row.end_date].join(':');
 const reference = (row) => ({
@@ -48,6 +53,8 @@ export async function planPeriodAutosaves(client, owner, drafts, guard = {}) {
     records = [];
   for (const row of rows) {
     const draft = candidates.get(identity(row));
+    const raw = guard.rawDrafts?.get(identity(row)) ?? draft;
+    assertStoredMeterConfigVersion(raw, row.snapshot?.draft);
     if (
       guard.meterLayouts &&
       (row.snapshot?.draft?.meterLayout || 0) > (guard.meterLayouts[identity(row)] || 0)
@@ -63,12 +70,16 @@ export async function planPeriodAutosaves(client, owner, drafts, guard = {}) {
     if (
       row.id &&
       row.base_revision === row.checkpoint_revision &&
-      sameWorkspace(restorePeriodDraft(row.snapshot.draft), restorePeriodDraft(draft))
+      (row.snapshot.draft.meterConfigVersion === undefined && raw.meterConfigVersion === undefined
+        ? sameWorkspace(restorePeriodDraft(row.snapshot.draft), restorePeriodDraft(draft))
+        : sameWorkspace(row.snapshot.draft, raw))
     ) {
       records.push(reference(row));
       continue;
     }
-    const snapshot = reportSnapshot(draft, { allowPartial: true });
+    const config = resolveDraftConfig(guard.catalog, raw);
+    assertMeterConfigVersion(raw, config);
+    const snapshot = reportSnapshot(draft, { allowPartial: true, config });
     if (
       row.id &&
       samePeriodContent(row.snapshot, snapshot) &&
