@@ -172,6 +172,12 @@ const messages = {
     'Draf terdampak: {drafts}, simpan otomatis: {autosaves}, salinan laporan yang dapat diedit: {checkpoints}.',
   ],
   added: ['Added {name}', '已添加 {name}', 'Ditambahkan {name}'],
+  addedEquipment: [
+    'Added equipment: {name}',
+    '已添加设备：{name}',
+    'Peralatan ditambahkan: {name}',
+  ],
+  notesLine: ['Updated notes for {name}', '已更新 {name} 的备注', 'Catatan {name} diperbarui'],
   renamed: [
     'Renamed {name} to {next}',
     '已将 {name} 重命名为 {next}',

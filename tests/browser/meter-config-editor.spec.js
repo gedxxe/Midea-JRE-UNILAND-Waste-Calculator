@@ -3,12 +3,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
+import { buildBuiltinMeterConfig } from '../../meter-config.js';
 
 const catalog = JSON.parse(
   await readFile(new URL('../fixtures/meter-config-editor-catalog.json', import.meta.url), 'utf8'),
 );
 const screenshots =
   process.env.METER_CONFIG_SCREENSHOTS ?? join(tmpdir(), 'midea-meter-config-editor');
+const builtin = {
+  enabled: true,
+  versions: Object.fromEntries(
+    ['JRE', 'UNILAND'].map((factory) => [
+      factory,
+      [{ factory, version: 0, effectiveFrom: null, document: buildBuiltinMeterConfig(factory) }],
+    ]),
+  ),
+};
 const editor = (page) => page.getByRole('dialog', { name: 'Meter configuration' });
 const card = (page, name) =>
   editor(page)
@@ -16,9 +26,9 @@ const card = (page, name) =>
     .filter({ has: page.getByRole('heading', { name, exact: true }) });
 const rows = (page) => editor(page).locator('.mc-panel > .mc-list > .mc-card h4');
 
-// The production allowlist and entry point belong to S-CORE-B. Route only this slice's
-// source assets in the isolated test page and load the existing built styles and confirm module.
-test.beforeEach(async ({ page }, info) => {
+// The production allowlist and entry point belong to S-CORE-B. Route the editor and
+// model source assets and load the existing built styles and confirm module.
+test.beforeEach(async ({ page, baseURL }, info) => {
   await page.setViewportSize(
     info.project.name === 'mobile' ? { width: 390, height: 844 } : { width: 1440, height: 900 },
   );
@@ -36,8 +46,10 @@ test.beforeEach(async ({ page }, info) => {
     'ui/meter-config-editor.js',
     'i18n/meter-config.js',
     'meter-config-editor.css',
+    'meter-config.js',
+    'meter-config-seed.js',
   ]) {
-    await page.route(`**/${file}`, (route) =>
+    await page.route(new URL(file, baseURL).href, (route) =>
       route.fulfill({
         path: fileURLToPath(new URL(`../../${file}`, import.meta.url)),
         contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript',
@@ -48,6 +60,12 @@ test.beforeEach(async ({ page }, info) => {
   await page.evaluate(async (fixture) => {
     const { mountMeterConfigEditor } = await import('/ui/meter-config-editor.js');
     const { confirmMeterConfigChange } = await import('/ui/step-up-confirm.js');
+    const { validateMeterConfig } = await import('/meter-config.js');
+    const officialValidation = ({ factory, candidate, effectiveFrom, baseVersion, reason }) =>
+      validateMeterConfig(
+        { factory, document: candidate, effectiveFrom, baseVersion, reason },
+        { head: window.fixture.versions[factory].at(-1), nowWIB: '2026-12-05T08:00+07:00' },
+      );
     window.editorCalls = [];
     window.testIdentity = { id: 'synthetic-editor', canEditMeterConfig: true };
     window.fixture = fixture;
@@ -57,6 +75,14 @@ test.beforeEach(async ({ page }, info) => {
         getCatalog: async () => structuredClone(window.fixture),
         validate: async (factory, candidate, effectiveFrom, review) => {
           window.editorCalls.push(['validate', { factory, effectiveFrom, review }]);
+          if (window.useOfficialCatalog) {
+            const result = officialValidation({ factory, candidate, effectiveFrom, ...review });
+            return {
+              ...result,
+              valid: result.issues.length === 0,
+              baseVersion: review.baseVersion,
+            };
+          }
           return {
             valid: true,
             baseVersion: review.baseVersion,
@@ -70,8 +96,11 @@ test.beforeEach(async ({ page }, info) => {
           ]);
           if (window.forceConflict) throw Object.assign(new Error('conflict'), { status: 409 });
           const { factory, candidate, effectiveFrom, baseVersion } = payload;
+          const document = window.useOfficialCatalog
+            ? officialValidation(payload).document
+            : candidate;
           return {
-            config: { factory, document: candidate, effectiveFrom, version: baseVersion + 1 },
+            config: { factory, document, effectiveFrom, version: baseVersion + 1 },
           };
         },
       },
@@ -366,4 +395,35 @@ test('prevents non-editor access and clears drafts and password dialogs on accou
     'validate',
     'confirm',
   ]);
+});
+
+test('uses the built-in catalog and shared validator for a live ratio warning and a real diff', async ({
+  page,
+}) => {
+  await page.evaluate((fixture) => {
+    window.fixture = fixture;
+    window.useOfficialCatalog = true;
+  }, builtin);
+  await page.getByRole('button', { name: 'Edit configuration' }).click();
+  const total = card(page, 'Total');
+  await total.getByRole('button', { name: 'Edit ratio' }).click();
+  await total.getByRole('radio', { name: 'Custom' }).check();
+  await total.getByLabel('Multiplier').fill('-2');
+  await expect(total.getByText(/Enter a multiplier/)).toBeVisible();
+  await total.getByLabel('Multiplier').fill('');
+  await total.getByLabel('Multiplier').pressSequentially('1000');
+  await expect(
+    total.getByText('A changed meter ratio affects an existing report rule.'),
+  ).toBeVisible();
+  await total.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(total.locator('.mc-chip')).toHaveText('x1000');
+  await editor(page).getByLabel('Effective date').fill('2026-12-12');
+  await editor(page).getByLabel('Effective time (WIB)').fill('08:00');
+  await editor(page).getByLabel('Reason').fill('Synthetic ratio review');
+  await editor(page).getByRole('button', { name: 'Review and submit' }).click();
+  const review = page.getByRole('dialog', { name: 'Review JRE meter changes' });
+  await expect(review).toContainText('Meter 1 ratio: Direct → x1000');
+  await expect(review).toContainText('A changed meter ratio affects an existing report rule.');
+  await submitReview(review);
+  await expect(editor(page)).toContainText('Version 1 published.');
 });

@@ -1,4 +1,5 @@
 import { meterConfigText } from '../i18n/meter-config.js';
+import { validateMeterConfig } from '../meter-config.js';
 import { node } from './dom.js';
 import { panelIcon } from './panel-icons.js';
 import { cancelMeterConfigConfirmation, showStepUpError } from './step-up-confirm.js';
@@ -37,12 +38,14 @@ const formatDate = (value) => {
 
 function normalizedRatio(raw) {
   const value = raw.trim().replace(',', '.');
-  if (!/^\d{1,6}(?:\.\d{1,6})?$/.test(value) || Number(value) <= 0) return null;
+  if (!/^\d{1,6}(?:\.\d{1,6})?$/.test(value)) return { kind: 'multiply', value };
   const [integer, decimal = ''] = value.split('.');
   const fraction = decimal.replace(/0+$/, '');
   const canonical = String(Number(integer)) + (fraction ? `.${fraction}` : '');
   return canonical === '1' ? { kind: 'direct' } : { kind: 'multiply', value: canonical };
 }
+
+const nowWIB = () => `${new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16)}+07:00`;
 
 function letterAt(start, offset) {
   let value = [...start].reduce((result, letter) => result * 26 + letter.charCodeAt(0) - 64, 0);
@@ -257,14 +260,15 @@ export function mountMeterConfigEditor({
           ordered.findLast(
             (item) => !item.effectiveFrom || Date.parse(item.effectiveFrom) <= Date.now(),
           ) ?? head;
-        return { key, head, current };
+        return { key, head, current, history: ordered.slice(0, -1).reverse() };
       });
-      for (const { key, head, current } of entries) {
+      for (const { key, head, current, history } of entries) {
         const old = drafts.get(key);
         if (!old || !old.count) {
           drafts.set(key, {
             head,
             current,
+            history,
             candidate: structuredClone(head.document),
             count: 0,
             date: '',
@@ -278,6 +282,7 @@ export function mountMeterConfigEditor({
             try {
               old.candidate = mergeDraft(old.head.document, old.candidate, head.document);
               old.head = head;
+              old.history = history;
               old.count = changeCount(head.document, old.candidate);
               old.conflict = false;
               status('rebased');
@@ -500,7 +505,7 @@ export function mountMeterConfigEditor({
     if (!multiline) input.select();
   }
 
-  function factorControl(container, initial) {
+  function factorControl(container, initial, inspect) {
     const fieldset = node('fieldset', undefined, 'mc-factor');
     fieldset.append(text('legend', 'ratio'));
     const choices = node('div', undefined, 'mc-segment');
@@ -521,6 +526,7 @@ export function mountMeterConfigEditor({
     direct.checked = !custom.checked;
     const input = node('input');
     input.inputMode = 'decimal';
+    input.maxLength = 32;
     input.value = initial.value ?? '';
     input.setAttribute('aria-label', t('multiplier'));
     const prefix = node('span', 'x');
@@ -529,28 +535,30 @@ export function mountMeterConfigEditor({
     const error = node('p', '', 'mc-error');
     error.id = `${group}-error`;
     error.setAttribute('aria-live', 'polite');
-    input.setAttribute('aria-describedby', error.id);
+    const warning = node('p', '', 'mc-ratio-warning');
+    warning.id = `${group}-warning`;
+    warning.setAttribute('aria-live', 'polite');
+    input.setAttribute('aria-describedby', `${error.id} ${warning.id}`);
     customField.append(prefix, input);
-    fieldset.append(choices, customField, error);
-    function sync() {
+    fieldset.append(choices, customField, error, warning);
+    function sync(showMissing = false) {
       customField.hidden = !custom.checked;
       input.disabled = !custom.checked;
       const result = custom.checked ? normalizedRatio(input.value) : { kind: 'direct' };
-      error.textContent = result || !input.value ? '' : t('factorInvalid');
-      input.setAttribute('aria-invalid', String(!result && Boolean(input.value)));
-      return result;
+      const { issue, notice } = inspect(result);
+      const showError = Boolean(issue && (input.value || showMissing));
+      error.textContent = showError ? messageFor(issue) : '';
+      warning.textContent = notice ? messageFor(notice) : '';
+      input.setAttribute('aria-invalid', String(showError));
+      return issue ? null : result;
     }
     sync();
     container.append(fieldset);
-    fieldset.addEventListener('change', sync);
-    input.addEventListener('input', sync);
+    fieldset.addEventListener('change', () => sync());
+    input.addEventListener('input', () => sync());
     return () => {
-      const result = sync();
-      if (!result) {
-        error.textContent = t('factorInvalid');
-        input.setAttribute('aria-invalid', 'true');
-        input.focus();
-      }
+      const result = sync(true);
+      if (!result) input.focus();
       return result;
     };
   }
@@ -566,7 +574,33 @@ export function mountMeterConfigEditor({
     while (existing.has(nameKey(t('meterName', { number })))) number++;
     label.value = meter?.label ?? t('meterName', { number });
     if (!meter || proposed) field(form, 'meterLabel', label);
-    const factor = factorControl(form, meter?.factor ?? { kind: 'direct' });
+    const meterId = meter?.id ?? `meter:${crypto.randomUUID()}`;
+    const factor = factorControl(form, meter?.factor ?? { kind: 'direct' }, (nextFactor) => {
+      const rows = [...state.candidate.rows];
+      const rowIndex = proposed ? rows.length : rows.indexOf(row);
+      const meterIndex = meter ? row.meters.indexOf(meter) : row.meters.length;
+      const meters = [...row.meters];
+      meters[meterIndex] = {
+        ...(meter ?? { id: meterId, label: label.value, archived: false }),
+        factor: nextFactor,
+      };
+      rows[rowIndex] = { ...row, meters };
+      const path = `document.rows.${rowIndex}.meters.${meterIndex}.factor`;
+      const { issues, warnings } = validateMeterConfig(
+        {
+          factory,
+          baseVersion: state.head.version,
+          effectiveFrom: state.date && state.time ? `${state.date}T${state.time}+07:00` : null,
+          reason: state.reason.trim(),
+          document: { ...state.candidate, rows },
+        },
+        { head: state.head, history: state.history, nowWIB: nowWIB() },
+      );
+      return {
+        issue: issues.find((item) => item.path === path),
+        notice: warnings.find((item) => item.path === path),
+      };
+    });
     const restore = () => {
       form.remove();
       if (prior?.isConnected) prior.focus();
@@ -602,7 +636,7 @@ export function mountMeterConfigEditor({
       if (meter) meter.factor = nextFactor;
       else
         row.meters.push({
-          id: `meter:${crypto.randomUUID()}`,
+          id: meterId,
           label: value,
           factor: nextFactor,
           archived: false,
@@ -1414,7 +1448,7 @@ export function mountMeterConfigEditor({
       NOTES_FORMAT: 'notesInvalid',
       REASON_FORMAT: 'notesInvalid',
     };
-    if (known[code]) return t(known[code]);
+    if (Object.hasOwn(known, code)) return t(known[code]);
     if (/FACTOR|RATIO/.test(code)) return t('factorInvalid');
     if (/LOCKED|REFERENC|ARCHIVE/.test(code)) return t('archiveLocked');
     if (/EFFECTIVE|BOUNDARY/.test(code)) return t('invalidDate');
@@ -1465,7 +1499,12 @@ export function mountMeterConfigEditor({
     for (const change of validation.diff?.rows ?? []) {
       const index = candidate.rows.findIndex(({ id }) => id === change.id);
       const old = previous.rows.find(({ id }) => id === change.id);
-      lines.push(describe(change, old, candidate.rows[index], 'name', index + 1));
+      const row = candidate.rows[index];
+      if (change.change === 'add')
+        lines.push(t('addedEquipment', { name: row?.name ?? change.id }));
+      else if (change.change === 'edit' && change.fields?.includes('notes')) {
+        lines.push(t('notesLine', { name: row?.name ?? old?.name ?? change.id }));
+      } else lines.push(describe(change, old, row, 'name', index + 1));
     }
     for (const change of validation.diff?.meters ?? []) {
       const oldRow = previous.rows.find(({ id }) => id === change.rowId);

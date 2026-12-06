@@ -527,12 +527,16 @@
   margin-top: 4px;
 }
 
-.mc-editor .mc-error {
+.mc-editor :is(.mc-error, .mc-ratio-warning) {
   align-self: center;
   font-size: 0.8125rem;
 }
 
-.mc-error:empty {
+.mc-ratio-warning {
+  color: var(--amber, #754a0b);
+}
+
+:is(.mc-error, .mc-ratio-warning):empty {
   display: none;
 }
 
