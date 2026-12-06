@@ -1,5 +1,6 @@
 import { meterConfigText } from '../i18n/meter-config.js';
 import { canonicalMeterConfig, validateMeterConfig } from '../meter-config.js';
+import { normalizeName } from '../numbers.js';
 import { node } from './dom.js';
 import { panelIcon } from './panel-icons.js';
 import { cancelMeterConfigConfirmation, showStepUpError } from './step-up-confirm.js';
@@ -14,7 +15,7 @@ const equal = (a, b) =>
     typeof b === 'object' &&
     canonicalMeterConfig(a) === canonicalMeterConfig(b));
 const active = (items) => items.filter((item) => !item.archived);
-const nameKey = (value) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const nameKey = (value) => normalizeName(value).replace(/\s/g, '');
 const validName = (value) =>
   [...value].length <= 120 &&
   !/[\p{Cc}\p{Cs}:]/u.test(value) &&
