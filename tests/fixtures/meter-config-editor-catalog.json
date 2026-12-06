@@ -76,9 +76,9 @@
               { "column": "G", "kind": "separator" }
             ]
           },
-          "worksheet": {},
-          "graph": {},
-          "report": {}
+          "worksheet": { "columns": [] },
+          "graph": { "metrics": [], "departments": [] },
+          "report": { "compressorEquipment": [] }
         }
       }
     ],
@@ -110,9 +110,9 @@
             }
           ],
           "excel": { "startColumn": "BE", "columns": [{ "column": "BE", "kind": "blank" }] },
-          "worksheet": {},
-          "graph": {},
-          "report": {}
+          "worksheet": { "columns": [] },
+          "graph": { "metrics": [], "departments": [] },
+          "report": { "compressorEquipment": [] }
         }
       }
     ]

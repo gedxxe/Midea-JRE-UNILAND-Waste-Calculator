@@ -1,12 +1,18 @@
 import { meterConfigText } from '../i18n/meter-config.js';
-import { validateMeterConfig } from '../meter-config.js';
+import { canonicalMeterConfig, validateMeterConfig } from '../meter-config.js';
 import { node } from './dom.js';
 import { panelIcon } from './panel-icons.js';
 import { cancelMeterConfigConfirmation, showStepUpError } from './step-up-confirm.js';
 
 const factories = ['JRE', 'UNILAND'];
 const firstEffective = '2026-12-05T00:00+07:00';
-const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const equal = (a, b) =>
+  a === b ||
+  (a &&
+    b &&
+    typeof a === 'object' &&
+    typeof b === 'object' &&
+    canonicalMeterConfig(a) === canonicalMeterConfig(b));
 const active = (items) => items.filter((item) => !item.archived);
 const nameKey = (value) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const validName = (value) =>
@@ -220,8 +226,17 @@ export function mountMeterConfigEditor({
       if (movement) finishMove(false);
       else close();
     });
-    dialog.addEventListener('input', stillAuthorized);
-    dialog.addEventListener('click', stillAuthorized, { capture: true });
+    for (const type of ['click', 'input', 'change', 'keydown']) {
+      dialog.addEventListener(
+        type,
+        (event) => {
+          if (stillAuthorized()) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        },
+        { capture: true },
+      );
+    }
     document.body.append(dialog);
     dialog.showModal();
     heading.focus({ preventScroll: true });
@@ -1577,12 +1592,13 @@ export function mountMeterConfigEditor({
         validationIssues(validation.issues);
         return;
       }
+      const backdated =
+        Date.parse(effectiveFrom) < Date.now() ||
+        validation.warnings?.some((warning) => /BACKDAT/.test(warning.code ?? warning));
       let confirmation = await confirmPublish({
         title: t('reviewTitle', { factory: selected }),
         summaryLines: summary(state, candidate, validation, effectiveFrom),
-        warning: [t('warning'), Date.parse(effectiveFrom) < Date.now() ? t('backdate') : '']
-          .filter(Boolean)
-          .join(' '),
+        warning: [t('warning'), backdated ? t('backdate') : ''].filter(Boolean).join(' '),
       });
       if (!isCurrent(token) || !confirmation?.password) return;
       const pending = client.publish({
