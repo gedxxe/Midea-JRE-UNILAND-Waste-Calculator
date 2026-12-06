@@ -1,6 +1,6 @@
 import { node } from './dom.js';
 import { getLanguage, t } from '../i18n/index.js';
-import { GRAPH_METRICS, DEPARTMENTS } from '../graph-schema.js';
+import { graphMetrics, graphDepartmentIds } from '../graph-schema.js';
 import { monthlyPeriods } from '../graph-month.js';
 import {
   metricLabel,
@@ -21,6 +21,8 @@ export function renderMonthlyTable({
   sourceView = 'working',
   department = 'all',
   search = '',
+  config,
+  metricCatalog = graphMetrics(plant, config),
 }) {
   const model = monthlyPeriods(month, records);
   const root = node('section', undefined, 'graph-matrix');
@@ -66,7 +68,7 @@ export function renderMonthlyTable({
       'graph-help',
     ),
   );
-  const metrics = GRAPH_METRICS[plant].filter(
+  const metrics = metricCatalog.filter(
     (metric) =>
       (department === 'all' || metric.department === department) &&
       (metricLabel(metric, language) + ' ' + metric.label)
@@ -102,7 +104,7 @@ export function renderMonthlyTable({
   head.append(header);
   table.append(head);
   const body = node('tbody');
-  const groups = ['total', ...Object.keys(DEPARTMENTS)];
+  const groups = ['total', ...graphDepartmentIds(plant, config)];
   let previousCells = [],
     previousHeader;
   const clear = () => {

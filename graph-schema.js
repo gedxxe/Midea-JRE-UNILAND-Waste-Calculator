@@ -1,5 +1,6 @@
 import { PLANT_SCHEMAS, UTILITIES } from './schema.js';
 import { validYAxis } from './graph-axis.js';
+import { configForFactory } from './meter-config.js';
 export const DEPARTMENTS = {
   branch: ['Branch', '厂区'],
   injection: ['Injection Molding', '注塑'],
@@ -120,7 +121,8 @@ export function departmentTitle(plant, department) {
   const [en, zh] = DEPARTMENTS[department];
   return [plant + ' ' + en, plant + '工厂' + zh];
 }
-export function defaultGraphs(plant) {
+export function defaultGraphs(plant, config) {
+  if (config?.version) return configForFactory(plant, config).document.graph.presets;
   const groups =
     plant === 'JRE'
       ? [
@@ -154,7 +156,52 @@ export function defaultGraphs(plant) {
     };
   });
 }
-export function validGraph(plant, input) {
+export function graphMetrics(plant, config, { records, selected = [] } = {}) {
+  const { document, version } = configForFactory(plant, config);
+  if (!version) return document.graph.metrics.map(({ id, ...metric }) => metric);
+  const archived = new Set(document.rows.filter((row) => row.archived).map(({ id }) => id));
+  const keep = new Set(selected.map((key) => document.graph.aliases[key] ?? key));
+  const legacyLabels = new Map(
+    configForFactory(plant).document.graph.metrics.map(({ id, label }) => [id, label]),
+  );
+  return document.graph.metrics
+    .filter(
+      ({ id }) =>
+        !records ||
+        !archived.has(id) ||
+        keep.has(id) ||
+        records.some((record) => Number.isFinite(record.values?.[id])),
+    )
+    .map((metric) => ({
+      ...metric,
+      key: metric.id,
+      customLabel: metric.label !== legacyLabels.get(metric.id),
+    }));
+}
+
+export function graphDepartmentIds(plant, config) {
+  return configForFactory(plant, config).document.graph.departments.map(({ id }) => id);
+}
+
+export function graphKey(plant, config, key) {
+  return config?.version
+    ? (configForFactory(plant, config).document.graph.aliases[key] ?? key)
+    : key;
+}
+
+export function canonicalGraphRecord(plant, config, record) {
+  if (!config?.version) return record;
+  const key = (id) => graphKey(plant, config, id);
+  return {
+    ...record,
+    values: Object.fromEntries(
+      Object.entries(record.values ?? {}).map(([k, value]) => [key(k), value]),
+    ),
+    ...(record.stockIncrease ? { stockIncrease: record.stockIncrease.map(key) } : {}),
+  };
+}
+
+export function validGraph(plant, input, meterConfig) {
   if (
     !input ||
     typeof input.titleEn !== 'string' ||
@@ -166,14 +213,15 @@ export function validGraph(plant, input) {
     !Array.isArray(input.series)
   )
     return null;
-  const metrics = GRAPH_METRICS[plant];
+  const metrics = graphMetrics(plant, meterConfig);
+  const series = input.series.map((key) => graphKey(plant, meterConfig, key));
   const yAxis = input.yAxis ?? { mode: 'auto' };
   if (!validYAxis(yAxis)) return null;
   if (!metrics?.some((m) => m.unit === input.unit)) return null;
   if (
     input.series.length > metrics.length ||
-    new Set(input.series).size !== input.series.length ||
-    input.series.some((key) => !metrics.some((m) => m.key === key && m.unit === input.unit))
+    new Set(series).size !== series.length ||
+    series.some((key) => !metrics.some((m) => m.key === key && m.unit === input.unit))
   )
     return null;
   return {
@@ -181,7 +229,7 @@ export function validGraph(plant, input) {
     titleZh: input.titleZh,
     ...(input.titleId !== undefined ? { titleId: input.titleId } : {}),
     unit: input.unit,
-    series: [...input.series],
+    series,
     yAxis:
       yAxis.mode === 'manual'
         ? { mode: 'manual', min: yAxis.min, max: yAxis.max }

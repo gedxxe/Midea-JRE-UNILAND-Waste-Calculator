@@ -1,5 +1,5 @@
-import { GRAPH_METRICS, defaultGraphs, departmentTitle, validGraph } from './graph-schema.js';
-import { metricLabels, departmentLabels, presetTitles } from './i18n/graph-labels.js';
+import { graphMetrics, defaultGraphs, departmentTitle, validGraph } from './graph-schema.js';
+import { translatedGraphMetric, departmentLabels, presetTitles } from './i18n/graph-labels.js';
 import { formatNumber } from './numbers.js';
 import { isWorkingHours, isNightShift } from './reading-period.js';
 
@@ -11,26 +11,24 @@ export function graphValueLabel(record, key) {
     : '-';
 }
 export const graphTitleField = (language) => ['titleEn', 'titleZh', 'titleId'][index(language)];
-export const metricLabel = (metric, language) =>
-  metricLabels[metric.label]?.[index(language)] ?? metric.label;
+export const metricLabel = (metric, language) => translatedGraphMetric(metric, index(language));
 export const departmentLabel = (department, language) =>
   departmentLabels[department]?.[index(language)] ?? department;
 
-export function graphDepartment(plant, config) {
+export function graphDepartment(plant, config, meterConfig) {
+  const metrics = graphMetrics(plant, meterConfig);
   const departments = new Set(
-    config.series
-      .map((key) => GRAPH_METRICS[plant].find((m) => m.key === key)?.department)
-      .filter(Boolean),
+    config.series.map((key) => metrics.find((m) => m.key === key)?.department).filter(Boolean),
   );
   return departments.size === 1 ? [...departments][0] : 'other';
 }
 
 // Upgrade a browser layout copy. Never write into a saved report or legacy layout key.
-export function upgradeGraph(plant, input) {
-  const config = validGraph(plant, input);
+export function upgradeGraph(plant, input, meterConfig) {
+  const config = validGraph(plant, input, meterConfig);
   if (!config) return null;
-  const department = graphDepartment(plant, config);
-  const presets = defaultGraphs(plant);
+  const department = graphDepartment(plant, config, meterConfig);
+  const presets = defaultGraphs(plant, meterConfig);
   const preset = presets.findIndex((item) => item.series.join(',') === config.series.join(','));
   const names = preset >= 0 ? presetTitles[plant][preset] : departmentLabels[department];
   const short = (i) => plant + ' · ' + names[i];

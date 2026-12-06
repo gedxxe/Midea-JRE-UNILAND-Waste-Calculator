@@ -1,13 +1,19 @@
-import { GRAPH_METRICS } from './graph-schema.js';
+import { canonicalGraphRecord, graphMetrics } from './graph-schema.js';
 import { graphHasValues } from './graph-overlap.js';
-import { PLANT_SCHEMAS, UTILITIES } from './schema.js';
-import { buildWorksheet } from './worksheet.js';
+import { UTILITIES } from './schema.js';
+import { meterConfigView } from './meter-config.js';
 import { workMinutes, isWorkingHours } from './reading-period.js';
 import { dayDiff, round, shiftDate } from './numbers.js';
 
 // Read the saved English outputs, not today's engine or raw cumulative readings.
 // Old snapshots remain immutable and retain the result approved at their revision.
-export function graphValues(snapshot, plant, { stockIncreases = false } = {}) {
+export function graphValues(snapshot, plant, { stockIncreases = false, config } = {}) {
+  const schema = meterConfigView(
+    plant,
+    config,
+    snapshot?.draft?.meterConfigVersion ?? snapshot?.meterConfigVersion ?? config?.version ?? 0,
+  );
+  const metrics = graphMetrics(plant, schema);
   const values = {};
   const report =
     typeof snapshot?.output?.reportText === 'string' ? snapshot.output.reportText.split('\n') : [];
@@ -38,24 +44,29 @@ export function graphValues(snapshot, plant, { stockIncreases = false } = {}) {
         : null;
     return Number(match[1]);
   }
-  const headers = buildWorksheet(plant, '', []).headers.filter((h) => h !== 'Date');
+  const worksheetColumns = schema.document.worksheet.columns;
+  const worksheetIds = new Set();
   if (worksheet[0] === plant + ' ELECTRICAL WORKSHEET:')
-    headers.forEach((name, i) => {
-      values['w' + i] = extract(worksheet.slice(1), name + ': ');
+    worksheetColumns.forEach(({ key, header }) => {
+      const id = schema.version ? schema.document.graph.aliases[key] : key;
+      worksheetIds.add(id);
+      values[id] = extract(worksheet.slice(1), header + ': ');
     });
-  const schema = PLANT_SCHEMAS[plant];
   schema.rows.forEach((row, i) => {
+    const key = schema.version ? row.id : 'r' + (row.legacyIndex ?? i);
+    if (worksheetIds.has(key)) return;
     const numbers = new Set([
       row.no,
-      ...(row.previousNo ? [row.previousNo] : []),
-      ...(row.layout3No ? [row.layout3No] : []),
+      ...(!schema.version && row.previousNo ? [row.previousNo] : []),
+      ...(!schema.version && row.layout3No ? [row.layout3No] : []),
     ]);
-    if (plant === 'UNILAND' && row.legacyIndex < 28) numbers.add(String(row.legacyIndex + 1));
+    if (!schema.version && plant === 'UNILAND' && row.legacyIndex < 28)
+      numbers.add(String(row.legacyIndex + 1));
     const prefixes = [...numbers].map((no) => no + '. ' + (row.displayName || row.name) + ': ');
     const matching = report.filter((line) => prefixes.some((prefix) => line.startsWith(prefix)));
     const prefix = prefixes.find((p) => matching[0]?.startsWith(p));
     const value = matching.length === 1 ? extract(matching, prefix, row.unit) : null;
-    values['r' + (row.legacyIndex ?? i)] =
+    values[key] =
       value === null ? null : round(value * (row.unit.toLowerCase() === 'mwh' ? 1000 : 1), 8);
   });
   // Check notes can repeat utility labels; only the report body contains measured values.
@@ -69,7 +80,7 @@ export function graphValues(snapshot, plant, { stockIncreases = false } = {}) {
       unit === 'Kg',
     );
   });
-  for (const metric of GRAPH_METRICS[plant])
+  for (const metric of metrics)
     if (metric.utilityIndex !== undefined)
       values[metric.key] = extract(
         utilityReport,
@@ -77,22 +88,33 @@ export function graphValues(snapshot, plant, { stockIncreases = false } = {}) {
         'Kg',
         true,
       );
-  return Object.fromEntries(GRAPH_METRICS[plant].map((m) => [m.key, values[m.key] ?? null]));
+  return Object.fromEntries(metrics.map((m) => [m.key, values[m.key] ?? null]));
 }
-export function graphRecords(rows, plant, history = []) {
+export function graphRecords(rows, plant, history = [], { lookup, config } = {}) {
+  const rowVersion = ({ snapshot }) =>
+    snapshot?.draft?.meterConfigVersion ?? snapshot?.meterConfigVersion ?? 0;
+  const newest = Math.max(0, ...rows.map(rowVersion));
+  const catalog = config ?? lookup?.(plant, newest);
   const records = rows.map((row) => {
+    const version = rowVersion(row);
+    const source = lookup?.(plant, version) ?? (config?.version === version ? config : undefined);
+    const metrics = graphMetrics(plant, source);
     const period = row.snapshot?.period;
     const working = isWorkingHours(period);
     const values =
       row.snapshot?.periodValid === false
-        ? Object.fromEntries(GRAPH_METRICS[plant].map((metric) => [metric.key, null]))
-        : { ...graphValues(row.snapshot, plant, { stockIncreases: true }), ...row.gasProjection };
-    const stockIncrease = GRAPH_METRICS[plant]
+        ? Object.fromEntries(metrics.map((metric) => [metric.key, null]))
+        : {
+            ...graphValues(row.snapshot, plant, { stockIncreases: true, config: source }),
+            ...row.gasProjection,
+          };
+    const stockIncrease = metrics
       .filter((metric) => metric.unit === 'kg' && values[metric.key] < 0)
       .map((metric) => metric.key);
     for (const key of stockIncrease) values[key] = Math.abs(values[key]);
-    return {
+    return canonicalGraphRecord(plant, catalog, {
       id: row.id,
+      ...(version ? { meterConfigVersion: version } : {}),
       ...(row.derived ? { derived: true, sourcePeriods: row.sourcePeriods } : {}),
       ...(row.gasProjection
         ? { gasProjected: Object.keys(row.gasProjection), sourcePeriods: row.sourcePeriods }
@@ -119,27 +141,29 @@ export function graphRecords(rows, plant, history = []) {
       values,
       ...(row.autosaved ? { autosaved: true, complete: row.snapshot?.complete === true } : {}),
       source: 'report',
-    };
+    });
   });
   for (const row of history) {
     const superseded = records.some(
       (r) => r.source === 'report' && r.startDate < row.end_date && row.start_date < r.endDate,
     );
-    records.push({
-      id: row.id,
-      revision: null,
-      startDate: row.start_date,
-      endDate: row.end_date,
-      source: 'excel',
-      sourceLabel: row.source_name + ' · ' + row.source_sheet + '!' + row.source_range,
-      superseded,
-      values: Object.fromEntries(
-        GRAPH_METRICS[plant].map((m) => [
-          m.key,
-          Number.isFinite(row.metric_values?.[m.key]) ? row.metric_values[m.key] : null,
-        ]),
-      ),
-    });
+    records.push(
+      canonicalGraphRecord(plant, catalog, {
+        id: row.id,
+        revision: null,
+        startDate: row.start_date,
+        endDate: row.end_date,
+        source: 'excel',
+        sourceLabel: row.source_name + ' · ' + row.source_sheet + '!' + row.source_range,
+        superseded,
+        values: Object.fromEntries(
+          graphMetrics(plant).map((m) => [
+            m.key,
+            Number.isFinite(row.metric_values?.[m.key]) ? row.metric_values[m.key] : null,
+          ]),
+        ),
+      }),
+    );
   }
   // Keep every latest revision in the response. Overlapping periods remain visible
   // in the data table, but neither is plotted as an unambiguous daily observation.
