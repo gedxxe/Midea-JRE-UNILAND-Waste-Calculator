@@ -481,6 +481,7 @@ test('fits the real JRE catalog, filters by name, and expands meter rows on dema
   page,
 }, info) => {
   await openBuiltin(page);
+  const mobile = info.project.name === 'mobile';
   const list = editor(page).locator('.mc-equipment-list');
   const summaries = list.locator('.mc-meter-summary');
   await expect(rows(page)).toHaveCount(32);
@@ -498,18 +499,61 @@ test('fits the real JRE catalog, filters by name, and expands meter rows on dema
     };
   });
   expect(density.overflow).toBe(false);
-  expect(density.visible).toBeGreaterThanOrEqual(info.project.name === 'mobile' ? 8 : 10);
-  await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-list.png') });
+  expect(density.visible).toBeGreaterThanOrEqual(mobile ? 5 : 10);
   const indoor = card(page, 'Indoor');
-  await openMeters(indoor);
-  await expect(indoor.locator('.mc-meter:visible')).toHaveCount(2);
+  let expanded = indoor;
+  if (mobile) {
+    const longNames = [
+      'Dehumidifier',
+      'Heat Exchanger',
+      'Injection Molding',
+      'Cooling Tower and Water Pump Injection Molding',
+    ];
+    for (const name of longNames) {
+      const metrics = await card(page, name).evaluate((element) => {
+        const heading = element.querySelector('h4');
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        const text = range.getBoundingClientRect();
+        const title = heading.getBoundingClientRect();
+        const controls = element.querySelector('.mc-card-controls').getBoundingClientRect();
+        const summary = element.querySelector('.mc-summary-full');
+        const touchTargets = element
+          .querySelector('.mc-card-head')
+          .querySelectorAll('.mc-handle, .mc-meter-summary, .mc-icon-button');
+        return {
+          textFits: text.right <= title.right + 1 && text.bottom <= title.bottom + 1,
+          lines: range.getClientRects().length,
+          summaryBelow: controls.top >= title.bottom && Math.abs(controls.left - title.left) < 1,
+          summarySingleLine: getComputedStyle(summary).whiteSpace === 'nowrap',
+          touchTargetsFit: [...touchTargets].every(
+            ({ offsetWidth, offsetHeight }) => offsetWidth >= 44 && offsetHeight >= 44,
+          ),
+        };
+      });
+      expect(metrics, name).toMatchObject({
+        textFits: true,
+        summaryBelow: true,
+        summarySingleLine: true,
+        touchTargetsFit: true,
+      });
+      expect(metrics.lines, name).toBeLessThanOrEqual(2);
+      if (name === longNames.at(-1)) expect(metrics.lines).toBe(2);
+    }
+    expanded = card(page, longNames.at(-1));
+    await expanded.scrollIntoViewIfNeeded();
+  }
+  await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-list.png') });
+  await openMeters(expanded);
+  await expect(expanded.locator('.mc-meter:visible')).toHaveCount(2);
   await expect(list.locator('.mc-meter-summary[aria-expanded=true]')).toHaveCount(1);
-  const meter = indoor.locator('.mc-meter').first();
+  const meter = expanded.locator('.mc-meter').first();
   expect((await meter.boundingBox()).height).toBeLessThanOrEqual(46);
-  if (info.project.name === 'mobile') {
+  if (mobile) {
     const edit = await meter.getByRole('button', { name: 'Edit ratio' }).boundingBox();
     expect(edit.width).toBeGreaterThanOrEqual(44);
     expect(edit.height).toBeGreaterThanOrEqual(44);
+    await expanded.scrollIntoViewIfNeeded();
   }
   await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-expanded.png') });
   const search = editor(page).getByRole('searchbox', { name: 'Filter equipment by name' });

@@ -1000,13 +1000,15 @@ export function mountMeterConfigEditor({
     if (number) top.append(handle(row.name), node('span', String(number), 'mc-number'));
     const title = node('h4', row.name, 'mc-card-title');
     title.title = row.name;
-    top.append(title, node('span', row.unit, 'mc-unit'));
+    const controls = node('div', undefined, 'mc-card-controls');
+    controls.append(node('span', row.unit, 'mc-unit'));
+    top.append(title, controls);
     const locked = legacyLocks(row);
     const info = node('div', undefined, 'mc-card-info');
     if (row.notes) info.append(node('p', row.notes, 'mc-notes'));
     if (locked) lock(info, locked);
     const preview = node('span', row.notes ?? '', 'mc-notes-preview');
-    top.append(preview);
+    controls.append(preview);
     let rulesAction;
     if (row.notes || locked) {
       info.id = `${row.id}-info`;
@@ -1032,7 +1034,7 @@ export function mountMeterConfigEditor({
         info.hidden = !expanded;
       }
       syncNotes();
-      if (notesInHeader) top.append(expand);
+      if (notesInHeader) controls.append(expand);
       else rulesAction = expand;
     } else {
       info.hidden = true;
@@ -1043,22 +1045,14 @@ export function mountMeterConfigEditor({
     meterSummary.type = 'button';
     meterSummary.setAttribute('aria-controls', meterPanel.id);
     const summaryText = node('span', undefined, 'mc-summary-full');
-    const summaryCompact = node('span', undefined, 'mc-summary-compact');
-    const summaryCount = node('span');
-    const summaryRatios = node('span');
-    summaryCompact.setAttribute('aria-hidden', 'true');
-    summaryCompact.append(summaryCount, summaryRatios);
     const chevron = node('span', undefined, 'mc-chevron');
     chevron.setAttribute('aria-hidden', 'true');
-    meterSummary.append(summaryText, summaryCompact, chevron);
+    meterSummary.append(summaryText, chevron);
     function updateSummary() {
       const meters = active(row.meters);
       const count = t(meters.length === 1 ? 'oneMeter' : 'meterCount', { count: meters.length });
       const ratios = meters.map(({ factor }) => ratioLabel(factor)).join(', ');
       summaryText.textContent = meters.length ? t('meterSummary', { count, ratios }) : count;
-      summaryCount.textContent = count;
-      summaryRatios.textContent = ratios;
-      summaryRatios.hidden = !ratios;
       meterSummary.title = summaryText.textContent;
       meterSummary.setAttribute('aria-label', summaryText.textContent);
     }
@@ -1072,7 +1066,7 @@ export function mountMeterConfigEditor({
     toggles.set(card, setMeters);
     setMeters(state.expandedMeters.has(row.id));
     updateSummary();
-    top.append(meterSummary);
+    controls.append(meterSummary);
     const actions = node('div', undefined, 'mc-actions');
     if (!row.archived) {
       actions.append(
@@ -1139,8 +1133,7 @@ export function mountMeterConfigEditor({
         iconOnly: row.archived,
       }),
     );
-    if (row.archived) top.append(actions);
-    else top.append(equipmentActions(row, actions));
+    controls.append(row.archived ? actions : equipmentActions(row, actions));
     const meters = node('div', undefined, 'mc-list mc-meters');
     const shown = active(row.meters);
     for (const meter of shown) meters.append(meterRow(state, row, meter));
