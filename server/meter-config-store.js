@@ -63,6 +63,17 @@ export async function loadMeterConfigCatalog(db, env = process.env) {
   return { enabled, versions, resolver };
 }
 
+export async function loadMeterConfigPublicationMetadata(db, factory, versions) {
+  if (!versions.length) return new Map();
+  const { rows } = await db.query(
+    `SELECT v.version, u.username AS author, v.reason
+     FROM meter_app.meter_config_versions v JOIN meter_app.users u ON u.id = v.author_user_id
+     WHERE v.factory = $1 AND v.version = ANY($2::integer[])`,
+    [factory, versions],
+  );
+  return new Map(rows.map(({ version, author, reason }) => [version, { author, reason }]));
+}
+
 export function resolveMeterConfig(catalog, factory, at) {
   return validMeterConfigTime(at)
     ? catalog.resolver.resolve(factory, at)
