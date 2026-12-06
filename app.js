@@ -494,6 +494,11 @@ function reviewMeterEdit(draft = current()) {
     toast(t('meterConfigLoading'));
     return false;
   }
+  if (navigator.onLine && meterConfig.needsEditRevalidation()) {
+    void meterConfig.refresh();
+    toast(t('meterConfigRefreshing'));
+    return false;
+  }
   void meterConfig.refresh();
   try {
     const review = prepareMeterDraftEdit(draft, meterConfig);
@@ -526,6 +531,14 @@ window.addEventListener('online', () => {
   if (!versionAware()) return;
   if (meterConfig.isReady()) void meterConfig.refresh({ force: true });
   else loadAccountMeterConfig(accountUser);
+});
+document.addEventListener('focusin', (event) => {
+  if (
+    versionAware() &&
+    event.target.matches?.('.meter-input') &&
+    meterConfig.needsEditRevalidation()
+  )
+    void meterConfig.refresh();
 });
 let firstIdentity = true;
 const draftKey = () => (accountUser ? STORAGE_KEY + '_' + accountUser.id : STORAGE_KEY);

@@ -1,5 +1,15 @@
 export const accountMessages = {
   meterConfigOpen: ['Meter configuration', '电表配置', 'Konfigurasi meter'],
+  meterConfigPublicFallback: [
+    'Using the built-in template while the published configuration is unavailable.',
+    '无法加载已发布的配置，当前使用内置模板。',
+    'Templat bawaan digunakan karena konfigurasi terbit belum tersedia.',
+  ],
+  meterConfigRefreshing: [
+    'Checking the published meter configuration. Retry the edit shortly.',
+    '正在检查已发布的电表配置。请稍后重试。',
+    'Sedang memeriksa konfigurasi meter terbit. Coba sunting lagi sebentar.',
+  ],
   meterConfigReview: [
     'Meter configuration version {version} applies to this period. Apply it to this editable draft?',
     '此期间使用电表配置版本 {version}。应用到这份可编辑草稿吗？',

@@ -37,7 +37,10 @@ export function createAccounts({
   function applyIdentity(next) {
     refreshSequence++;
     const changed =
-      !ready || user?.id !== next?.id || user?.mustChangePassword !== next?.mustChangePassword;
+      !ready ||
+      user?.id !== next?.id ||
+      user?.mustChangePassword !== next?.mustChangePassword ||
+      user?.canEditMeterConfig !== next?.canEditMeterConfig;
     lastError = null;
     user = next;
     ready = true;

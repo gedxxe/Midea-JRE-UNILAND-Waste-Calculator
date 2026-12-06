@@ -95,8 +95,8 @@ for (const file of PUBLIC_FILES) {
 // Gauge sweep, count-up and the navigation hover glide add a little presentation code.
 // Gas history adds a trend chart, range controls and an hourly table; the shared
 // contract module also carries the trend validator.
-// The resolved meter model, browser catalog and consumers measured 1,485,172 bytes total.
+// The resolved meter model, browser catalog and consumers measured 1,486,921 bytes total.
 // This includes the inherited equipment hover and localized step-up dialog.
-assert.ok(size < 1486000, `Static assets grew to ${size} bytes; review the footprint.`);
+assert.ok(size < 1488000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

@@ -14,6 +14,7 @@ export function createMeterConfigClient({ fetch, identity }) {
   let lastChecked = 0;
   let ready = false;
   let enabled = false;
+  let offline = false;
   let catalogTag;
   let reviewed;
   const cache = new Map();
@@ -25,7 +26,7 @@ export function createMeterConfigClient({ fetch, identity }) {
     entries = [];
     pending = undefined;
     lastChecked = 0;
-    ready = enabled = false;
+    ready = enabled = offline = false;
     catalogTag = reviewed = undefined;
     cache.clear();
   }
@@ -109,6 +110,7 @@ export function createMeterConfigClient({ fetch, identity }) {
     lastChecked = Date.now();
     ready = true;
     enabled = index.enabled;
+    offline = false;
   }
 
   function refresh({ force = false } = {}) {
@@ -128,6 +130,10 @@ export function createMeterConfigClient({ fetch, identity }) {
           }
           return false;
         })
+        .then((ok) => {
+          if (generation === epoch) offline = !ok;
+          return ok;
+        })
         .finally(() => {
           if (generation === epoch) pending = undefined;
         });
@@ -145,6 +151,10 @@ export function createMeterConfigClient({ fetch, identity }) {
     isEnabled: () => {
       scope();
       return enabled;
+    },
+    needsEditRevalidation() {
+      scope();
+      return enabled && !offline && Date.now() - lastChecked >= maxAgeMs;
     },
     get(factory, version) {
       scope();
