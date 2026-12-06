@@ -1,0 +1,369 @@
+import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test, expect } from '@playwright/test';
+
+const catalog = JSON.parse(
+  await readFile(new URL('../fixtures/meter-config-editor-catalog.json', import.meta.url), 'utf8'),
+);
+const screenshots =
+  process.env.METER_CONFIG_SCREENSHOTS ?? join(tmpdir(), 'midea-meter-config-editor');
+const editor = (page) => page.getByRole('dialog', { name: 'Meter configuration' });
+const card = (page, name) =>
+  editor(page)
+    .locator('.mc-card')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) });
+const rows = (page) => editor(page).locator('.mc-panel > .mc-list > .mc-card h4');
+
+// The production allowlist and entry point belong to S-CORE-B. Route only this slice's
+// source assets in the isolated test page and load the existing built styles and confirm module.
+test.beforeEach(async ({ page }, info) => {
+  await page.setViewportSize(
+    info.project.name === 'mobile' ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+  );
+  await page.clock.setFixedTime(new Date('2026-12-05T08:00:00+07:00'));
+  await page.route('**/meter-editor-test', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">
+      <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css">
+      <link rel="stylesheet" href="/step-up-confirm.css"></head><body><main id="application-surface">
+      <button id="edit">Edit configuration</button></main></body></html>`,
+    }),
+  );
+  for (const file of [
+    'ui/meter-config-editor.js',
+    'i18n/meter-config.js',
+    'meter-config-editor.css',
+  ]) {
+    await page.route(`**/${file}`, (route) =>
+      route.fulfill({
+        path: fileURLToPath(new URL(`../../${file}`, import.meta.url)),
+        contentType: file.endsWith('.css') ? 'text/css' : 'text/javascript',
+      }),
+    );
+  }
+  await page.goto('/meter-editor-test');
+  await page.evaluate(async (fixture) => {
+    const { mountMeterConfigEditor } = await import('/ui/meter-config-editor.js');
+    const { confirmMeterConfigChange } = await import('/ui/step-up-confirm.js');
+    window.editorCalls = [];
+    window.testIdentity = { id: 'synthetic-editor', canEditMeterConfig: true };
+    window.fixture = fixture;
+    window.editorApi = mountMeterConfigEditor({
+      getIdentity: () => window.testIdentity,
+      client: {
+        getCatalog: async () => structuredClone(window.fixture),
+        validate: async (factory, candidate, effectiveFrom, review) => {
+          window.editorCalls.push(['validate', { factory, effectiveFrom, review }]);
+          return {
+            valid: true,
+            baseVersion: review.baseVersion,
+            diff: { rows: [{ id: candidate.rows[0].id, change: 'rename', fields: ['name'] }] },
+          };
+        },
+        publish: async (payload) => {
+          window.editorCalls.push([
+            'publish',
+            { ...payload, password: payload.password === 'synthetic-pass' },
+          ]);
+          if (window.forceConflict) throw Object.assign(new Error('conflict'), { status: 409 });
+          const { factory, candidate, effectiveFrom, baseVersion } = payload;
+          return {
+            config: { factory, document: candidate, effectiveFrom, version: baseVersion + 1 },
+          };
+        },
+      },
+      confirmPublish: (options) => {
+        window.editorCalls.push(['confirm', options]);
+        return confirmMeterConfigChange(options);
+      },
+      onPublished: ({ config }) => window.editorCalls.push(['published', config.version]),
+    });
+    document.getElementById('edit').addEventListener('click', () => window.editorApi.open('JRE'));
+  }, catalog);
+});
+
+async function open(page) {
+  await page.getByRole('button', { name: 'Edit configuration' }).click();
+  await expect(card(page, 'Warehouse')).toBeVisible();
+  await expect(editor(page)).toHaveCSS('display', 'flex');
+}
+
+async function renameWarehouse(page, name) {
+  await card(page, 'Warehouse').getByRole('button', { name: 'Rename Warehouse' }).click();
+  const input = card(page, 'Warehouse').getByRole('textbox', { name: 'Rename' });
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(card(page, name)).toBeVisible();
+}
+
+async function prepareReview(page) {
+  await renameWarehouse(page, 'Warehouse North');
+  await expect(editor(page).getByLabel('Effective date')).toHaveValue('');
+  await editor(page).getByLabel('Effective date').fill('2026-12-12');
+  await editor(page).getByLabel('Effective time (WIB)').fill('08:00');
+  await editor(page).getByLabel('Reason').fill('Replace the feeder label');
+  await editor(page).getByRole('button', { name: 'Review and submit' }).click();
+  return page.getByRole('dialog', { name: 'Review JRE meter changes' });
+}
+
+async function submitReview(review) {
+  await review.locator('input[type=password]').fill('synthetic-pass');
+  await review.getByRole('button', { name: 'Submit change' }).click();
+}
+
+test('renames equipment and meters, edits notes, and keeps independent factory drafts', async ({
+  page,
+}, info) => {
+  await open(page);
+  await expect(editor(page)).toContainText('Current version 0');
+  await expect(editor(page)).toContainText('Locked. This equipment supplies the report total.');
+  await expect(editor(page).locator('.mc-body')).toHaveJSProperty('scrollLeft', 0);
+  expect(
+    await editor(page)
+      .locator('.mc-body')
+      .evaluate((item) => item.scrollWidth <= item.clientWidth),
+  ).toBe(true);
+  await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-list.png') });
+  await renameWarehouse(page, 'Warehouse North');
+  const warehouse = card(page, 'Warehouse North');
+  await warehouse.getByRole('button', { name: 'Rename Meter 1' }).click();
+  const meterName = warehouse.getByRole('textbox', { name: 'Meter name' });
+  await meterName.fill('Not applied');
+  await meterName.press('Escape');
+  await expect(warehouse.getByRole('button', { name: 'Rename Meter 1' })).toBeFocused();
+  await warehouse.getByRole('button', { name: 'Rename Meter 1' }).click();
+  await meterName.fill('Intake feeder');
+  await meterName.press('Enter');
+  await expect(warehouse.getByRole('button', { name: 'Rename Intake feeder' })).toBeVisible();
+  await warehouse.getByRole('button', { name: 'Edit notes' }).click();
+  await warehouse.getByLabel('Notes (optional)').fill('A line of notes\nA second line');
+  await warehouse.getByRole('button', { name: 'Save', exact: true }).click();
+  await warehouse.getByRole('button', { name: 'Show full notes' }).click();
+  await expect(warehouse.locator('.mc-notes')).toHaveCSS('white-space', 'pre-wrap');
+  await editor(page).getByLabel('Factory').selectOption('UNILAND');
+  await expect(card(page, 'Loading Bay')).toBeVisible();
+  await editor(page).getByLabel('Factory').selectOption('JRE');
+  await expect(warehouse).toContainText('A second line');
+});
+
+test('adds meters through both equipment choices and validates Direct and custom ratios', async ({
+  page,
+}) => {
+  await open(page);
+  const add = editor(page).getByRole('button', { name: 'Add equipment' });
+  await add.click();
+  const search = page.getByRole('combobox', { name: 'Search or enter a new name' });
+  await search.fill('Office');
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await editor(page).locator('.mc-add').getByRole('button', { name: 'Save' }).click();
+  await expect(card(page, 'Office').locator('.mc-chip')).toHaveText(['Direct', 'Direct']);
+  await add.click();
+  await search.fill('Compressor Room');
+  await page.getByRole('option', { name: 'Create new equipment “Compressor Room”' }).click();
+  const form = editor(page).locator('.mc-add');
+  await form.getByLabel('Notes (optional)').fill('Synthetic note');
+  await form.getByRole('radio', { name: 'Custom' }).check();
+  const ratio = form.getByLabel('Multiplier');
+  await ratio.fill('0');
+  await expect(form.getByText(/Enter a multiplier/)).toBeVisible();
+  await ratio.fill('0,16');
+  await form.getByRole('button', { name: 'Save' }).click();
+  const compressor = card(page, 'Compressor Room');
+  await expect(compressor).toContainText('x0.16');
+  await compressor.getByRole('button', { name: 'Add meter' }).click();
+  await compressor.getByRole('radio', { name: 'Custom' }).check();
+  await compressor.getByLabel('Multiplier').fill('40');
+  await compressor.getByRole('button', { name: 'Save' }).click();
+  await expect(compressor.locator('.mc-chip')).toHaveText(['x0.16', 'x40']);
+  await compressor.getByRole('button', { name: 'Edit ratio' }).last().click();
+  await compressor.getByLabel('Multiplier').fill('1');
+  await compressor.getByRole('button', { name: 'Save' }).click();
+  await expect(compressor.locator('.mc-chip')).toHaveText(['x0.16', 'Direct']);
+});
+
+test('archives and restores without deleting and blocks a legacy dependency', async ({ page }) => {
+  await open(page);
+  const warehouse = card(page, 'Warehouse');
+  await warehouse.locator('.mc-meter').first().getByRole('button', { name: 'Archive' }).click();
+  await expect(editor(page)).toContainText('This item is required by an existing report rule.');
+  await warehouse.locator('.mc-meter').last().getByRole('button', { name: 'Archive' }).click();
+  await expect(warehouse.locator('.mc-archived-meters')).not.toHaveAttribute('open', '');
+  await warehouse.getByText('Archived (1)', { exact: true }).click();
+  await warehouse.getByRole('button', { name: 'Restore' }).click();
+  await expect(warehouse.locator('.mc-chip')).toHaveText(['Direct', 'x40']);
+  const office = card(page, 'Office');
+  await office.locator(':scope > .mc-actions').getByRole('button', { name: 'Archive' }).click();
+  await expect(rows(page)).toHaveText(['Warehouse', 'Main Total']);
+  await editor(page).locator('.mc-panel > .mc-archived > summary').click();
+  await office.getByRole('button', { name: 'Restore' }).click();
+  await expect(rows(page)).toHaveText(['Warehouse', 'Office', 'Main Total']);
+});
+
+test('reorders equipment using real pointer input and captures an in-flight transform', async ({
+  page,
+}, info) => {
+  await open(page);
+  const warehouse = card(page, 'Warehouse');
+  const officeHandle = card(page, 'Office').getByRole('button', { name: 'Reorder Office' });
+  await officeHandle.scrollIntoViewIfNeeded();
+  const handleBox = await officeHandle.boundingBox();
+  const targetBox = await warehouse.boundingBox();
+  const bodyBox = await editor(page).locator('.mc-body').boundingBox();
+  const x = Math.round(handleBox.x + handleBox.width / 2);
+  const start = Math.round(handleBox.y + handleBox.height / 2);
+  const end = Math.round(Math.max(bodyBox.y + 55, targetBox.y + 36));
+  const touch = info.project.name === 'mobile' ? await page.context().newCDPSession(page) : null;
+  const point = (y) => [{ x, y, id: 1 }];
+  if (touch) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(start) });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(end) });
+  } else {
+    await page.mouse.move(x, start);
+    await page.mouse.down();
+    await page.mouse.move(x, end);
+  }
+  await expect
+    .poll(() => warehouse.evaluate((element) => getComputedStyle(element).transform))
+    .not.toBe('none');
+  await expect(editor(page).locator('.mc-lift')).toHaveCount(1);
+  await page.screenshot({ path: join(screenshots, info.project.name, 'mid-drag.png') });
+  if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  else await page.mouse.up();
+  await expect(rows(page)).toHaveText(['Office', 'Warehouse', 'Main Total']);
+  await expect(editor(page).getByRole('status')).toContainText('Dropped Office, position 1 of 3.');
+});
+
+test('keyboard reorders meters, cancels on Escape, and respects reduced motion and motion off', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const warehouse = card(page, 'Warehouse');
+  const handle = warehouse.getByRole('button', { name: 'Reorder Meter 2' });
+  await handle.focus();
+  await handle.press('Space');
+  await handle.press('ArrowUp');
+  await expect(warehouse.locator('.mc-chip')).toHaveText(['x40', 'Direct']);
+  await expect(warehouse.locator('.mc-lift')).toHaveCSS('transform', 'none');
+  await handle.press('Escape');
+  await expect(warehouse.locator('.mc-chip')).toHaveText(['Direct', 'x40']);
+  await expect(handle).toBeFocused();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('#application-surface').evaluate((element) => {
+    element.dataset.panelMotion = 'off';
+  });
+  await handle.press('Enter');
+  await handle.press('ArrowUp');
+  await expect(warehouse.locator('.mc-lift')).toHaveCSS('transform', 'none');
+  await handle.press('Enter');
+  await expect(warehouse.locator('.mc-chip')).toHaveText(['x40', 'Direct']);
+  await expect(editor(page).getByText('Changes: 2')).toBeVisible();
+});
+
+test('moves a locked Excel column, inserts a blank, and only assigns compatible equipment', async ({
+  page,
+}) => {
+  await open(page);
+  await editor(page).getByRole('button', { name: 'Excel column mapping' }).click();
+  const equipment = editor(page).getByLabel('Source for E');
+  await expect(equipment.getByRole('option', { name: 'Main Total' })).toHaveCount(0);
+  await equipment.selectOption({ label: 'Office' });
+  const handle = editor(page).getByRole('button', { name: 'Reorder Column F' });
+  await handle.focus();
+  await handle.press('Space');
+  await handle.press('ArrowUp');
+  await handle.press('Space');
+  await expect(editor(page).locator('.mc-column').first()).toContainText('Water');
+  await expect(editor(page).getByLabel('Source for F')).toHaveValue('JRE:r1');
+  await editor(page).getByRole('button', { name: 'Insert blank' }).click();
+  await expect(editor(page).locator('.mc-letters span')).toHaveText(['E', 'F', 'G', 'H']);
+  await expect(editor(page).getByLabel('Source for H')).toHaveValue('');
+});
+
+test('validates, shows the real warning and diff, and publishes the reviewed payload', async ({
+  page,
+}, info) => {
+  await open(page);
+  const review = await prepareReview(page);
+  await expect(review).toContainText('Are you sure you want to submit this change?');
+  await expect(review).toContainText('Renamed Warehouse to Warehouse North');
+  await expect(review).toContainText('08:00 WIB');
+  await expect(review.locator('input[type=password]')).toBeFocused();
+  await page.screenshot({ path: join(screenshots, info.project.name, 'publish-review.png') });
+  await submitReview(review);
+  await expect(editor(page)).toContainText('Version 1 published.');
+  const calls = await page.evaluate(() => window.editorCalls);
+  expect(calls.map(([name]) => name)).toEqual(['validate', 'confirm', 'publish', 'published']);
+  expect(calls[2][1]).toMatchObject({
+    factory: 'JRE',
+    baseVersion: 0,
+    effectiveFrom: '2026-12-12T08:00+07:00',
+    reason: 'Replace the feeder label',
+    password: true,
+    candidate: {
+      rows: expect.arrayContaining([
+        expect.objectContaining({ id: 'JRE:r0', name: 'Warehouse North' }),
+      ]),
+    },
+  });
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+});
+
+test('preserves a draft when a conflicting publish requires reloading the head', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => {
+    window.forceConflict = true;
+    const head = structuredClone(window.fixture.versions.JRE[0]);
+    Object.assign(head, {
+      version: 1,
+      effectiveFrom: '2026-12-05T00:00+07:00',
+      author: 'Test editor',
+      reason: 'Updated Office',
+    });
+    head.document.rows[1].notes = 'Latest Office note';
+    window.fixture.versions.JRE.push(head);
+  });
+  const review = await prepareReview(page);
+  await submitReview(review);
+  await expect(editor(page)).toContainText('A newer version was published.');
+  await editor(page).getByRole('button', { name: 'Reload latest version' }).click();
+  await expect(editor(page)).toContainText('Current version 1');
+  await expect(editor(page)).toContainText('Test editor');
+  await expect(card(page, 'Warehouse North')).toBeVisible();
+  await expect(card(page, 'Office')).toContainText('Latest Office note');
+  await expect(editor(page).getByLabel('Effective date')).toHaveValue('2026-12-12');
+  await expect(editor(page).getByRole('button', { name: 'Review and submit' })).toBeEnabled();
+});
+
+test('prevents non-editor access and clears drafts and password dialogs on account change', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    window.testIdentity.canEditMeterConfig = false;
+  });
+  await page.getByRole('button', { name: 'Edit configuration' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.evaluate(() => {
+    window.testIdentity.canEditMeterConfig = true;
+  });
+  await open(page);
+  const review = await prepareReview(page);
+  await review.locator('input[type=password]').fill('synthetic-pass');
+  await page.evaluate(() => {
+    window.testIdentity = { id: 'other-editor', canEditMeterConfig: true };
+  });
+  await expect(editor(page)).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await open(page);
+  await expect(card(page, 'Warehouse North')).toHaveCount(0);
+  expect(await page.evaluate(() => window.editorCalls.map(([name]) => name))).toEqual([
+    'validate',
+    'confirm',
+  ]);
+});
