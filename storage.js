@@ -19,7 +19,8 @@ import {
   emptyAdditionalReadings,
 } from './additional-readings.js';
 import { validDate, shiftDate, decimalText } from './numbers.js';
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigForDraft, meterConfigView, remapMeterDraft } from './meter-config.js';
+import { matchingElectricityFields } from './observations.js';
 
 export const STORAGE_KEY = 'midea_energy_draft_v4';
 
@@ -38,12 +39,12 @@ export function sameWorkspace(left, right) {
   return canonical(left) === canonical(right);
 }
 
-export function restoreWorkspace(raw) {
+export function restoreWorkspace(raw, lookup) {
   const saved = JSON.parse(raw);
   if (saved.autosaveLayout !== undefined && saved.autosaveLayout !== 1)
     throw Error('Unknown autosave format.');
   const autosave = saved.autosaveLayout === 1 ? { autosaveLayout: 1 } : {};
-  const drafts = restoreDrafts(raw),
+  const drafts = restoreDrafts(raw, lookup),
     reportLinks = {};
   if (Object.values(drafts).some(isWorkingHours))
     throw new Error('Daily drafts must use daily periods.');
@@ -65,16 +66,22 @@ export function restoreWorkspace(raw) {
       };
   }
   if (saved.workingHours !== undefined) {
-    const workingHours = restoreDrafts(JSON.stringify({ version: 4, drafts: saved.workingHours }));
+    const workingHours = restoreDrafts(
+      JSON.stringify({ version: 4, drafts: saved.workingHours }),
+      lookup,
+    );
     if (Object.values(workingHours).some((d) => periodKind(d) !== 'workingHours'))
       throw new Error('Invalid working-hours workspace.');
     let nightShifts;
     if (saved.nightShifts !== undefined) {
-      nightShifts = restoreDrafts(JSON.stringify({ version: 4, drafts: saved.nightShifts }));
+      nightShifts = restoreDrafts(
+        JSON.stringify({ version: 4, drafts: saved.nightShifts }),
+        lookup,
+      );
       if (Object.values(nightShifts).some((d) => !isNightShift(d)))
         throw Error('Invalid Night workspace.');
       for (const plant of ['JRE', 'UNILAND']) {
-        const pair = reconcileShiftPair(workingHours[plant], nightShifts[plant]);
+        const pair = reconcileShiftPair(workingHours[plant], nightShifts[plant], lookup);
         workingHours[plant] = pair.day;
         nightShifts[plant] = pair.night;
       }
@@ -97,12 +104,13 @@ export function emptyWorkingHours() {
 }
 
 // A time is part of an observation's identity. Never relabel a 17:00 reading as 08:00.
-export function changeWorkPeriod(draft, date, startTime, endTime, origin = draft) {
+export function changeWorkPeriod(draft, date, startTime, endTime, origin = draft, lookup) {
   const next = (isNightShift(draft) ? createNightShiftDraft : createWorkingHoursDraft)(
     draft.plantKey,
     date,
     startTime,
     endTime,
+    meterConfigForDraft(draft, lookup),
   );
   if (draft.additionalReadings || origin.additionalReadings)
     next.additionalReadings = emptyAdditionalReadings();
@@ -126,24 +134,38 @@ export function changeWorkPeriod(draft, date, startTime, endTime, origin = draft
     if (!source && !draft[side + 'Date'] && draft[side + 'Time'] === next[side + 'Time'])
       source = { draft, side };
     if (!source) continue;
-    next.rows.forEach((row, i) => {
-      row[side] = [...source.draft.rows[i][source.side]];
-    });
+    copyMeterColumn(next, side, source.draft, source.side, lookup);
     next.additionalReadings?.forEach((row, i) => {
       row[side] = source.draft.additionalReadings?.[i]?.[source.side] || '';
     });
-    for (const item of source.draft.importIssues || [])
+    for (const item of mappedIssues(source.draft, next, lookup))
       if (!next.importIssues.some((old) => JSON.stringify(old) === JSON.stringify(item)))
         next.importIssues.push(structuredClone(item));
   }
   if (draft.startDate === date && draft.startTime === startTime && draft.endTime === endTime)
-    next.rows.forEach((row, i) => {
-      row.inactive = draft.rows[i].inactive;
-    });
+    next.rows = structuredClone(draft.rows);
   return moveUtilityPeriod(next, draft, [draft, origin]);
 }
 
-export function useDailyMorning(work, daily) {
+function mappedIssues(source, target, lookup) {
+  if (!source.importIssues?.length) return [];
+  if (source.meterConfigVersion === target.meterConfigVersion) return source.importIssues;
+  return remapMeterDraft(
+    source,
+    meterConfigForDraft(source, lookup),
+    meterConfigForDraft(target, lookup),
+  ).importIssues;
+}
+
+function copyMeterColumn(target, side, source, key, lookup, retainUndatedDefault = false) {
+  for (const [from, to] of matchingElectricityFields(source, target, lookup)) {
+    const value = source.rows[from.ri][key][from.mi];
+    if (value || !retainUndatedDefault || source[key + 'Date'])
+      target.rows[to.ri][side][to.mi] = value;
+  }
+}
+
+export function useDailyMorning(work, daily, lookup) {
   if (
     !isWorkingHours(work) ||
     isNightShift(work) ||
@@ -157,8 +179,8 @@ export function useDailyMorning(work, daily) {
   if (!side || !daily.rows.some((row) => row[side].some((value) => value.trim())))
     throw new Error('workMorningUnavailable');
   const next = structuredClone(work);
-  next.rows.forEach((row, i) => {
-    row.start = [...daily.rows[i][side]];
+  copyMeterColumn(next, 'start', daily, side, lookup);
+  next.rows.forEach((row) => {
     row.inactive = false;
   });
   if (daily.additionalReadings || next.additionalReadings) {
@@ -167,23 +189,27 @@ export function useDailyMorning(work, daily) {
       row.start = daily.additionalReadings?.[i]?.[side] || '';
     });
   }
-  next.importIssues = currentRatioIssues(work.plantKey, [
-    ...(work.importIssues || []),
-    ...(daily.importIssues || []),
-  ]).filter(
+  next.importIssues = currentRatioIssues(
+    work.plantKey,
+    [...(work.importIssues || []), ...mappedIssues(daily, next, lookup)],
+    meterConfigForDraft(work, lookup),
+  ).filter(
     (item, i, all) =>
       all.findIndex((other) => JSON.stringify(other) === JSON.stringify(item)) === i,
   );
   next.isExample = daily.isExample || work.isExample;
   return next;
 }
-export function restoreDrafts(raw) {
+export function restoreDrafts(raw, lookup) {
   const saved = JSON.parse(raw);
   if (saved.version !== 4) throw new Error('Draft version does not match.');
   const result = {};
   for (const plant of ['JRE', 'UNILAND']) {
-    const input = migrateMeterLayout(saved.drafts?.[plant]);
-    const draft = createDraft(plant);
+    const rawDraft = saved.drafts?.[plant];
+    if (!rawDraft) throw new Error('Invalid draft dates.');
+    const config = meterConfigForDraft(rawDraft, lookup);
+    const input = migrateMeterLayout(rawDraft, config);
+    const draft = createDraft(plant, '', '', config);
     if (
       !input ||
       !['startDate', 'endDate'].every((key) => input[key] === '' || validDate(input[key]))
@@ -239,13 +265,16 @@ export function restoreDrafts(raw) {
         value[field] = text;
       }
     });
-    draft.importIssues = currentRatioIssues(plant, input.importIssues);
+    draft.importIssues = config.version
+      ? (remapMeterDraft(input, config, config).importIssues ?? [])
+      : currentRatioIssues(plant, input.importIssues, config);
     result[plant] = draft;
   }
   return result;
 }
 
-export function nextDayDraft(draft) {
+export function nextDayDraft(draft, lookup) {
+  const config = meterConfigForDraft(draft, lookup);
   if (isWorkingHours(draft)) {
     if (!validDate(draft.startDate)) throw new Error('Enter a valid work date.');
     return createWorkingHoursDraft(
@@ -253,30 +282,25 @@ export function nextDayDraft(draft) {
       shiftDate(draft.startDate, 1),
       draft.startTime,
       draft.endTime,
+      config,
     );
   }
   if (!validDate(draft.endDate)) throw new Error('Enter a valid end date.');
-  if (
-    draft.rows.some((row, ri) =>
-      row.end.some(
-        (v, mi) =>
-          !v.trim() && !PLANT_SCHEMAS[draft.plantKey].rows[ri].zeroWhenUnavailable?.includes(mi),
-      ),
-    )
-  )
+  const end = meterConfigView(draft.plantKey, config).rows.flatMap((row) =>
+    row.slots.map((slot, index) => ({
+      value: draft.rows[row.storageIndex].end[slot.storageIndex].trim(),
+      optional: row.zeroWhenUnavailable?.includes(index),
+    })),
+  );
+  if (end.some(({ value, optional }) => !value && !optional))
     throw new Error('Complete all end readings before moving to the next day.');
   if (
-    draft.rows.some((row, ri) =>
-      row.end.some(
-        (v, mi) =>
-          v.trim() !== '-' &&
-          decimalText(v) === null &&
-          (v.trim() || !PLANT_SCHEMAS[draft.plantKey].rows[ri].zeroWhenUnavailable?.includes(mi)),
-      ),
+    end.some(
+      ({ value, optional }) => value !== '-' && decimalText(value) === null && (value || !optional),
     )
   )
     throw new Error('Correct invalid end readings before moving to the next day.');
-  const next = createDraft(draft.plantKey, draft.endDate, shiftDate(draft.endDate, 1));
+  const next = createDraft(draft.plantKey, draft.endDate, shiftDate(draft.endDate, 1), config);
   next.gas = nextGasDay(draft.gas, draft.plantKey);
   if (draft.water) next.water = nextWaterDay(draft.water);
   if (draft.airCompressor) next.airCompressor = nextAirCompressorDay(draft.airCompressor);
@@ -285,15 +309,13 @@ export function nextDayDraft(draft) {
       draft.plantKey === 'JRE'
         ? nextAdditionalReadings(draft.additionalReadings)
         : draft.additionalReadings.map(({ end }) => ({ start: end, end: '' }));
-  next.rows.forEach((row, i) => {
-    row.start = [...draft.rows[i].end];
-  });
+  copyMeterColumn(next, 'start', draft, 'end', lookup);
   return next;
 }
 
 // Dates identify observations. Never relabel a known reading with a different date.
 // The origin retains endpoints while the operator edits the two date fields in either order.
-export function changeDraftPeriod(draft, startDate, endDate, origin = draft) {
+export function changeDraftPeriod(draft, startDate, endDate, origin = draft, lookup) {
   if (draft.startDate === startDate && draft.endDate === endDate) return structuredClone(draft);
   if (
     origin.plantKey === draft.plantKey &&
@@ -301,7 +323,7 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft) {
     origin.endDate === endDate
   )
     return structuredClone(origin);
-  const next = createDraft(draft.plantKey, startDate, endDate);
+  const next = createDraft(draft.plantKey, startDate, endDate, meterConfigForDraft(draft, lookup));
   next.isExample = draft.isExample;
   next.importIssues = [];
   if (draft.additionalReadings || origin.additionalReadings)
@@ -330,17 +352,13 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft) {
       if (next.water) next.water[side] = source.draft.water?.[source.side] || '';
       if (next.airCompressor)
         next.airCompressor[side] = source.draft.airCompressor?.[source.side] || '';
-      for (const issue of source.draft.importIssues || []) {
+      for (const issue of mappedIssues(source.draft, next, lookup)) {
         if (
           !next.importIssues.some((existing) => JSON.stringify(existing) === JSON.stringify(issue))
         )
           next.importIssues.push(structuredClone(issue));
       }
-      next.rows.forEach((row, i) => {
-        row[side] = source.draft.rows[i][source.side].map(
-          (value, mi) => value || (!source.draft[source.side + 'Date'] ? row[side][mi] : ''),
-        );
-      });
+      copyMeterColumn(next, side, source.draft, source.side, lookup, true);
       next.gas?.entries.forEach((entry, i) => {
         const old = source.draft.gas?.entries[i];
         if (old) entry[side] = copyGasPoint(old[source.side], source.draft.gas, draft.plantKey, i);

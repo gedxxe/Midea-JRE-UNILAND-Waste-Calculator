@@ -7,12 +7,18 @@ const FORMAT = 'midea-energy-draft-backup';
 const validOwner = (id) => /^[0-9a-f-]{36}$/i.test(id || '');
 const size = (raw) => new TextEncoder().encode(raw).length;
 
-export function createDraftBackup(workspace, ownerId, createdAt = new Date().toISOString()) {
+export function createDraftBackup(
+  workspace,
+  ownerId,
+  createdAt = new Date().toISOString(),
+  lookup,
+) {
   if (!validOwner(ownerId)) throw new Error('backupAccount');
   const { drafts, workingHours, nightShifts, autosaveLayout } = restoreWorkspace(
     JSON.stringify(workspace),
+    lookup,
   );
-  const pendingPeriods = restorePeriodQueue(workspace.pendingPeriods);
+  const pendingPeriods = restorePeriodQueue(workspace.pendingPeriods, lookup);
   const raw = JSON.stringify(
     {
       format: FORMAT,
@@ -34,7 +40,7 @@ export function createDraftBackup(workspace, ownerId, createdAt = new Date().toI
   if (size(raw) > MAX_BACKUP_BYTES) throw new Error('backupInvalid');
   return raw;
 }
-export function restoreDraftBackup(raw, ownerId) {
+export function restoreDraftBackup(raw, ownerId, lookup) {
   if (typeof raw !== 'string' || size(raw) > MAX_BACKUP_BYTES) throw new Error('backupInvalid');
   let input;
   try {
@@ -51,9 +57,11 @@ export function restoreDraftBackup(raw, ownerId) {
   if (!validOwner(ownerId) || input.ownerId !== ownerId) throw new Error('backupAccount');
   try {
     return {
-      ...restoreWorkspace(JSON.stringify(input.workspace)),
+      ...restoreWorkspace(JSON.stringify(input.workspace), lookup),
       reportLinks: {},
-      ...(input.version === 5 ? { pendingPeriods: restorePeriodQueue(input.pendingPeriods) } : {}),
+      ...(input.version === 5
+        ? { pendingPeriods: restorePeriodQueue(input.pendingPeriods, lookup) }
+        : {}),
     };
   } catch (error) {
     throw new Error(error.message === 'shiftConflict' ? 'shiftConflict' : 'backupInvalid');

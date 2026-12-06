@@ -2,7 +2,7 @@ import { createDraftBackup, restoreDraftBackup, MAX_BACKUP_BYTES } from '../draf
 import { $ } from './dom.js';
 import { t } from '../i18n/index.js';
 
-export function createBackupControls({ read, apply, toast }) {
+export function createBackupControls({ read, apply, toast, lookup }) {
   let user = null,
     epoch = 0,
     ticket = 0;
@@ -16,7 +16,7 @@ export function createBackupControls({ read, apply, toast }) {
     if (!user) return;
     let url;
     try {
-      const raw = createDraftBackup(read(), user.id);
+      const raw = createDraftBackup(read(), user.id, undefined, lookup);
       url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
@@ -42,7 +42,7 @@ export function createBackupControls({ read, apply, toast }) {
       before = JSON.stringify(read());
     try {
       if (file.size > MAX_BACKUP_BYTES) throw new Error('backupInvalid');
-      const workspace = restoreDraftBackup(await file.text(), owner);
+      const workspace = restoreDraftBackup(await file.text(), owner, lookup);
       if (identity !== epoch || request !== ticket) return;
       if (JSON.stringify(read()) !== before) {
         toast(t('backupChanged'));

@@ -17,6 +17,7 @@ export function createAccounts({
   opened = () => {},
   rendered = () => {},
   authActivity = () => {},
+  meterConfigLookup,
 }) {
   let user = null;
   let available = false;
@@ -36,7 +37,10 @@ export function createAccounts({
   function applyIdentity(next) {
     refreshSequence++;
     const changed =
-      !ready || user?.id !== next?.id || user?.mustChangePassword !== next?.mustChangePassword;
+      !ready ||
+      user?.id !== next?.id ||
+      user?.mustChangePassword !== next?.mustChangePassword ||
+      user?.canEditMeterConfig !== next?.canEditMeterConfig;
     lastError = null;
     user = next;
     ready = true;
@@ -110,6 +114,7 @@ export function createAccounts({
       'NOT_CONFIGURED',
       'PERIOD_CHANGED',
       'METER_LAYOUT_CHANGED',
+      'METER_CONFIG_CHANGED',
     ];
     return t('error_' + (known.includes(error.message) ? error.message : 'SERVICE_UNAVAILABLE'));
   }
@@ -433,6 +438,7 @@ export function createAccounts({
               [source.plantKey]: source,
             },
           }),
+          meterConfigLookup,
         )[source.plantKey];
         links[reportLinkKey(draft)] = {
           id: selected.id,

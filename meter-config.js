@@ -111,10 +111,12 @@ function freeze(value) {
   return value;
 }
 
-const builtins = Object.fromEntries(
-  factories.map((factory) => {
+const builtins = new Map();
+function builtin(factory) {
+  if (!factories.includes(factory)) return undefined;
+  if (!builtins.has(factory)) {
     const document = buildBuiltinMeterConfig(factory);
-    return [
+    builtins.set(
       factory,
       freeze({
         factory,
@@ -123,12 +125,13 @@ const builtins = Object.fromEntries(
         documentHash: meterConfigHash(document),
         document,
       }),
-    ];
-  }),
-);
+    );
+  }
+  return builtins.get(factory);
+}
 
 export function createMeterConfigResolver(catalog = []) {
-  const entries = new Map(factories.map((factory) => [factory, new Map([[0, builtins[factory]]])]));
+  const entries = new Map(factories.map((factory) => [factory, new Map([[0, builtin(factory)]])]));
   for (const item of catalog) {
     const { factory, version, effectiveFrom, document } = item;
     if (
@@ -140,7 +143,7 @@ export function createMeterConfigResolver(catalog = []) {
     )
       throw new TypeError('Invalid meter configuration envelope');
     if (version === 0) {
-      if (effectiveFrom !== null || meterConfigHash(document) !== builtins[factory].documentHash)
+      if (effectiveFrom !== null || meterConfigHash(document) !== builtin(factory).documentHash)
         throw new TypeError('Invalid built-in meter configuration');
       continue;
     }
@@ -177,7 +180,7 @@ export function createMeterConfigResolver(catalog = []) {
         throw new RangeError('Invalid factory or reading start');
       return (
         timelines.get(factory).find((item) => time >= instant(item.effectiveFrom)) ??
-        builtins[factory]
+        builtin(factory)
       );
     },
     get(factory, version) {
@@ -187,7 +190,115 @@ export function createMeterConfigResolver(catalog = []) {
 }
 
 export function getMeterConfig(factory, version, catalog = []) {
+  if (version === 0 && !catalog.length) return builtin(factory);
   return createMeterConfigResolver(catalog).get(factory, version);
+}
+
+export function configForFactory(factory, config, version) {
+  const selected = config ?? builtin(factory);
+  const document = selected?.document ?? selected;
+  const selectedVersion = selected?.version ?? version ?? 0;
+  if (
+    !document ||
+    document.factory !== factory ||
+    (version !== undefined && selectedVersion !== version) ||
+    (!config && selectedVersion !== 0)
+  )
+    throw new RangeError('Meter configuration is unavailable for this draft');
+  return { document, version: selectedVersion };
+}
+
+export function meterConfigForDraft(draft, lookup) {
+  const version = draft.meterConfigVersion ?? 0;
+  // Array iteration passes an index as the second argument to old one-argument readers.
+  const config = typeof lookup === 'function' ? lookup(draft.plantKey, version) : undefined;
+  return configForFactory(draft.plantKey, config, version);
+}
+
+export function activeMeterCoordinates(view) {
+  return view.rows.flatMap((row) =>
+    row.slots.map((meter) => ({ id: meter.id, ri: row.storageIndex, mi: meter.storageIndex })),
+  );
+}
+
+const meterViews = new WeakMap();
+
+// The storage shape includes the full document. This view exposes active calculations and
+// carries their original coordinates for input, validation feedback, and observed readings.
+export function meterConfigView(factory, config, version) {
+  const selected = configForFactory(factory, config, version);
+  const { document } = selected;
+  if (meterViews.has(document)) return meterViews.get(document);
+  const locations = new Map();
+  const rows = document.rows.flatMap((row, storageIndex) => {
+    if (row.archived) return [];
+    const meters = row.meters.flatMap((meter, index) =>
+      meter.archived ? [] : [{ ...meter, storageIndex: index }],
+    );
+    for (const [index, meter] of meters.entries())
+      locations.set(meter.id, { name: row.name, meter: index });
+    return [{ row, meters, storageIndex }];
+  });
+  const compiled = rows.map(({ row, meters, storageIndex }) => {
+    const { rules } = row;
+    const indexOf = (id) => meters.findIndex((meter) => meter.id === id);
+    const factors = meters.map(({ factor }) => (factor.kind === 'direct' ? '1' : factor.value));
+    const legacyRatio =
+      row.ratioLabel &&
+      meters.every((meter) =>
+        same(
+          meter.factor,
+          builtin(factory).document.rows.find(({ id }) => id === row.id)?.meters[0].factor,
+        ),
+      );
+    const view = {
+      name: row.name,
+      unit: row.unit,
+      no: row.reportNo,
+      ...Object.fromEntries(
+        ['displayName', 'legacyIndex', 'previousNo', 'layout3No']
+          .filter((key) => Object.hasOwn(row, key))
+          .map((key) => [key, row[key]]),
+      ),
+      ...(row.aliases.length ? { aliases: row.aliases } : {}),
+      ...(legacyRatio ? { ratioLabel: row.ratioLabel } : {}),
+      ...(meters.some(({ explicitLabel }) => explicitLabel)
+        ? { meterNames: meters.map(({ label }) => label) }
+        : {}),
+      factors: factors.map(Number),
+      ...Object.fromEntries(
+        ['isTotal', 'allowInactive', 'floorNetAtZero', 'reportFrom', 'optionalImport']
+          .filter((key) => Object.hasOwn(rules, key))
+          .map((key) => [key, rules[key]]),
+      ),
+      ...(rules.deductMeters
+        ? { deductMeters: rules.deductMeters.map((id) => locations.get(id)) }
+        : {}),
+      ...(rules.netMeter ? { netMeter: indexOf(rules.netMeter) } : {}),
+      ...(rules.meterReportFrom
+        ? {
+            meterReportFrom: Object.fromEntries(
+              Object.entries(rules.meterReportFrom).map(([id, value]) => [indexOf(id), value]),
+            ),
+          }
+        : {}),
+      ...(rules.zeroWhenUnavailable
+        ? { zeroWhenUnavailable: rules.zeroWhenUnavailable.map(indexOf) }
+        : {}),
+    };
+    Object.defineProperties(view, {
+      id: { value: row.id, enumerable: selected.version > 0 },
+      notes: { value: row.notes },
+      storageIndex: { value: storageIndex },
+      slots: { value: meters },
+      factorTexts: { value: factors },
+    });
+    return view;
+  });
+  const result = { ...selected, ...document.report, rows: compiled };
+  // Unpublished editor candidates may be mutated in place. Only cache published inputs.
+  if (Object.isFrozen(document)) meterViews.set(document, result);
+  return result;
 }
 
 export function publicMeterConfigProjection(document) {
@@ -214,7 +325,7 @@ export function publicMeterConfigProjection(document) {
           meters.some(({ label, factor }) => typeof label !== 'string' || !validFactor(factor))
         )
           throw new TypeError('Invalid public meter configuration');
-        const original = builtins[factory].document.rows.find(({ id }) => id === row.id);
+        const original = builtin(factory).document.rows.find(({ id }) => id === row.id);
         const ratioLabel =
           original?.ratioLabel &&
           meters.every(({ factor }) => same(factor, original.meters[0].factor))
@@ -290,7 +401,15 @@ export function remapMeterDraft(draft, sourceConfig, targetConfig) {
   if (next.importIssues !== undefined) {
     if (!Array.isArray(next.importIssues)) throw new RangeError('Invalid draft import issues');
     next.importIssues = next.importIssues.flatMap((issue) => {
+      if (!issue || typeof issue !== 'object') throw new RangeError('Invalid draft import issue');
+      if (issue.rowIndex == null && issue.meterIndex == null) return [issue];
       const sourceRow = source.rows[issue?.rowIndex];
+      if (!sourceRow || !Number.isInteger(issue.rowIndex))
+        throw new RangeError('Invalid draft import coordinates');
+      if (issue.meterIndex == null) {
+        const rowIndex = target.rows.findIndex(({ id }) => id === sourceRow.id);
+        return rowIndex < 0 ? [] : [{ ...issue, rowIndex }];
+      }
       const meter = sourceRow?.meters[issue?.meterIndex];
       if (!meter || !Number.isInteger(issue.rowIndex) || !Number.isInteger(issue.meterIndex))
         throw new RangeError('Invalid draft import coordinates');
@@ -705,7 +824,7 @@ export function validateMeterConfig(candidate, { head, history = [], nowWIB } = 
     reject('CANDIDATE_SHAPE', 'candidate');
     return invalid();
   }
-  const seed = builtins[candidate.factory];
+  const seed = builtin(candidate.factory);
   const latest = head ?? seed;
   if (latest.factory !== candidate.factory || latest.document?.factory !== candidate.factory) {
     reject('CANDIDATE_SHAPE', 'factory');

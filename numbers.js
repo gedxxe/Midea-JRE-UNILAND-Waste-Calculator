@@ -23,6 +23,11 @@ export function scaledReading(raw) {
   return BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0'));
 }
 
+export function scaledMeterFactor(text, digits) {
+  const [whole, fraction = ''] = text.split('.');
+  return BigInt(whole + fraction.padEnd(digits, '0'));
+}
+
 export function normalizeName(name) {
   return String(name || '')
     .trim()

@@ -14,6 +14,7 @@ import { gasFormatDowngrade } from '../gas.js';
 import {
   assertMeterConfigVersion,
   assertStoredMeterConfigVersion,
+  catalogLookup,
   resolveDraftConfig,
 } from './meter-config-store.js';
 
@@ -65,7 +66,8 @@ export async function planPeriodAutosaves(client, owner, drafts, guard = {}) {
       gasFormatDowngrade(row.snapshot?.draft?.gas, { version: guard.gasVersions[identity(row)] })
     )
       fail(409, 'DRAFT_FORMAT_CHANGED');
-    if (!row.id && !hasEnteredData(draft)) continue;
+    const lookup = draft.meterConfigVersion ? catalogLookup(guard.catalog) : undefined;
+    if (!row.id && !hasEnteredData(draft, lookup)) continue;
     // Merely opening a stored period must not recalculate its historical output.
     if (
       row.id &&
@@ -79,7 +81,11 @@ export async function planPeriodAutosaves(client, owner, drafts, guard = {}) {
     }
     const config = resolveDraftConfig(guard.catalog, raw);
     assertMeterConfigVersion(raw, config);
-    const snapshot = reportSnapshot(draft, { allowPartial: true, config });
+    const snapshot = reportSnapshot(draft, {
+      allowPartial: true,
+      config,
+      lookup: catalogLookup(guard.catalog),
+    });
     if (
       row.id &&
       samePeriodContent(row.snapshot, snapshot) &&

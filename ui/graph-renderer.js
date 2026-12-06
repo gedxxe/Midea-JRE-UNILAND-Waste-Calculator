@@ -8,7 +8,7 @@ import {
   graphValueLabel,
 } from '../graph-presentation.js';
 import { pngResolution } from '../png.js';
-import { GRAPH_METRICS } from '../graph-schema.js';
+import { graphMetrics } from '../graph-schema.js';
 import { graphSegments } from '../graph-data.js';
 import { formatNumber } from '../numbers.js';
 import { periodLabel, graphYAxis } from '../graph-axis.js';
@@ -27,12 +27,20 @@ const COLORS = [
 const FONT = 'Arial, Helvetica, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
 export function renderGraph(
   config,
-  { plant, start, end, records, kind = 'daily', view = 'working' },
+  {
+    plant,
+    start,
+    end,
+    records,
+    kind = 'daily',
+    view = 'working',
+    metricCatalog = graphMetrics(plant),
+  },
 ) {
   const language = getLanguage();
   const title = config[graphTitleField(language)] ?? config.titleEn;
   const metrics = config.series
-    .map((key) => GRAPH_METRICS[plant].find((m) => m.key === key))
+    .map((key) => metricCatalog.find((m) => m.key === key))
     .filter(Boolean)
     .map((metric) => ({ ...metric, label: metricLabel(metric, language) }));
   const periods = records.filter((r) => !r.overlap && !r.superseded && !r.noValues && r.days > 0);

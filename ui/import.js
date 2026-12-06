@@ -1,23 +1,25 @@
 import { isWorkingHours, observationLabel, observationTime, validTime } from '../reading-period.js';
 import { formatReadingColumn } from '../raw-export.js';
 import { parseRawReading } from '../raw-meter-export.js';
-import { PLANT_SCHEMAS } from '../schema.js';
+import { meterConfigView } from '../meter-config.js';
 import { importFeedback, readingText } from '../i18n/reading-feedback.js';
 import { t } from '../i18n/index.js';
 import { $ } from './dom.js';
 
-export function createImportEditor({ current, prepare, apply, toast }) {
+export function createImportEditor({ current, prepare, apply, toast, lookup, getConfig }) {
   let texts = {},
     lastParsed = null,
     generation = 0;
   const keepPeriod = () => !isWorkingHours(current()) && $('import-keep-period').checked;
   const destination = (parsed, side) => prepare?.(parsed, side, keepPeriod()) || current();
+  const parse = (text, side) => parseRawReading(text, current(), side, destination, { lookup });
+  const feedback = (parsed) => importFeedback(parsed, current().plantKey, getConfig?.(current()));
   function preview() {
     $('import-period-option').hidden = isWorkingHours(current());
     $('import-target').textContent = '';
     try {
       const side = $('import-side').value;
-      const parsed = parseRawReading($('import-text').value, current(), side, destination);
+      const parsed = parse($('import-text').value, side);
       if (!parsed.date) return;
       if (!parsed.time && isWorkingHours(current())) parsed.time = current()[side + 'Time'];
       const target = destination(parsed, side);
@@ -33,7 +35,7 @@ export function createImportEditor({ current, prepare, apply, toast }) {
   }
   function refreshLabels() {
     const draft = current();
-    const schema = PLANT_SCHEMAS[draft.plantKey];
+    const schema = meterConfigView(draft.plantKey, getConfig?.(draft));
     $('import-format').textContent = readingText('format', {
       plant: schema.name,
       rows: schema.rows.length,
@@ -43,7 +45,7 @@ export function createImportEditor({ current, prepare, apply, toast }) {
       const side = option.value;
       option.textContent = `${t(side === 'start' ? 'startReading' : 'endReading')} (${observationLabel(draft, side)})`;
     }
-    if (lastParsed) $('import-feedback').textContent = importFeedback(lastParsed, draft.plantKey);
+    if (lastParsed) $('import-feedback').textContent = feedback(lastParsed);
     preview();
   }
   function render() {
@@ -53,7 +55,7 @@ export function createImportEditor({ current, prepare, apply, toast }) {
     lastParsed = null;
     $('import-text').value =
       texts[side] ??
-      formatReadingColumn(draft, side).text +
+      formatReadingColumn(draft, side, getConfig?.(draft)).text +
         (draft.plantKey === 'JRE'
           ? '\n\nAir Compressor Flow: ' + (draft.airCompressor?.[side] || '____') + ' Nm³'
           : '');
@@ -88,9 +90,9 @@ export function createImportEditor({ current, prepare, apply, toast }) {
     const ticket = generation;
     const text = $('import-text').value;
     const keep = keepPeriod();
-    let parsed = parseRawReading(text, current(), $('import-side').value, destination);
+    let parsed = parse(text, $('import-side').value);
     lastParsed = parsed;
-    $('import-feedback').textContent = importFeedback(parsed, current().plantKey);
+    $('import-feedback').textContent = feedback(parsed);
     if (!parsed.success) return;
     const side = $('import-side').value;
     if (isWorkingHours(current()) && !parsed.time) parsed.time = current()[side + 'Time'];
@@ -114,7 +116,7 @@ export function createImportEditor({ current, prepare, apply, toast }) {
       if (ticket !== generation) return;
       if (!parsed.success) {
         lastParsed = parsed;
-        $('import-feedback').textContent = importFeedback(parsed, current().plantKey);
+        $('import-feedback').textContent = feedback(parsed);
         return;
       }
     } catch (error) {

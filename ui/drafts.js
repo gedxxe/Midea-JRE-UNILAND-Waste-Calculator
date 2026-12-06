@@ -1,19 +1,43 @@
-import { emptyPeriodBaseline, mergePeriodEdits } from '../period-document.js';
+import {
+  emptyPeriodBaseline as periodBaseline,
+  mergePeriodEdits as mergeEdits,
+} from '../period-document.js';
 import { $, node } from './dom.js';
 import { t, getLanguage } from '../i18n/index.js';
-import { STORAGE_KEY, restoreWorkspace, sameWorkspace } from '../storage.js';
+import {
+  STORAGE_KEY,
+  restoreWorkspace as restoreSavedWorkspace,
+  sameWorkspace,
+} from '../storage.js';
 import {
   queueDepartedPeriods,
-  restorePeriodQueue,
-  restorePeriodDraft,
+  restorePeriodQueue as restoreSavedQueue,
+  restorePeriodDraft as restoreSavedPeriod,
   periodKey,
-  hasEnteredData,
+  hasEnteredData as enteredData,
   PERIOD_BATCH_SIZE,
   WORKSPACE_COLLECTIONS,
 } from '../draft-records.js';
 
 // One replaceable workspace per account. Local recovery is immediate; remote writes are coalesced.
-export function createDraftAutosave({ request, read, apply, localSaved, synced = () => {} }) {
+export function createDraftAutosave({
+  request,
+  read,
+  apply,
+  localSaved,
+  synced = () => {},
+  lookup,
+  beforeWrite = async () => true,
+  canWrite = () => true,
+  onMeterConflict = () => {},
+  versioned = () => false,
+}) {
+  const restoreWorkspace = (raw) => restoreSavedWorkspace(raw, lookup);
+  const restorePeriodQueue = (queue) => restoreSavedQueue(queue, lookup);
+  const restorePeriodDraft = (draft) => restoreSavedPeriod(draft, lookup);
+  const hasEnteredData = (draft) => enteredData(draft, lookup);
+  const emptyPeriodBaseline = (draft) => periodBaseline(draft, lookup);
+  const mergePeriodEdits = (stored, seed, draft) => mergeEdits(stored, seed, draft, lookup);
   let user,
     epoch = 0,
     version = 0,
@@ -359,6 +383,13 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
       // Default dates or shared observations may be normalized outside an input event.
       if (!dirty && lastSynced && !sameRaw(raw(), lastSynced)) changed();
       if (!dirty) return true;
+      if (!(await beforeWrite()) || identity !== epoch) {
+        if (identity === epoch) {
+          status('draftOffline');
+          scheduleRetry();
+        }
+        return false;
+      }
       try {
         for (const [key, seed] of [...navigationSeeds]) {
           const live = read();
@@ -493,9 +524,13 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
         return !dirty;
       } catch (error) {
         if (identity !== epoch) return false;
-        conflict = ['DRAFT_CONFLICT', 'DRAFT_FORMAT_CHANGED'].includes(error.message);
+        const configChanged = error.message === 'METER_CONFIG_CHANGED';
+        if (configChanged) onMeterConflict();
+        conflict = ['DRAFT_CONFLICT', 'DRAFT_FORMAT_CHANGED', 'METER_CONFIG_CHANGED'].includes(
+          error.message,
+        );
         status(
-          error.message === 'DRAFT_FORMAT_CHANGED'
+          error.message === 'DRAFT_FORMAT_CHANGED' || configChanged
             ? 'draftFormatChanged'
             : conflict
               ? 'draftConflict'
@@ -763,7 +798,11 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
     const before = raw();
     try {
       pending = request('/api/drafts', {
-        body: { workspace: null, baseVersion: version },
+        body: {
+          workspace: null,
+          baseVersion: version,
+          ...(versioned() ? { meterConfigProtocol: 1 } : {}),
+        },
         signal: AbortSignal.timeout(20000),
       });
       const result = await pending;
@@ -837,7 +876,7 @@ export function createDraftAutosave({ request, read, apply, localSaved, synced =
   window.addEventListener('pagehide', () => {
     if (!dirty) return;
     backup();
-    if (!user || !ready || pending || conflict || navigationSeeds.size) return;
+    if (!user || !ready || pending || conflict || navigationSeeds.size || !canWrite()) return;
     const workspace = read();
     let batch = periods.slice(0, PERIOD_BATCH_SIZE);
     while (

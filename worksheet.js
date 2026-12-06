@@ -1,84 +1,29 @@
 import { normalizeName, round, formatNumber } from './numbers.js';
+import { configForFactory } from './meter-config.js';
 
-function numericRowValue(rowsByName, name) {
-  const row = rowsByName.get(normalizeName(name));
-  return row && !row.missing && Number.isFinite(row.totalEnergy) ? row.totalEnergy : null;
-}
-
-export function buildWorksheet(plantKey, reportDate, rows) {
-  // Retain the first matching row, including missing/zero values, as the legacy lookup did.
-  const rowsByName = new Map();
-  for (const row of rows) {
-    const name = normalizeName(row.name);
-    if (!rowsByName.has(name)) rowsByName.set(name, row);
-  }
-  const value = (name) => numericRowValue(rowsByName, name);
-  const day = reportDate || '';
-  if (plantKey === 'JRE') {
-    const p1 = value('Piping Building 1#');
-    const p3 = value('Piping Building 3#');
-    const pipingAll = p1 !== null && p3 !== null ? round(p1 + p3, 8) : null;
-    const headers = [
-      'Date',
-      'Indoor',
-      'Outdoor',
-      'Window',
-      'Dehumidifier',
-      'Heat Exchanger',
-      'Piping All',
-      'Piping #1',
-      'Piping #3',
-      'Injection',
-      'Crusher',
-      'Cooling',
-      'Structural',
-      'Control Room',
-      'IQC & OQC',
-      'New Lab',
-      'Warehouse',
-      'Charger Fork',
-      'Office',
-    ];
-    const values = [
-      day,
-      value('Indoor'),
-      value('Outdoor'),
-      value('Window'),
-      value('Dehumidifier'),
-      value('Heat Exchanger'),
-      pipingAll,
-      p1,
-      p3,
-      value('Injection Molding'),
-      value('Crusher Machine'),
-      value('Cooling Tower and Water Pump Injection Molding'),
-      value('Structural Laboratory'),
-      value('Test Control Room'),
-      value('IQC and OQC Room'),
-      value('New Laboratory'),
-      value('Warehouse Area'),
-      value('Charging Forklift Building 3#'),
-      value('All Office Building'),
-    ];
-    return { headers, values, derived: { pipingAll } };
-  }
-
-  const indoor = value('Indoor');
-  const heatExchanger = value('Heat Exchanger');
-  const piping = value('Piping');
-  const heatAndPiping =
-    heatExchanger !== null && piping !== null ? round(heatExchanger + piping, 8) : null;
-  const vacIn = value('Vacum box indoor');
-  const outdoor = value('Outdoor');
-  const vacOut = value('Vacum box outdoor');
-  const lineComp = value('Line compressor outdoor');
-  const indoorArea = indoor !== null && vacIn !== null ? round(indoor + vacIn, 8) : null;
-  const outdoorArea =
-    outdoor !== null && vacOut !== null && lineComp !== null
-      ? round(outdoor + vacOut + lineComp, 8)
-      : null;
-
-  const headers = [
+export const BUILTIN_WORKSHEET_HEADERS = {
+  JRE: [
+    'Date',
+    'Indoor',
+    'Outdoor',
+    'Window',
+    'Dehumidifier',
+    'Heat Exchanger',
+    'Piping All',
+    'Piping #1',
+    'Piping #3',
+    'Injection',
+    'Crusher',
+    'Cooling',
+    'Structural',
+    'Control Room',
+    'IQC & OQC',
+    'New Lab',
+    'Warehouse',
+    'Charger Fork',
+    'Office',
+  ],
+  UNILAND: [
     'Indoor Area',
     'Outdoor Area',
     'Indoor',
@@ -95,26 +40,41 @@ export function buildWorksheet(plantKey, reportDate, rows) {
     'OQC Testing Room B',
     'IQC Testing Room B',
     'Charger Forklift Area',
-  ];
-  const values = [
-    indoorArea,
-    outdoorArea,
-    indoor,
-    outdoor,
-    heatAndPiping,
-    vacIn,
-    vacOut,
-    lineComp,
-    value('Machine Stamping'),
-    value('Injection Molding'),
-    value('Line PCB Trial Product'),
-    value('10HP Enthalpy Difference Lab'),
-    value('20HP Test chamber Lab'),
-    value('OQC- Testing Room B'),
-    value('IQC- Testing Room B'),
-    value('Charger Forklift Area'),
-  ];
-  return { headers, values, derived: { indoorArea, outdoorArea } };
+  ],
+};
+
+export function buildWorksheet(plantKey, reportDate, rows, config) {
+  const { document, version } = configForFactory(plantKey, config);
+  const known = new Map(
+    document.rows.filter((row) => !row.archived).map(({ name, id }) => [normalizeName(name), id]),
+  );
+  const byId = new Map();
+  for (const row of rows) {
+    const id = row.id ?? (version === 0 ? known.get(normalizeName(row.name)) : undefined);
+    if (id && !byId.has(id))
+      byId.set(id, !row.missing && Number.isFinite(row.totalEnergy) ? row.totalEnergy : null);
+  }
+  const { dateHeader, columns } = document.worksheet;
+  const headers = columns.map(({ header }) => header);
+  const values = columns.map(({ kind, operands }) => {
+    const items = operands.map((id) => byId.get(id) ?? null);
+    if (kind === 'equipment') return items[0];
+    return items.includes(null)
+      ? null
+      : round(
+          items.reduce((sum, value) => sum + value),
+          8,
+        );
+  });
+  const derived =
+    plantKey === 'JRE'
+      ? { pipingAll: values[5] }
+      : { indoorArea: values[0], outdoorArea: values[1] };
+  if (dateHeader) {
+    headers.unshift(dateHeader);
+    values.unshift(reportDate || '');
+  }
+  return { headers, values, derived };
 }
 
 function formatWorksheetCell(value) {

@@ -1,7 +1,7 @@
 import { calculateWater, restoreWater, nextWaterDay } from './water.js';
-import { scaledReading, validDate } from './numbers.js';
+import { scaledMeterFactor, scaledReading, validDate } from './numbers.js';
 import { observationTime } from './reading-period.js';
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigView } from './meter-config.js';
 
 export const AIR_FLOW_FROM = '2026-11-12T08:00';
 export const COMPRESSOR_EQUIPMENT = Object.freeze([
@@ -10,10 +10,6 @@ export const COMPRESSOR_EQUIPMENT = Object.freeze([
   'Dryer and Cooling Tower New Air Compressor',
   'Air Compressor 1#',
 ]);
-const compressorRows = COMPRESSOR_EQUIPMENT.map((name) => {
-  const index = PLANT_SCHEMAS.JRE.rows.findIndex((row) => row.name === name);
-  return { index, factors: PLANT_SCHEMAS.JRE.rows[index].factors };
-});
 export function restoreAirCompressor(input) {
   try {
     return restoreWater(input);
@@ -33,7 +29,7 @@ const scaledText = (v) =>
   (v / 1000000n).toString() +
   (v % 1000000n ? '.' + (v % 1000000n).toString().padStart(6, '0').replace(/0+$/, '') : '');
 
-export function calculateAirCompressor(draft, rows = []) {
+export function calculateAirCompressor(draft, rows = [], config) {
   const applicable =
     draft.plantKey === 'JRE' &&
     validDate(draft.startDate) &&
@@ -47,22 +43,34 @@ export function calculateAirCompressor(draft, rows = []) {
     );
   const denominator = scaledReading(result.value);
   if (flow.error || denominator === null || denominator === 0n) return result;
+  const view = meterConfigView(draft.plantKey, config, draft.meterConfigVersion ?? 0);
+  const compressors = view.compressorEquipment.map((id) => view.rows.find((row) => row.id === id));
+  const digits = Math.max(
+    0,
+    ...compressors.flatMap((row) =>
+      row.factorTexts.map((factor) => factor.split('.')[1]?.length ?? 0),
+    ),
+  );
+  const scale = 10n ** BigInt(digits);
   let energy = 0n;
-  for (const { index, factors } of compressorRows) {
-    const row = rows[index];
+  for (const equipment of compressors) {
+    const row = rows.find((row) =>
+      view.version ? row.id === equipment.id : row.name === equipment.name,
+    );
     if (!row || row.missing || !Number.isFinite(row.totalEnergy)) return result;
     if (row.totalEnergy === 0) continue;
-    const input = draft.rows[index];
-    for (const [meter, factor] of factors.entries()) {
+    const input = draft.rows[equipment.storageIndex];
+    for (const [slot, { storageIndex: meter }] of equipment.slots.entries()) {
       const start = scaledReading(input.start[meter]),
         end = scaledReading(input.end[meter]);
       if (start === null || end === null || end < start) return result;
-      energy += (end - start) * BigInt(factor);
+      energy += (end - start) * scaledMeterFactor(equipment.factorTexts[slot], digits);
     }
   }
-  result.electricity = scaledText(energy);
+  result.electricity = scaledText((energy + scale / 2n) / scale);
   // Round the ratio to six places without floating-point subtraction or division by zero.
-  const ratio = (energy * 1000000n + denominator / 2n) / denominator;
+  const divisor = denominator * scale;
+  const ratio = (energy * 1000000n + divisor / 2n) / divisor;
   result.ratio = scaledText(ratio);
   return result;
 }

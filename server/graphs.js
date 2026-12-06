@@ -11,7 +11,7 @@ import { seedElectricity, electricityConflicts } from '../observations.js';
 import { seedUtilityReadings, utilityConflicts, projectGasPeriod } from '../utility-periods.js';
 import { gasCalibration, gasMassText } from '../gas.js';
 import { reportSnapshot } from './report-data.js';
-import { loadMeterConfigCatalog, resolveDraftConfig } from './meter-config-store.js';
+import { catalogLookup, loadMeterConfigCatalog, resolveDraftConfig } from './meter-config-store.js';
 
 // Read-only daily projection of working observations. Never rewrite saved documents/output.
 function recordedDailyRows(rows, plant, start, endDate, catalog) {
@@ -146,6 +146,8 @@ const gasMetrics = (plant) =>
   );
 function needsGasProjection(row, plant) {
   if (!row.autosaved || !row.snapshot?.draft || row.snapshot.periodValid === false) return false;
+  // Gas projection only combines built-in shift copies; configured periods keep their own values.
+  if (row.snapshot.meterConfigVersion) return false;
   const values = graphValues(row.snapshot, plant, { stockIncreases: true });
   return gasMetrics(plant).some((key) => !Number.isFinite(values[key]) || values[key] < 0);
 }
@@ -255,9 +257,10 @@ export function graphsHandler(database = getPool, env = process.env) {
       );
     const project = kind === 'daily' && view === 'working';
     const { rows } = await loadRows([kind], project);
-    // The legacy extractor cannot interpret renamed or moved slots. S-CORE-B
-    // will decode these snapshots with their own config and stable graph keys.
-    if (rows.some((row) => row.snapshot.meterConfigVersion)) fail(503, 'METER_CONFIG_UNAVAILABLE');
+    // Positive-version snapshots are decoded with their own document and stable keys.
+    const configuredRows = rows.some((row) => row.snapshot.meterConfigVersion);
+    if (configuredRows && env.METER_CONFIG_ENABLED !== 'true')
+      fail(503, 'METER_CONFIG_UNAVAILABLE');
     const history =
       kind !== 'daily'
         ? []
@@ -274,7 +277,9 @@ export function graphsHandler(database = getPool, env = process.env) {
         : [];
     if (gasRows.length > 1000) fail(422, 'GRAPH_RANGE_TOO_LARGE');
     const catalog =
-      project && env.METER_CONFIG_ENABLED === 'true' ? await loadMeterConfigCatalog(db, env) : null;
+      (project || configuredRows) && env.METER_CONFIG_ENABLED === 'true'
+        ? await loadMeterConfigCatalog(db, env)
+        : null;
     const working = project ? workingDailyRows(rows, plant, start, end, gasRows, catalog) : rows;
     send(res, 200, {
       plant,
@@ -282,7 +287,12 @@ export function graphsHandler(database = getPool, env = process.env) {
       end,
       kind,
       view,
-      records: graphRecords(working, plant, history),
+      records: graphRecords(
+        working,
+        plant,
+        history,
+        configuredRows ? { lookup: catalogLookup(catalog) } : undefined,
+      ),
     });
   });
 }

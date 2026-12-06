@@ -1,7 +1,7 @@
 import { periodKind } from './reading-period.js';
 import { validDate, dayDiff, shiftDate } from './numbers.js';
 import { createDraft } from './engine.js';
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigForDraft } from './meter-config.js';
 import { beforeMeterReporting } from './meter-activation.js';
 import { restoreDrafts, sameWorkspace } from './storage.js';
 
@@ -31,7 +31,8 @@ export function workspaceDrafts(workspace) {
     ['JRE', 'UNILAND'].map((plant) => workspace?.[collection]?.[plant]).filter(Boolean),
   );
 }
-export function hasEnteredData(draft) {
+export function hasEnteredData(draft, lookup) {
+  const config = draft && meterConfigForDraft(draft, lookup);
   const entered = (value) => typeof value === 'string' && value.trim() !== '';
   return Boolean(
     draft &&
@@ -44,7 +45,7 @@ export function hasEnteredData(draft) {
               entered(value) &&
               !(
                 value === '0' &&
-                beforeMeterReporting(PLANT_SCHEMAS[draft.plantKey]?.rows[ri], draft[side + 'Date'])
+                beforeMeterReporting(config.document.rows[ri]?.rules, draft[side + 'Date'])
               ),
           ),
         ),
@@ -63,7 +64,7 @@ export function hasEnteredData(draft) {
       )),
   );
 }
-export function restorePeriodDraft(input) {
+export function restorePeriodDraft(input, lookup) {
   const plant = input?.plantKey;
   if (!['JRE', 'UNILAND'].includes(plant)) throw Error('Invalid period factory.');
   return restoreDrafts(
@@ -71,6 +72,7 @@ export function restorePeriodDraft(input) {
       version: 4,
       drafts: { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND'), [plant]: input },
     }),
+    lookup,
   )[plant];
 }
 export function queueDepartedPeriods(queue, before, after) {
@@ -87,11 +89,11 @@ export function queueDepartedPeriods(queue, before, after) {
 export function samePeriodContent(left, right) {
   return sameWorkspace(left?.draft, right?.draft) && sameWorkspace(left?.output, right?.output);
 }
-export function restorePeriodQueue(input = []) {
+export function restorePeriodQueue(input = [], lookup) {
   if (!Array.isArray(input) || input.length > 1024) throw Error('Invalid period journal.');
   const unique = new Map();
   for (const value of input) {
-    const draft = restorePeriodDraft(value),
+    const draft = restorePeriodDraft(value, lookup),
       key = periodKey(draft);
     if (!key) throw Error('Invalid journal period.');
     unique.set(key, draft);

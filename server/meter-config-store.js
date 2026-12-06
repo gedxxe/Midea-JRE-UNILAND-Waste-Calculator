@@ -74,6 +74,13 @@ export async function loadMeterConfigPublicationMetadata(db, factory, versions) 
   return new Map(rows.map(({ version, author, reason }) => [version, { author, reason }]));
 }
 
+// Restore callers need every stored version, not only the one in force today.
+// Versions are append-only, so a catalog read earlier still answers identically.
+export function catalogLookup(catalog) {
+  const resolver = catalog?.resolver ?? builtins;
+  return (factory, version) => resolver.get(factory, version);
+}
+
 export function resolveMeterConfig(catalog, factory, at) {
   return validMeterConfigTime(at)
     ? catalog.resolver.resolve(factory, at)

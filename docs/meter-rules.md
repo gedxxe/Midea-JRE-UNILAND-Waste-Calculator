@@ -35,7 +35,7 @@ Examples: Office `394,850` to `395,250` = `400.00 kWh`. Utility `660,610 + 29,09
 
 Cross-check compares Total to equipment 2 through 32, using net Warehouse Area, net Structural, net Electricity Building 2#, net Electricity Building 3# and corrected Piping Building 1# so their included branch meters are counted once. Gap = sub-meter sum - main Total. Gap percentage = gap / main Total x100, so smaller sub-meter consumption produces a negative gap. The panel and copied reports use the same signed two-decimal format for both kWh and percentage: +20.00, -20.00, or unsigned 0.00. Values rounded to zero never show +0.00 or -0.00. This changes presentation only; stored numeric values and historical output are unchanged. Missing sub-meters make the sub-meter sum and gap unavailable. Coverage may differ, so a gap alone is not an error. A zero main-meter value produces no gap percentage.
 
-Nonzero report values have two decimals; zero is `0 kWh`. The legacy saved worksheet has an ISO date plus 18 values. The current Excel clipboard instead follows [JRE E:AY](excel-export.md) without a date. Piping All is Piping Building 1# + Piping Building 3# and does not add a report row.
+Nonzero report values have two decimals and zero is `0 kWh`. The legacy saved worksheet has an ISO date plus 18 values. The built-in Excel clipboard follows [JRE E:BA](excel-export.md) without a date. AP holds Utility Area and AR is the separator. Piping All is Piping Building 1# + Piping Building 3# and does not add a report row.
 
 ## UNILAND
 

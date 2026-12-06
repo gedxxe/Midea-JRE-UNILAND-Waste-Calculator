@@ -10,7 +10,8 @@ import {
   validGasVersion,
   JRE_GAS_INPUT_VERSION,
 } from './gas.js';
-import { PLANT_SCHEMAS, UTILITIES } from './schema.js';
+import { UTILITIES } from './schema.js';
+import { configForFactory, meterConfigView } from './meter-config.js';
 import {
   beforeMeterReporting,
   beforeMeterSlotReporting,
@@ -24,6 +25,7 @@ import { currentRatioIssues } from './import-ratios.js';
 import {
   decimalText,
   scaledReading,
+  scaledMeterFactor,
   round,
   formatNumber,
   formatSignedNumber,
@@ -33,14 +35,16 @@ import {
 } from './numbers.js';
 import { buildWorksheet, worksheetPreview } from './worksheet.js';
 
-export function createDraft(plantKey, startDate = '', endDate = '') {
+export function createDraft(plantKey, startDate = '', endDate = '', config) {
+  const { document, version } = configForFactory(plantKey, config);
   return {
     gas: createGasDraft(plantKey),
     meterLayout: plantKey === 'JRE' ? JRE_METER_LAYOUT : UNILAND_METER_LAYOUT,
+    ...(version > 0 ? { meterConfigVersion: version } : {}),
     plantKey,
     startDate,
     endDate,
-    rows: PLANT_SCHEMAS[plantKey].rows.map((row) => emptyMeterRow(row, startDate, endDate)),
+    rows: document.rows.map((row) => emptyMeterRow(row, startDate, endDate)),
     utilities: UTILITIES[plantKey].map(() => ({ value: '', note: '' })),
     ...(plantKey === 'JRE' ? { airCompressor: { start: '', end: '' } } : {}),
   };
@@ -51,9 +55,10 @@ export function createWorkingHoursDraft(
   date = '',
   startTime = '08:00',
   endTime = '17:00',
+  config,
 ) {
   return {
-    ...createDraft(plantKey, date, date),
+    ...createDraft(plantKey, date, date, config),
     periodKind: 'workingHours',
     utilityLayout: UTILITY_LAYOUT,
     startTime,
@@ -61,9 +66,15 @@ export function createWorkingHoursDraft(
   };
 }
 
-export function createNightShiftDraft(plantKey, date = '', startTime = '17:00', endTime = '08:00') {
+export function createNightShiftDraft(
+  plantKey,
+  date = '',
+  startTime = '17:00',
+  endTime = '08:00',
+  config,
+) {
   return {
-    ...createDraft(plantKey, date, date ? shiftDate(date, 1) : ''),
+    ...createDraft(plantKey, date, date ? shiftDate(date, 1) : '', config),
     periodKind: 'nightShift',
     utilityLayout: UTILITY_LAYOUT,
     startTime,
@@ -98,10 +109,17 @@ function issue(
   });
 }
 
-export function calculateDraft(draft) {
-  const schema = PLANT_SCHEMAS[draft.plantKey];
-  if (!schema) throw new Error('Unknown factory.');
-  const issues = currentRatioIssues(draft.plantKey, draft.importIssues);
+export function calculateDraft(draft, config) {
+  // Retain calculateDraft as an Array.map callback for built-in drafts.
+  if (typeof config === 'number') config = undefined;
+  const schema = meterConfigView(draft.plantKey, config, draft.meterConfigVersion ?? 0);
+  const digits = Math.max(
+    2,
+    ...schema.rows.flatMap((row) => row.factorTexts.map((text) => text.split('.')[1]?.length ?? 0)),
+  );
+  const energy = (value) => Number(value) / 10 ** (6 + digits);
+  const issues = currentRatioIssues(draft.plantKey, draft.importIssues, schema);
+  const importedIssues = issues.length;
   const days = dayDiff(draft.startDate, draft.endDate);
   const working = isWorkingHours(draft);
   if (!['daily', 'workingHours', 'nightShift'].includes(periodKind(draft)))
@@ -126,7 +144,16 @@ export function calculateDraft(draft) {
   const scaledEnergy = new Map();
   const scaledMeters = new Map();
   const calculatedRows = schema.rows.map((row, ri) => {
-    const input = draft.rows[ri];
+    const stored = draft.rows[row.storageIndex];
+    const count = schema.document.rows[row.storageIndex].meters.length;
+    const input =
+      stored && stored.start?.length === count && stored.end?.length === count
+        ? {
+            start: row.slots.map(({ storageIndex }) => stored.start[storageIndex]),
+            end: row.slots.map(({ storageIndex }) => stored.end[storageIndex]),
+            inactive: stored.inactive,
+          }
+        : null;
     const meters = [];
     let missing = false;
     let energyScaled = 0n;
@@ -250,11 +277,11 @@ export function calculateDraft(draft) {
           mi,
         );
       }
-      // Configured factors have at most 2 decimals; accumulate at 1e-8 precision.
-      const converted = delta * BigInt(Math.round(factor * 100));
+      // All deductions use one exact coefficient scale; v0 retains its 1e-8 conversion.
+      const converted = delta * scaledMeterFactor(row.factorTexts[mi], digits);
       scaledMeters.set(`${row.name}:${mi}`, converted);
       energyScaled += converted;
-      meter.energy = Number(converted) / 1e8;
+      meter.energy = energy(converted);
       meter.diff = diff;
     });
     if (!missing) scaledEnergy.set(row.name, energyScaled);
@@ -262,7 +289,7 @@ export function calculateDraft(draft) {
       ...row,
       meters,
       missing,
-      totalEnergy: missing ? null : Number(energyScaled) / 1e8,
+      totalEnergy: missing ? null : energy(energyScaled),
     };
   });
 
@@ -275,7 +302,7 @@ export function calculateDraft(draft) {
     row.grossEnergy = row.totalEnergy;
     row.deductions = row.deductMeters.map(({ name, meter }) => {
       const value = scaledMeters.get(name + ':' + meter);
-      return { name, meter, energy: value === undefined ? null : Number(value) / 1e8 };
+      return { name, meter, energy: value === undefined ? null : energy(value) };
     });
     const missingSources = row.deductMeters.filter(
       ({ name, meter }) => !scaledMeters.has(name + ':' + meter),
@@ -286,7 +313,7 @@ export function calculateDraft(draft) {
           (sum, { name, meter }) => sum + scaledMeters.get(name + ':' + meter),
           0n,
         );
-    row.deductedEnergy = included === undefined ? null : Number(included) / 1e8;
+    row.deductedEnergy = included === undefined ? null : energy(included);
     if (mi !== undefined && !target) return;
     if (target ? target.energy === null : row.missing) return;
     const comparison = {
@@ -326,7 +353,7 @@ export function calculateDraft(draft) {
       (target ? scaledMeters.get(`${row.name}:${mi}`) : scaledEnergy.get(row.name)) - included;
     if (net < 0n && row.floorNetAtZero && mi === undefined) net = 0n;
     if (net < 0n) {
-      comparison.excess = Number(-net) / 1e8;
+      comparison.excess = energy(-net);
       row.missing = true;
       row.totalEnergy = null;
       if (target) target.energy = null;
@@ -342,14 +369,14 @@ export function calculateDraft(draft) {
       );
       return;
     }
-    if (target) target.energy = Number(net) / 1e8;
+    if (target) target.energy = energy(net);
     if (!row.missing)
-      row.totalEnergy = Number(target ? scaledEnergy.get(row.name) - included : net) / 1e8;
+      row.totalEnergy = energy(target ? scaledEnergy.get(row.name) - included : net);
   });
 
   const gasResults = [];
   const waterResult = calculateWater(draft.water);
-  const airCompressorResult = calculateAirCompressor(draft, calculatedRows);
+  const airCompressorResult = calculateAirCompressor(draft, calculatedRows, schema);
   const utilities = [];
   const calibration = gasCalibration(draft.plantKey);
   if (
@@ -525,8 +552,9 @@ export function calculateDraft(draft) {
     );
   });
 
-  const totalDirectEnergy = calculatedRows[0].totalEnergy;
-  const subRows = calculatedRows.slice(1);
+  const total = calculatedRows.find((row) => row.isTotal);
+  const totalDirectEnergy = total.totalEnergy;
+  const subRows = calculatedRows.filter((row) => !row.isTotal);
   const completeSubmeters = subRows.every((row) => !row.missing);
   const subAreasSumKWh =
     draft.plantKey === 'JRE' && completeSubmeters
@@ -588,13 +616,32 @@ export function calculateDraft(draft) {
     draft.plantKey === 'JRE'
       ? [
           'CROSS-CHECK:',
-          `Sub-meter 2-${schema.rows.length}: ${subAreasSumKWh === null ? 'incomplete' : `${subAreasSumKWh.toFixed(2)} kWh`}`,
+          `${schema.version ? 'Sub-meter total' : `Sub-meter 2-${schema.rows.length}`}: ${subAreasSumKWh === null ? 'incomplete' : `${subAreasSumKWh.toFixed(2)} kWh`}`,
           `Main Total: ${totalDirectEnergy === null ? '-' : `${totalDirectEnergy.toFixed(2)} kWh`}`,
           `Gap: ${gapKWh === null ? '-' : `${formatSignedNumber(gapKWh)} kWh`}`,
           `Gap: ${gapPercent === null ? '-' : `${formatSignedNumber(gapPercent)}%`}`,
         ].join('\n')
       : '';
-  const worksheet = buildWorksheet(draft.plantKey, reportDate, calculatedRows);
+  const worksheet = buildWorksheet(draft.plantKey, reportDate, calculatedRows, schema);
+  if (schema.version) {
+    const storedCoordinates = (item) => {
+      const row = schema.rows[item.rowIndex];
+      if (!row) return;
+      item.rowId = row.id;
+      item.rowIndex = row.storageIndex;
+      if (item.meterIndex !== null) {
+        item.meterId = row.slots[item.meterIndex].id;
+        item.meterIndex = row.slots[item.meterIndex].storageIndex;
+      }
+    };
+    for (const item of issues.slice(importedIssues)) {
+      storedCoordinates(item);
+      if (item.comparison) {
+        storedCoordinates(item.comparison.parent);
+        item.comparison.children.forEach(storedCoordinates);
+      }
+    }
+  }
   return {
     plantKey: draft.plantKey,
     reportDate,
@@ -617,7 +664,7 @@ export function calculateDraft(draft) {
     worksheet,
     worksheetText: `${draft.plantKey} ELECTRICAL WORKSHEET:\n${worksheetPreview(worksheet)}`,
     totalDirectEnergy,
-    totalDirectUnit: schema.rows[0].unit,
+    totalDirectUnit: total.unit,
     subAreasSumKWh,
     gapKWh,
     gapPercent,

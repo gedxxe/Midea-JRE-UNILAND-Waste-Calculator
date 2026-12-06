@@ -628,11 +628,10 @@ body:not(.login-page) .meter-card th small {
 body:not(.login-page) .meter-card td.equipment {
   color: #24364e;
 }
-body:not(.login-page) .meter-card tbody tr {
-  transition: background-color 160ms ease;
-}
-body:not(.login-page) .meter-card tbody tr:not(.main-row):hover td {
-  background: #f7faff;
+#meter-table td {
+  transition:
+    background-color 180ms ease-out,
+    border-color 180ms ease-out;
 }
 body:not(.login-page) :is(.equipment-number, .equipment > small, .ratio span, .energy small) {
   color: var(--panel-help);
@@ -647,6 +646,12 @@ body:not(.login-page) .meter-card td.energy:not(.check) {
 }
 body:not(.login-page) .meter-card tr.main-row td {
   background: #f1f6ff;
+}
+#meter-table tbody:is(:hover, :focus-within) td {
+  background-color: #eaf2ff;
+}
+#meter-table tbody:is(:hover, :focus-within) tr:not(.group-end) td:not([rowspan]) {
+  border-bottom-color: transparent;
 }
 body:not(.login-page) .meter-input {
   color: #192f4b;
@@ -845,14 +850,16 @@ body:not(.login-page) #report-workspace {
   body:not(.login-page) #report-workspace {
     animation: none;
   }
-  body:not(.login-page) :is(button, input, select, textarea, summary) {
+  body:not(.login-page) :is(button, input, select, textarea, summary),
+  #meter-table td {
     transition: none;
   }
 }
 #application-surface[data-panel-motion='off'] #report-workspace {
   animation: none;
 }
-#application-surface[data-panel-motion='off'] :is(button, input, select, textarea, summary) {
+#application-surface[data-panel-motion='off'] :is(button, input, select, textarea, summary),
+#application-surface[data-panel-motion='off'] #meter-table td {
   transition: none;
 }
 @media (forced-colors: active) {
