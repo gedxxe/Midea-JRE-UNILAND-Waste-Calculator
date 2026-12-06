@@ -139,6 +139,12 @@ export function mountMeterConfigEditor({
   const button = (key, action, options = {}) => {
     const element = text('button', key, options.values, options.className);
     element.type = 'button';
+    if (options.iconOnly) {
+      element.textContent = '';
+      element.classList.add('mc-icon-button');
+      element.title = options.label ?? t(key, options.values);
+      element.setAttribute('aria-label', element.title);
+    }
     if (options.icon) element.prepend(panelIcon(options.icon));
     if (options.label) element.setAttribute('aria-label', options.label);
     if (options.focus) element.dataset.mcFocus = options.focus;
@@ -353,12 +359,14 @@ export function mountMeterConfigEditor({
     const metadata = node('div', undefined, 'mc-metadata');
     const current = state.current;
     metadata.append(
-      text('strong', 'current', { version: current.version }),
+      current.version === 0
+        ? text('strong', 'builtIn')
+        : text('strong', 'current', { version: current.version }),
       text('span', 'next', { version: state.head.version + 1 }),
     );
     const details = node('dl');
     for (const [key, value] of [
-      ['effective', current.effectiveFrom ? formatDate(current.effectiveFrom) : t('builtIn')],
+      ['effective', current.effectiveFrom ? formatDate(current.effectiveFrom) : null],
       [
         'author',
         current.author?.displayName ??
@@ -369,7 +377,7 @@ export function mountMeterConfigEditor({
     ]) {
       if (value) details.append(text('dt', key), node('dd', value));
     }
-    metadata.append(details);
+    if (details.childElementCount) metadata.append(details);
     version.append(factoryLabel, metadata);
     const navigation = node('nav', undefined, 'mc-tabs');
     for (const tab of ['equipment', 'excel']) {
@@ -661,7 +669,9 @@ export function mountMeterConfigEditor({
           factor: nextFactor,
           archived: false,
         });
-      changed(state, meter ? `ratio-${meter.id}` : `add-${row.id}`);
+      state.expandedMeters.add(row.id);
+      if (proposed) state.equipmentFilter = '';
+      changed(state, meter ? `ratio-${meter.id}` : `actions-${row.id}`);
     });
     container.querySelector(':scope > .mc-meter-form')?.remove();
     container.append(form);
@@ -830,7 +840,6 @@ export function mountMeterConfigEditor({
 
   function lock(container, key, values) {
     const message = text('span', key, values, 'mc-lock');
-    // The existing panel icons provide the surrounding actions; use a native lock glyph.
     const icon = node('span', '🔒︎');
     icon.setAttribute('aria-hidden', 'true');
     message.prepend(icon);
@@ -874,18 +883,38 @@ export function mountMeterConfigEditor({
       return;
     }
     item.archived = !item.archived;
-    changed(
-      state,
-      item.archived ? (meter ? `archived-${row.id}` : 'archived-rows') : `lifecycle-${item.id}`,
-    );
+    const focusKey = item.archived
+      ? meter
+        ? `archived-${row.id}`
+        : 'archived-rows'
+      : meter
+        ? `lifecycle-${item.id}`
+        : `actions-${row.id}`;
+    changed(state, focusKey);
   }
 
   function equipmentPanel(state) {
     const section = node('section', undefined, 'mc-panel');
     section.setAttribute('aria-label', t('equipment'));
-    const bar = node('div', undefined, 'mc-section-head');
-    const workspace = node('div');
+    const bar = node('div', undefined, 'mc-section-head mc-equipment-toolbar');
+    const workspace = node('div', undefined, 'mc-add-workspace');
+    const search = node('input', undefined, 'mc-equipment-search');
+    search.type = 'search';
+    search.placeholder = t('equipmentFilter');
+    search.setAttribute('aria-label', t('equipmentFilter'));
+    search.value = state.equipmentFilter ?? '';
+    const toggles = new Map();
+    const setAll = (expanded) => {
+      for (const [card, setExpanded] of toggles) {
+        if (!card.hidden && !card.closest('details:not([open])')) setExpanded(expanded);
+      }
+    };
+    const expand = button('expandAll', () => setAll(true));
+    const collapse = button('collapseAll', () => setAll(false));
     bar.append(
+      search,
+      expand,
+      collapse,
       button(
         'addEquipment',
         () => {
@@ -898,10 +927,12 @@ export function mountMeterConfigEditor({
       ),
     );
     state.archivedMeters ??= new Set();
+    state.expandedMeters ??= new Set();
     section.append(bar, workspace);
-    const group = node('div', undefined, 'mc-list');
+    const group = node('div', undefined, 'mc-list mc-equipment-list');
     const rows = active(state.candidate.rows);
-    for (const [index, row] of rows.entries()) group.append(equipmentRow(state, row, index + 1));
+    for (const [index, row] of rows.entries())
+      group.append(equipmentRow(state, row, toggles, index + 1));
     installReorder(group, (items) => {
       const ordered = [...items].map((item) => rows.find((row) => row.id === item.dataset.mcItem));
       state.candidate.rows = state.candidate.rows.map((row) =>
@@ -913,53 +944,135 @@ export function mountMeterConfigEditor({
     });
     section.append(group);
     const archived = state.candidate.rows.filter((row) => row.archived);
+    let archivedSection;
     if (archived.length) {
       const details = node('details', undefined, 'mc-archived');
+      archivedSection = details;
       details.open = Boolean(state.showArchived);
       details.addEventListener('toggle', () => {
         state.showArchived = details.open;
       });
       const summary = text('summary', 'archived', { count: archived.length });
       summary.dataset.mcFocus = 'archived-rows';
-      details.append(summary, ...archived.map((row) => equipmentRow(state, row)));
+      details.append(summary, ...archived.map((row) => equipmentRow(state, row, toggles)));
       section.append(details);
     }
+    const empty = text('p', 'noEquipment', {}, 'mc-filter-message');
+    const reorderHint = text('p', 'filterReorder', {}, 'mc-filter-message');
+    empty.setAttribute('role', 'status');
+    reorderHint.setAttribute('role', 'status');
+    bar.after(empty, reorderHint);
+    function filter() {
+      state.equipmentFilter = search.value;
+      const term = nameKey(search.value);
+      for (const card of toggles.keys()) {
+        card.hidden = !nameKey(card.querySelector('h4').textContent).includes(term);
+      }
+      const filtered = [...group.children].some((card) => card.hidden);
+      for (const card of group.children)
+        card.querySelector('.mc-card-head > .mc-handle').disabled = filtered;
+      if (archivedSection)
+        archivedSection.hidden = ![...archivedSection.querySelectorAll('.mc-card')].some(
+          (card) => !card.hidden,
+        );
+      empty.hidden = [...toggles.keys()].some((card) => !card.hidden);
+      reorderHint.hidden = !filtered || !empty.hidden;
+      expand.disabled = collapse.disabled =
+        ![...group.children].some((card) => !card.hidden) &&
+        (!archivedSection || archivedSection.hidden);
+    }
+    search.addEventListener('input', filter);
+    search.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !search.value) return;
+      event.preventDefault();
+      event.stopPropagation();
+      search.value = '';
+      filter();
+    });
+    filter();
     return section;
   }
 
-  function equipmentRow(state, row, number) {
+  function equipmentRow(state, row, toggles, number) {
     const card = node('article', undefined, 'mc-card');
     card.dataset.mcItem = row.id;
     const top = node('div', undefined, 'mc-card-head');
     if (number) top.append(handle(row.name), node('span', String(number), 'mc-number'));
-    const title = node('div', undefined, 'mc-card-title');
-    const titleLine = node('div');
-    titleLine.append(node('h4', row.name), node('span', row.unit, 'mc-unit'));
-    title.append(titleLine);
-    if (row.notes) {
-      const notes = node('p', row.notes, 'mc-notes');
+    const title = node('h4', row.name, 'mc-card-title');
+    title.title = row.name;
+    top.append(title, node('span', row.unit, 'mc-unit'));
+    const locked = legacyLocks(row);
+    const info = node('div', undefined, 'mc-card-info');
+    if (row.notes) info.append(node('p', row.notes, 'mc-notes'));
+    if (locked) lock(info, locked);
+    const preview = node('span', row.notes ?? '', 'mc-notes-preview');
+    top.append(preview);
+    let rulesAction;
+    if (row.notes || locked) {
+      info.id = `${row.id}-info`;
+      const notesInHeader = Boolean(row.notes || row.archived);
       const expand = button(
-        'expandNotes',
+        row.notes ? 'expandNotes' : 'rowDetails',
         () => {
-          const isExpanded = notes.classList.toggle('mc-expanded');
-          if (isExpanded) expandedNotes.add(row.id);
-          else expandedNotes.delete(row.id);
+          if (expandedNotes.has(row.id)) expandedNotes.delete(row.id);
+          else expandedNotes.add(row.id);
           syncNotes();
         },
-        { className: 'mc-note-toggle' },
+        { icon: 'help', iconOnly: notesInHeader },
       );
+      expand.setAttribute('aria-controls', info.id);
       function syncNotes() {
         const expanded = expandedNotes.has(row.id);
-        expand.textContent = t(expanded ? 'collapseNotes' : 'expandNotes');
+        expand.title = row.notes
+          ? t(expanded ? 'collapseNotes' : 'expandNotes')
+          : t(expanded ? 'hideRowDetails' : 'rowDetails');
+        expand.setAttribute('aria-label', expand.title);
         expand.setAttribute('aria-expanded', String(expanded));
-        notes.classList.toggle('mc-expanded', expanded);
+        if (!notesInHeader) expand.lastChild.textContent = expand.title;
+        info.hidden = !expanded;
       }
       syncNotes();
-      title.append(notes, expand);
+      if (notesInHeader) top.append(expand);
+      else rulesAction = expand;
+    } else {
+      info.hidden = true;
     }
-    const locked = legacyLocks(row);
-    if (locked) lock(title, locked);
-    top.append(title);
+    const meterPanel = node('div', undefined, 'mc-meter-panel');
+    meterPanel.id = `${row.id}-meters`;
+    const meterSummary = node('button', undefined, 'mc-meter-summary');
+    meterSummary.type = 'button';
+    meterSummary.setAttribute('aria-controls', meterPanel.id);
+    const summaryText = node('span', undefined, 'mc-summary-full');
+    const summaryCompact = node('span', undefined, 'mc-summary-compact');
+    const summaryCount = node('span');
+    const summaryRatios = node('span');
+    summaryCompact.setAttribute('aria-hidden', 'true');
+    summaryCompact.append(summaryCount, summaryRatios);
+    const chevron = node('span', undefined, 'mc-chevron');
+    chevron.setAttribute('aria-hidden', 'true');
+    meterSummary.append(summaryText, summaryCompact, chevron);
+    function updateSummary() {
+      const meters = active(row.meters);
+      const count = t(meters.length === 1 ? 'oneMeter' : 'meterCount', { count: meters.length });
+      const ratios = meters.map(({ factor }) => ratioLabel(factor)).join(', ');
+      summaryText.textContent = meters.length ? t('meterSummary', { count, ratios }) : count;
+      summaryCount.textContent = count;
+      summaryRatios.textContent = ratios;
+      summaryRatios.hidden = !ratios;
+      meterSummary.title = summaryText.textContent;
+      meterSummary.setAttribute('aria-label', summaryText.textContent);
+    }
+    function setMeters(expanded) {
+      if (expanded) state.expandedMeters.add(row.id);
+      else state.expandedMeters.delete(row.id);
+      meterPanel.hidden = !expanded;
+      meterSummary.setAttribute('aria-expanded', String(expanded));
+    }
+    meterSummary.addEventListener('click', () => setMeters(meterPanel.hidden));
+    toggles.set(card, setMeters);
+    setMeters(state.expandedMeters.has(row.id));
+    updateSummary();
+    top.append(meterSummary);
     const actions = node('div', undefined, 'mc-actions');
     if (!row.archived) {
       actions.append(
@@ -984,12 +1097,17 @@ export function mountMeterConfigEditor({
                 if (value !== row.name) {
                   row.name = value;
                   if (Object.hasOwn(row, 'displayName')) row.displayName = value;
-                  changed(state, `rename-${row.id}`);
+                  if (
+                    state.equipmentFilter &&
+                    !nameKey(value).includes(nameKey(state.equipmentFilter))
+                  )
+                    state.equipmentFilter = '';
+                  changed(state, `actions-${row.id}`);
                 }
                 return null;
               },
             }),
-          { label: t('renameNamed', { name: row.name }), focus: `rename-${row.id}` },
+          { label: t('renameNamed', { name: row.name }), icon: 'pencil' },
         ),
         button(
           'editNotes',
@@ -1001,25 +1119,28 @@ export function mountMeterConfigEditor({
               save(value) {
                 if (!validNotes(value)) return 'notesInvalid';
                 row.notes = value;
-                changed(state, `notes-${row.id}`);
+                changed(state, `actions-${row.id}`);
                 return null;
               },
             }),
-          { focus: `notes-${row.id}` },
+          { icon: 'file-text' },
         ),
       );
       const add = button('addMeter', () => meterForm(card, state, row), {
         icon: 'plus',
-        focus: `add-${row.id}`,
       });
       add.disabled = !canAddMeter(state, row);
       actions.append(add);
     }
+    if (rulesAction) actions.append(rulesAction);
     actions.append(
       button(row.archived ? 'restore' : 'archive', () => lifecycle(state, row), {
-        focus: `lifecycle-${row.id}`,
+        icon: row.archived ? 'history' : 'archive',
+        iconOnly: row.archived,
       }),
     );
+    if (row.archived) top.append(actions);
+    else top.append(equipmentActions(row, actions));
     const meters = node('div', undefined, 'mc-list mc-meters');
     const shown = active(row.meters);
     for (const meter of shown) meters.append(meterRow(state, row, meter));
@@ -1029,9 +1150,11 @@ export function mountMeterConfigEditor({
           shown.find((meter) => meter.id === item.dataset.mcItem),
         );
         row.meters = row.meters.map((meter) => (meter.archived ? meter : ordered.shift()));
+        updateSummary();
         updateOrder(state, meters);
       });
-    card.append(top, actions, meters);
+    card.append(top, info, meterPanel);
+    meterPanel.append(meters);
     const archived = row.meters.filter((meter) => meter.archived);
     if (archived.length) {
       const details = node('details', undefined, 'mc-archived mc-archived-meters');
@@ -1042,9 +1165,49 @@ export function mountMeterConfigEditor({
       const summary = text('summary', 'archived', { count: archived.length });
       summary.dataset.mcFocus = `archived-${row.id}`;
       details.append(summary, ...archived.map((meter) => meterRow(state, row, meter)));
-      card.append(details);
+      meterPanel.append(details);
     }
     return card;
+  }
+
+  function equipmentActions(row, actions) {
+    const menu = node('div', undefined, 'mc-action-menu');
+    const opener = button('equipmentActions', () => setOpen(actions.hidden), {
+      focus: `actions-${row.id}`,
+      values: { name: row.name },
+      iconOnly: true,
+    });
+    const glyph = node('span', '⋯');
+    glyph.setAttribute('aria-hidden', 'true');
+    opener.append(glyph);
+    actions.id = `${row.id}-actions`;
+    opener.setAttribute('aria-controls', actions.id);
+    menu.append(opener, actions);
+    function setOpen(open) {
+      actions.hidden = !open;
+      opener.setAttribute('aria-expanded', String(open));
+    }
+    setOpen(false);
+    menu.addEventListener('focusout', (event) => {
+      if (!menu.contains(event.relatedTarget)) setOpen(false);
+    });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || actions.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      opener.focus();
+      setOpen(false);
+    });
+    actions.addEventListener(
+      'click',
+      (event) => {
+        if (!event.target.closest('button')) return;
+        opener.focus({ preventScroll: true });
+        setOpen(false);
+      },
+      { capture: true },
+    );
+    return menu;
   }
 
   function meterRow(state, row, meter) {
@@ -1078,10 +1241,17 @@ export function mountMeterConfigEditor({
                 return null;
               },
             }),
-          { label: t('renameNamed', { name: meter.label }), focus: `rename-${meter.id}` },
+          {
+            label: t('renameNamed', { name: meter.label }),
+            focus: `rename-${meter.id}`,
+            icon: 'pencil',
+            iconOnly: true,
+          },
         ),
         button('editRatio', () => meterForm(item, state, row, meter), {
           focus: `ratio-${meter.id}`,
+          icon: 'calculator',
+          iconOnly: true,
         }),
       );
     }
@@ -1089,6 +1259,8 @@ export function mountMeterConfigEditor({
       actions.append(
         button(meter.archived ? 'restore' : 'archive', () => lifecycle(state, row, meter), {
           focus: `lifecycle-${meter.id}`,
+          icon: meter.archived ? 'history' : 'archive',
+          iconOnly: true,
         }),
       );
     line.append(actions);
@@ -1243,7 +1415,9 @@ export function mountMeterConfigEditor({
   function installReorder(group, commit) {
     const findHandle = (event) => {
       const control = event.target.closest('.mc-handle');
-      return control?.closest('[data-mc-item]')?.parentElement === group ? control : null;
+      return !control?.disabled && control?.closest('[data-mc-item]')?.parentElement === group
+        ? control
+        : null;
     };
     group.addEventListener('pointerdown', (event) => {
       const control = findHandle(event);

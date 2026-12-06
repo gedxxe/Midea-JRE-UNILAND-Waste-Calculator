@@ -120,8 +120,28 @@ async function open(page) {
   await expect(editor(page)).toHaveCSS('display', 'flex');
 }
 
+async function openBuiltin(page) {
+  await page.evaluate((fixture) => {
+    window.fixture = fixture;
+    window.useOfficialCatalog = true;
+  }, builtin);
+  await page.getByRole('button', { name: 'Edit configuration' }).click();
+  await expect(card(page, 'Total')).toBeVisible();
+}
+
+async function openMeters(equipment) {
+  const summary = equipment.locator('.mc-meter-summary');
+  if ((await summary.getAttribute('aria-expanded')) === 'false') await summary.click();
+  await expect(summary).toHaveAttribute('aria-expanded', 'true');
+}
+
+async function equipmentAction(equipment, name, action) {
+  await equipment.getByRole('button', { name: `Actions for ${name}` }).click();
+  await equipment.getByRole('button', { name: action, exact: true }).click();
+}
+
 async function renameWarehouse(page, name) {
-  await card(page, 'Warehouse').getByRole('button', { name: 'Rename Warehouse' }).click();
+  await equipmentAction(card(page, 'Warehouse'), 'Warehouse', 'Rename Warehouse');
   const input = card(page, 'Warehouse').getByRole('textbox', { name: 'Rename' });
   await input.fill(name);
   await input.press('Enter');
@@ -145,9 +165,11 @@ async function submitReview(review) {
 
 test('renames equipment and meters, edits notes, and keeps independent factory drafts', async ({
   page,
-}, info) => {
+}) => {
   await open(page);
-  await expect(editor(page)).toContainText('Current version 0');
+  await expect(editor(page)).toContainText('Built-in configuration (version 0)');
+  await expect(editor(page)).not.toContainText('Effective from');
+  await equipmentAction(card(page, 'Main Total'), 'Main Total', 'Show equipment details');
   await expect(editor(page)).toContainText('Locked. This equipment supplies the report total.');
   await expect(editor(page).locator('.mc-body')).toHaveJSProperty('scrollLeft', 0);
   expect(
@@ -155,9 +177,9 @@ test('renames equipment and meters, edits notes, and keeps independent factory d
       .locator('.mc-body')
       .evaluate((item) => item.scrollWidth <= item.clientWidth),
   ).toBe(true);
-  await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-list.png') });
   await renameWarehouse(page, 'Warehouse North');
   const warehouse = card(page, 'Warehouse North');
+  await openMeters(warehouse);
   await warehouse.getByRole('button', { name: 'Rename Meter 1' }).click();
   const meterName = warehouse.getByRole('textbox', { name: 'Meter name' });
   await meterName.fill('Not applied');
@@ -167,7 +189,7 @@ test('renames equipment and meters, edits notes, and keeps independent factory d
   await meterName.fill('Intake feeder');
   await meterName.press('Enter');
   await expect(warehouse.getByRole('button', { name: 'Rename Intake feeder' })).toBeVisible();
-  await warehouse.getByRole('button', { name: 'Edit notes' }).click();
+  await equipmentAction(warehouse, 'Warehouse North', 'Edit notes');
   await warehouse.getByLabel('Notes (optional)').fill('A line of notes\nA second line');
   await warehouse.getByRole('button', { name: 'Save', exact: true }).click();
   await warehouse.getByRole('button', { name: 'Show full notes' }).click();
@@ -189,6 +211,9 @@ test('adds meters through both equipment choices and validates Direct and custom
   await search.press('ArrowDown');
   await search.press('Enter');
   await editor(page).locator('.mc-add').getByRole('button', { name: 'Save' }).click();
+  await expect(card(page, 'Office').locator('.mc-meter-summary')).toHaveAccessibleName(
+    '2 meters: Direct, Direct',
+  );
   await expect(card(page, 'Office').locator('.mc-chip')).toHaveText(['Direct', 'Direct']);
   await add.click();
   await search.fill('Compressor Room');
@@ -203,7 +228,7 @@ test('adds meters through both equipment choices and validates Direct and custom
   await form.getByRole('button', { name: 'Save' }).click();
   const compressor = card(page, 'Compressor Room');
   await expect(compressor).toContainText('x0.16');
-  await compressor.getByRole('button', { name: 'Add meter' }).click();
+  await equipmentAction(compressor, 'Compressor Room', 'Add meter');
   await compressor.getByRole('radio', { name: 'Custom' }).check();
   await compressor.getByLabel('Multiplier').fill('40');
   await compressor.getByRole('button', { name: 'Save' }).click();
@@ -217,6 +242,7 @@ test('adds meters through both equipment choices and validates Direct and custom
 test('archives and restores without deleting and blocks a legacy dependency', async ({ page }) => {
   await open(page);
   const warehouse = card(page, 'Warehouse');
+  await openMeters(warehouse);
   await warehouse.locator('.mc-meter').first().getByRole('button', { name: 'Archive' }).click();
   await expect(editor(page)).toContainText('This item is required by an existing report rule.');
   await warehouse.locator('.mc-meter').last().getByRole('button', { name: 'Archive' }).click();
@@ -225,7 +251,7 @@ test('archives and restores without deleting and blocks a legacy dependency', as
   await warehouse.getByRole('button', { name: 'Restore' }).click();
   await expect(warehouse.locator('.mc-chip')).toHaveText(['Direct', 'x40']);
   const office = card(page, 'Office');
-  await office.locator(':scope > .mc-actions').getByRole('button', { name: 'Archive' }).click();
+  await equipmentAction(office, 'Office', 'Archive');
   await expect(rows(page)).toHaveText(['Warehouse', 'Main Total']);
   await editor(page).locator('.mc-panel > .mc-archived > summary').click();
   await office.getByRole('button', { name: 'Restore' }).click();
@@ -235,16 +261,17 @@ test('archives and restores without deleting and blocks a legacy dependency', as
 test('reorders equipment using real pointer input and captures an in-flight transform', async ({
   page,
 }, info) => {
-  await open(page);
-  const warehouse = card(page, 'Warehouse');
-  const officeHandle = card(page, 'Office').getByRole('button', { name: 'Reorder Office' });
-  await officeHandle.scrollIntoViewIfNeeded();
-  const handleBox = await officeHandle.boundingBox();
-  const targetBox = await warehouse.boundingBox();
+  await openBuiltin(page);
+  const initialOrder = await rows(page).allTextContents();
+  const indoor = card(page, 'Indoor');
+  const outdoorHandle = card(page, 'Outdoor').getByRole('button', { name: 'Reorder Outdoor' });
+  await outdoorHandle.scrollIntoViewIfNeeded();
+  const handleBox = await outdoorHandle.boundingBox();
+  const targetBox = await indoor.boundingBox();
   const bodyBox = await editor(page).locator('.mc-body').boundingBox();
   const x = Math.round(handleBox.x + handleBox.width / 2);
   const start = Math.round(handleBox.y + handleBox.height / 2);
-  const end = Math.round(Math.max(bodyBox.y + 55, targetBox.y + 36));
+  const end = Math.round(Math.max(bodyBox.y + 55, targetBox.y + 6));
   const touch = info.project.name === 'mobile' ? await page.context().newCDPSession(page) : null;
   const point = (y) => [{ x, y, id: 1 }];
   if (touch) {
@@ -256,14 +283,16 @@ test('reorders equipment using real pointer input and captures an in-flight tran
     await page.mouse.move(x, end);
   }
   await expect
-    .poll(() => warehouse.evaluate((element) => getComputedStyle(element).transform))
+    .poll(() => indoor.evaluate((element) => getComputedStyle(element).transform))
     .not.toBe('none');
   await expect(editor(page).locator('.mc-lift')).toHaveCount(1);
   await page.screenshot({ path: join(screenshots, info.project.name, 'mid-drag.png') });
   if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.mouse.up();
-  await expect(rows(page)).toHaveText(['Office', 'Warehouse', 'Main Total']);
-  await expect(editor(page).getByRole('status')).toContainText('Dropped Office, position 1 of 3.');
+  await expect(rows(page)).toHaveText(['Total', 'Outdoor', 'Indoor', ...initialOrder.slice(3)]);
+  await expect(editor(page).getByRole('status')).toContainText(
+    'Dropped Outdoor, position 2 of 32.',
+  );
 });
 
 test('keyboard reorders meters, cancels on Escape, and respects reduced motion and motion off', async ({
@@ -272,11 +301,15 @@ test('keyboard reorders meters, cancels on Escape, and respects reduced motion a
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   const warehouse = card(page, 'Warehouse');
+  await openMeters(warehouse);
   const handle = warehouse.getByRole('button', { name: 'Reorder Meter 2' });
   await handle.focus();
   await handle.press('Space');
   await handle.press('ArrowUp');
   await expect(warehouse.locator('.mc-chip')).toHaveText(['x40', 'Direct']);
+  await expect(warehouse.locator('.mc-meter-summary')).toHaveAccessibleName(
+    '2 meters: x40, Direct',
+  );
   await expect(warehouse.locator('.mc-lift')).toHaveCSS('transform', 'none');
   await handle.press('Escape');
   await expect(warehouse.locator('.mc-chip')).toHaveText(['Direct', 'x40']);
@@ -402,12 +435,9 @@ test('prevents non-editor access and clears drafts and password dialogs on accou
 test('uses the built-in catalog and shared validator for a live ratio warning and a real diff', async ({
   page,
 }) => {
-  await page.evaluate((fixture) => {
-    window.fixture = fixture;
-    window.useOfficialCatalog = true;
-  }, builtin);
-  await page.getByRole('button', { name: 'Edit configuration' }).click();
+  await openBuiltin(page);
   const total = card(page, 'Total');
+  await openMeters(total);
   await total.getByRole('button', { name: 'Edit ratio' }).click();
   await total.getByRole('radio', { name: 'Custom' }).check();
   await total.getByLabel('Multiplier').fill('-2');
@@ -428,4 +458,69 @@ test('uses the built-in catalog and shared validator for a live ratio warning an
   await expect(review).toContainText('A changed meter ratio affects an existing report rule.');
   await submitReview(review);
   await expect(editor(page)).toContainText('Version 1 published.');
+});
+
+test('fits the real JRE catalog, filters by name, and expands meter rows on demand', async ({
+  page,
+}, info) => {
+  await openBuiltin(page);
+  const list = editor(page).locator('.mc-equipment-list');
+  const summaries = list.locator('.mc-meter-summary');
+  await expect(rows(page)).toHaveCount(32);
+  await expect(list.locator('.mc-meter')).toHaveCount(63);
+  await expect(list.locator('.mc-meter:visible')).toHaveCount(0);
+  const density = await list.evaluate((element) => {
+    const viewport = element.closest('.mc-body');
+    const bounds = viewport.getBoundingClientRect();
+    return {
+      visible: [...element.children].filter((item) => {
+        const card = item.getBoundingClientRect();
+        return card.top >= bounds.top && card.bottom <= bounds.bottom;
+      }).length,
+      overflow: viewport.scrollWidth > viewport.clientWidth,
+    };
+  });
+  expect(density.overflow).toBe(false);
+  expect(density.visible).toBeGreaterThanOrEqual(info.project.name === 'mobile' ? 8 : 10);
+  await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-list.png') });
+  const indoor = card(page, 'Indoor');
+  await openMeters(indoor);
+  await expect(indoor.locator('.mc-meter:visible')).toHaveCount(2);
+  await expect(list.locator('.mc-meter-summary[aria-expanded=true]')).toHaveCount(1);
+  const meter = indoor.locator('.mc-meter').first();
+  expect((await meter.boundingBox()).height).toBeLessThanOrEqual(46);
+  if (info.project.name === 'mobile') {
+    const edit = await meter.getByRole('button', { name: 'Edit ratio' }).boundingBox();
+    expect(edit.width).toBeGreaterThanOrEqual(44);
+    expect(edit.height).toBeGreaterThanOrEqual(44);
+  }
+  await page.screenshot({ path: join(screenshots, info.project.name, 'equipment-expanded.png') });
+  const search = editor(page).getByRole('searchbox', { name: 'Filter equipment by name' });
+  await search.fill('ouTdoor');
+  await expect(list.locator('.mc-card:visible h4')).toHaveText('Outdoor');
+  await expect(list.getByRole('button', { name: 'Reorder Outdoor' })).toBeDisabled();
+  await editor(page).getByRole('button', { name: 'Expand all' }).click();
+  await expect(card(page, 'Outdoor').locator('.mc-meter:visible')).toHaveCount(3);
+  await editor(page).getByRole('button', { name: 'Collapse all' }).click();
+  await expect(list.locator('.mc-meter:visible')).toHaveCount(0);
+  await search.fill('no match example');
+  await expect(editor(page).getByText('No matching equipment.')).toBeVisible();
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(list.getByRole('button', { name: 'Reorder Outdoor' })).toBeEnabled();
+  await editor(page).getByRole('button', { name: 'Expand all' }).click();
+  await expect(summaries).toHaveCount(32);
+  await expect(list.locator('.mc-meter:visible')).toHaveCount(63);
+  await editor(page).getByRole('button', { name: 'Collapse all' }).click();
+  await expect(list.locator('.mc-meter:visible')).toHaveCount(0);
+  const menu = indoor.getByRole('button', { name: 'Actions for Indoor' });
+  await menu.focus();
+  await menu.press('Enter');
+  const rename = indoor.getByRole('button', { name: 'Rename Indoor' });
+  await expect(rename).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(rename).toBeFocused();
+  await rename.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(rename).toBeHidden();
 });

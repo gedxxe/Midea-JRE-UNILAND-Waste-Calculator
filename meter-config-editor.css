@@ -173,8 +173,7 @@
 .mc-actions,
 .mc-section-head,
 .mc-letters,
-.mc-meter-line,
-.mc-card-title > div {
+.mc-meter-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -183,7 +182,7 @@
 
 .mc-tabs {
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .mc-tabs [aria-pressed='true'],
@@ -195,13 +194,30 @@
 
 .mc-panel {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 .mc-list {
   display: grid;
   gap: 8px;
   min-width: 0;
+}
+
+.mc-equipment-list {
+  gap: 4px;
+}
+
+.mc-equipment-toolbar .mc-equipment-search {
+  flex: 1 1 200px;
+}
+
+.mc-filter-message {
+  color: var(--panel-help, #586a81);
+  font-size: 0.8125rem;
+}
+
+.mc-add-workspace:empty {
+  display: none;
 }
 
 .mc-card,
@@ -213,6 +229,11 @@
   border-radius: 16px;
   padding: 12px;
   background: var(--surface, #fff);
+}
+
+.mc-card {
+  padding: 4px 8px;
+  border-radius: 12px;
 }
 
 .mc-card,
@@ -251,23 +272,35 @@
 }
 
 .mc-card-head {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  display: flex;
+  align-items: center;
   gap: 8px;
-  align-items: start;
+  min-width: 0;
 }
 
-.mc-card-title {
-  grid-column: -2 / -1;
+.mc-card-head .mc-card-title,
+.mc-notes-preview,
+.mc-summary-full,
+.mc-summary-compact > span,
+.mc-meter-name {
   min-width: 0;
-  align-self: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-card-head .mc-card-title {
+  flex: 0 1 auto;
+  max-width: 32%;
+  font-size: 0.9375rem;
 }
 
 .mc-number {
-  align-self: start;
-  padding-top: 10px;
+  flex: 0 0 2ch;
+  text-align: end;
   color: var(--panel-help, #586a81);
   font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
 }
 
 .mc-editor .mc-handle {
@@ -287,22 +320,108 @@
   background: radial-gradient(circle, currentColor 1.25px, transparent 1.65px) 0 0 / 7px 6px;
 }
 
-.mc-notes {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mc-notes-preview {
+  flex: 1 2 auto;
+  color: var(--panel-help, #586a81);
+  font-size: 0.8125rem;
 }
 
-.mc-notes.mc-expanded {
+.mc-card-info {
+  margin: 4px 0 4px 40px;
+  padding: 4px 8px;
+  border-inline-start: 2px solid var(--border, #dbe4f0);
+}
+
+.mc-notes {
   white-space: pre-wrap;
 }
 
-.mc-editor .mc-note-toggle {
-  padding-inline: 0;
+.mc-editor :is(.mc-card-head, .mc-meter-line) :is(.mc-icon-button, .mc-handle) {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 7px;
+  border-radius: 8px;
+}
+
+.mc-editor .mc-icon-button {
   border-color: transparent;
   background: transparent;
-  color: var(--dark, #194ba9);
+  color: #315276;
+}
+
+.mc-icon-button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.mc-chevron {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.mc-editor .mc-meter-summary {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  min-height: 36px;
+  min-width: 0;
+  max-width: 44%;
+  margin-inline-start: auto;
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+  color: #194ba9;
+  border-color: #d3dff1;
+  background: #f0f5fe;
+}
+
+.mc-editor .mc-meter-summary[aria-expanded='true'] .mc-chevron {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.mc-summary-compact {
+  display: none;
+}
+
+.mc-action-menu {
+  flex: none;
+  position: relative;
+}
+
+.mc-editor .mc-action-menu .mc-icon-button {
+  font: 600 1.125rem / 1 var(--font-ui, Inter, sans-serif);
+}
+
+.mc-card:has(.mc-action-menu > .mc-icon-button[aria-expanded='true']) {
+  z-index: 4;
+}
+
+.mc-action-menu > .mc-actions:not([hidden]) {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  top: 100%;
+  display: grid;
+  gap: 0;
+  width: max-content;
+  max-width: min(240px, 75vw);
+  padding: 4px;
+  border: 1px solid var(--border, #dbe4f0);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  box-shadow: 0 10px 26px #1d2e4629;
+}
+
+.mc-editor .mc-action-menu > .mc-actions > button {
+  justify-content: flex-start;
+  text-align: start;
 }
 
 .mc-lock {
@@ -314,6 +433,7 @@
 
 .mc-unit,
 .mc-chip {
+  flex: none;
   display: inline-block;
   border: 1px solid var(--border, #dbe4f0);
   border-radius: 999px;
@@ -325,21 +445,35 @@
 .mc-meter {
   border: 1px solid var(--border, #dbe4f0);
   border-radius: 12px;
-  padding: 4px 8px;
+  padding: 2px 4px;
   background: var(--inset, #f6f9fe);
 }
 
-.mc-meter-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.mc-meter-line {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.mc-meter-line .mc-meter-name {
+  flex: 0 1 auto;
+  font-size: 0.875rem;
 }
 
 .mc-meter-line > .mc-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
   margin-inline-start: auto;
 }
 
-.mc-card > .mc-actions,
-.mc-meters,
+.mc-meter-panel {
+  margin: 4px 0 4px 40px;
+}
+
+.mc-meters {
+  gap: 4px;
+}
+
 .mc-archived {
   margin-top: 8px;
 }
@@ -389,6 +523,10 @@
   align-items: end;
   gap: 8px;
   margin-block: 8px;
+}
+
+.mc-card > .mc-inline {
+  margin-inline-start: 40px;
 }
 
 .mc-add > div:not(.mc-options):empty {
@@ -647,9 +785,81 @@
     grid-template-columns: auto 2em minmax(0, 1fr);
   }
 
-  .mc-meter-line > .mc-actions {
-    flex: 1 0 100%;
-    margin: 0;
+  .mc-card {
+    padding: 2px 4px;
+  }
+
+  .mc-card-head {
+    gap: 4px;
+  }
+
+  .mc-card-head .mc-card-title {
+    flex: 1 1 64px;
+    max-width: none;
+  }
+
+  .mc-card-head .mc-notes-preview {
+    flex: 0 2 16px;
+  }
+
+  .mc-notes-preview:empty {
+    display: none;
+  }
+
+  .mc-editor :is(.mc-card-head, .mc-meter-line) :is(.mc-icon-button, .mc-handle) {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 11px;
+  }
+
+  .mc-editor .mc-meter-summary {
+    flex: 0 2 auto;
+    min-height: 44px;
+    max-width: 88px;
+    gap: 2px;
+    padding-inline: 4px;
+  }
+
+  .mc-editor .mc-summary-full {
+    display: none;
+  }
+
+  .mc-summary-compact {
+    display: grid;
+    text-align: start;
+    font-size: 0.75rem;
+    min-width: 0;
+  }
+
+  .mc-summary-compact > span:nth-child(2) {
+    font-size: 0.6875rem;
+  }
+
+  .mc-meter {
+    padding-block: 0;
+  }
+
+  .mc-meter-panel,
+  .mc-card-info,
+  .mc-card > .mc-inline {
+    margin-inline-start: 4px;
+  }
+
+  .mc-equipment-toolbar .mc-equipment-search {
+    flex-basis: 100%;
+  }
+
+  .mc-editor .mc-equipment-toolbar button {
+    padding-inline: 8px;
+  }
+
+  .mc-equipment-toolbar button > svg {
+    display: none;
+  }
+
+  .mc-metadata > strong {
+    text-wrap: balance;
   }
 }
 
