@@ -361,13 +361,15 @@ test('preserves a draft when a conflicting publish requires reloading the head',
   const review = await prepareReview(page);
   await submitReview(review);
   await expect(editor(page)).toContainText('A newer version was published.');
-  await editor(page).getByRole('button', { name: 'Reload latest version' }).click();
+  const reload = editor(page).getByRole('button', { name: 'Reload latest version' });
+  await expect(reload).toBeFocused();
+  await reload.press('Enter');
   await expect(editor(page)).toContainText('Current version 1');
   await expect(editor(page)).toContainText('Test editor');
   await expect(card(page, 'Warehouse North')).toBeVisible();
   await expect(card(page, 'Office')).toContainText('Latest Office note');
   await expect(editor(page).getByLabel('Effective date')).toHaveValue('2026-12-12');
-  await expect(editor(page).getByRole('button', { name: 'Review and submit' })).toBeEnabled();
+  await expect(editor(page).getByRole('button', { name: 'Review and submit' })).toBeFocused();
 });
 
 test('prevents non-editor access and clears drafts and password dialogs on account change', async ({

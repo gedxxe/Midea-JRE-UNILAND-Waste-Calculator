@@ -159,8 +159,10 @@ export function mountMeterConfigEditor({
     return false;
   };
   const isCurrent = (token) => dialog && request === token && stillAuthorized();
-  const focus = (key) =>
-    dialog?.querySelector(`[data-mc-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  const focus = (key, scroll = false) =>
+    dialog
+      ?.querySelector(`[data-mc-focus="${CSS.escape(key)}"]`)
+      ?.focus({ preventScroll: !scroll });
 
   function close() {
     clearInterval(watch);
@@ -314,11 +316,13 @@ export function mountMeterConfigEditor({
       if (!isCurrent(token)) return;
       loadFailed = drafts.size === 0;
       status('unavailable', true);
-      feedback.append(button('retry', () => loadCatalog(reload)));
+      feedback.append(button('retry', () => loadCatalog(reload), { focus: 'retry' }));
     } finally {
       if (isCurrent(token)) {
         request = null;
         render();
+        if (loadFailed) focus('retry');
+        else if (reload) focus(activeDraft()?.conflict ? 'reload' : 'review');
       }
     }
   }
@@ -394,7 +398,7 @@ export function mountMeterConfigEditor({
     const top = body.scrollTop;
     render();
     body.scrollTop = top;
-    if (focusKey) focus(focusKey);
+    if (focusKey) focus(focusKey, true);
   }
 
   function field(container, key, input) {
@@ -1450,7 +1454,7 @@ export function mountMeterConfigEditor({
 
   function showConflict(message = 'conflict') {
     status(message, true);
-    feedback.append(button('reload', () => loadCatalog(true)));
+    feedback.append(button('reload', () => loadCatalog(true), { focus: 'reload' }));
   }
 
   function messageFor(issue) {
@@ -1647,7 +1651,8 @@ export function mountMeterConfigEditor({
         const scroll = body.scrollTop;
         render();
         body.scrollTop = scroll;
-        if (!state.conflict && state.count) focus('review');
+        if (state.conflict) focus('reload');
+        else if (state.count) focus('review');
       }
     }
   }
