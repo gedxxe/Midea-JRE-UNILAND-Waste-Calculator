@@ -290,6 +290,53 @@ test('public projections omit seeded notes while authenticated catalog pages inc
   assert.equal((await call(path, { headers })).status, 401);
 });
 
+test('only the editor versions page includes publication metadata', async () => {
+  const path = '/api/users?meterConfig=versions&factory=JRE';
+  const privileged = await call(path, { auth: editor });
+  assert.equal(privileged.status, 200);
+  const [builtin, published] = privileged.value.versions;
+  assert.equal(builtin.version, 0);
+  assert.equal(Object.hasOwn(builtin, 'author'), false);
+  assert.equal(Object.hasOwn(builtin, 'reason'), false);
+  const { author, reason, ...ordinaryVersion } = published;
+  assert.equal(author, 'power-engineer');
+  assert.equal(reason, proposal().reason);
+  assert.equal(ordinaryVersion.version, 1);
+
+  const headers = { 'If-None-Match': privileged.headers.get('etag') };
+  assert.equal((await call(path, { auth: editor, headers })).status, 304);
+  for (const auth of [operator, otherAdmin]) {
+    const ordinary = await call(path, { auth, headers });
+    assert.equal(ordinary.status, 200);
+    assert.notEqual(ordinary.headers.get('etag'), privileged.headers.get('etag'));
+    assert.deepEqual(ordinary.value.versions, [builtin, ordinaryVersion]);
+    assert.deepEqual(Object.keys(ordinary.value.versions[1]).sort(), [
+      'document',
+      'documentHash',
+      'effectiveFrom',
+      'factory',
+      'version',
+    ]);
+  }
+
+  const effective = '&at=' + encodeURIComponent(at);
+  const resolved = await call('/api/users?meterConfig=resolved' + effective, { auth: editor });
+  assert.equal(resolved.status, 200);
+  assert.deepEqual(resolved.value.configs.JRE, ordinaryVersion);
+  const publicPath = '/api/users?meterConfig=public' + effective;
+  const anonymous = await call(publicPath);
+  const withSession = await call(publicPath, { auth: editor });
+  assert.equal(anonymous.status, 200);
+  assert.equal(withSession.status, 200);
+  assert.deepEqual(withSession.value, anonymous.value);
+  assert.equal(withSession.headers.get('etag'), anonymous.headers.get('etag'));
+  noNotes(anonymous.value);
+  for (const config of Object.values(anonymous.value.configs)) {
+    assert.equal(Object.hasOwn(config, 'author'), false);
+    assert.equal(Object.hasOwn(config, 'reason'), false);
+  }
+});
+
 test('an unauthorized editor, wrong password and stale base get audited and do not publish', async () => {
   for (const actor of [otherAdmin, operator])
     assert.equal((await publish(proposal(), actor)).status, 403);
@@ -405,7 +452,7 @@ test('the public route removes notes for positive versions from both factories',
       effectiveFrom: at,
       baseVersion: 0,
       reason: 'Synthetic configuration',
-      authorId: editor['X-Meter-User'],
+      authorId: otherAdmin['X-Meter-User'],
     }),
   );
   const publicResponse = await call('/api/users?meterConfig=public&at=' + encodeURIComponent(at));
@@ -417,4 +464,10 @@ test('the public route removes notes for positive versions from both factories',
     auth: operator,
   });
   assert.equal(signedIn.value.versions.at(-1).document.rows[0].notes, note);
+  const editorPage = await call('/api/users?meterConfig=versions&factory=UNILAND', {
+    auth: editor,
+  });
+  assert.equal(editorPage.status, 200);
+  assert.equal(editorPage.value.versions.at(-1).author, 'other-admin');
+  assert.equal(editorPage.value.versions.at(-1).reason, 'Synthetic configuration');
 });

@@ -2,7 +2,11 @@ import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } fro
 import { getPool } from './db.js';
 import { clientAddress, limit, readToken, requireUser } from './auth.js';
 import { tokenHash } from './password.js';
-import { assertMeterConfigEditor, withMeterConfigPublish } from './meter-config-auth.js';
+import {
+  assertMeterConfigEditor,
+  isMeterConfigEditor,
+  withMeterConfigPublish,
+} from './meter-config-auth.js';
 import { publicMeterConfigProjection, validateMeterConfig } from './meter-config-model.js';
 import {
   auditMeterConfig,
@@ -11,6 +15,7 @@ import {
   factories,
   insertMeterConfigVersion,
   loadMeterConfigCatalog,
+  loadMeterConfigPublicationMetadata,
   lockMeterConfig,
   meterConfigHash,
   meterConfigTablesExist,
@@ -56,7 +61,7 @@ function cached(req, res, body, anonymous) {
   res.end(json);
 }
 
-function versionsResponse(catalog, params) {
+async function versionsResponse(catalog, params, editorDb) {
   requireParams(params, ['meterConfig', 'factory', 'after', 'limit', 'catalog']);
   const heads = bothFactories((factory) => catalog.versions[factory].at(-1));
   const tag = meterConfigHash([
@@ -87,7 +92,15 @@ function versionsResponse(catalog, params) {
   if (after > 2147483647 || pageSize < 1 || pageSize > 20) fail(400, 'INVALID_INPUT');
   if (requestedTag !== null && requestedTag !== tag) fail(409, 'METER_CONFIG_CHANGED');
   const candidates = catalog.versions[factory].filter((config) => config.version > after);
-  const versions = candidates.slice(0, pageSize);
+  let versions = candidates.slice(0, pageSize);
+  if (editorDb) {
+    const metadata = await loadMeterConfigPublicationMetadata(
+      editorDb,
+      factory,
+      versions.filter((config) => config.version > 0).map((config) => config.version),
+    );
+    versions = versions.map((config) => ({ ...config, ...metadata.get(config.version) }));
+  }
   return {
     enabled: catalog.enabled,
     catalog: tag,
@@ -232,16 +245,18 @@ export function meterConfigHandler(database = getPool, env = process.env) {
       if (selector !== 'versions') requireParams(params, ['meterConfig', 'at']);
       if (!validMeterConfigTime(at)) fail(400, 'INVALID_INPUT');
       const db = !anonymous || env.METER_CONFIG_ENABLED === 'true' ? database() : null;
+      let editorDb;
       if (!anonymous) {
         const user = await requireUser(db, req, appOrigin(env));
         await limit(db, 'meter-config:read:' + user.id, 180, env);
+        if (selector === 'versions' && isMeterConfigEditor(user)) editorDb = db;
       }
       const catalog = await loadMeterConfigCatalog(db, env);
       if (anonymous && catalog.enabled)
         await limit(db, 'meter-config:public:' + clientAddress(req, env), 120, env);
       const body =
         selector === 'versions'
-          ? versionsResponse(catalog, params)
+          ? await versionsResponse(catalog, params, editorDb)
           : {
               enabled: catalog.enabled,
               configs: bothFactories((factory) => {
