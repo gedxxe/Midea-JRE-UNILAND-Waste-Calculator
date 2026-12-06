@@ -102,6 +102,8 @@ for (const file of PUBLIC_FILES) {
 // power-engineer opens it, so other sessions never download it. Measured total 1,585,123.
 // v0.12.1 keeps the editor entry visible while the catalog loads and shows a notice with an
 // Apply button when a saved draft predates the version in force (measured 1,588,889).
-assert.ok(size < 1589500, `Static assets grew to ${size} bytes; review the footprint.`);
+// v0.12.2 adopts the version in force automatically, gates the table while the catalog loads,
+// retries the catalog and times IoT freshness by server receipt.
+assert.ok(size < 1592500, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

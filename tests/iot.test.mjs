@@ -605,6 +605,18 @@ test('gas live display keeps the newest accepted sample across missing or out-of
   assert.equal(retainGasSample(first, next), next);
   assert.equal(retainGasSample(next, null), next);
   assert.equal(retainGasSample(next, first), next);
+  // A device clock stepped back keeps updating: the later server receipt wins.
+  const shown = { ...next, received_at: '2026-12-04T12:00:03Z' };
+  const corrected = {
+    captured_at: '2026-12-04T11:59:00Z',
+    received_at: '2026-12-04T12:00:05Z',
+    readings: { standard_flow_nm3h: '30.00' },
+  };
+  assert.equal(retainGasSample(shown, corrected), corrected);
+  assert.equal(
+    retainGasSample(corrected, { ...shown, received_at: '2026-12-04T12:00:01Z' }),
+    corrected,
+  );
 });
 
 test('gas watch accepts exactly one supported range with a device ID', async () => {
@@ -877,4 +889,24 @@ test('gas gauge scale ignores repeated captures, invalid values and broken seque
   const frozen = JSON.stringify(input);
   nextGaugeScale(input, { value: 80, at: 1000 });
   assert.equal(JSON.stringify(input), frozen);
+});
+
+test('telemetry follows the device clock within five minutes, reset clocks are rejected', () => {
+  const now = Date.parse('2026-11-05T02:00:00Z');
+  const telemetry = { ...event(), event_type: 'telemetry' };
+  delete telemetry.started_at;
+  delete telemetry.scheduled_at;
+  const at = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
+  // Device clock behind or ahead of the server by a few seconds up to almost five minutes.
+  for (const offset of [-120000, -2000, 0, 2000, 240000])
+    assert.equal(
+      validateEvent({ ...telemetry, captured_at: at(now + offset) }, now).captured_at,
+      at(now + offset),
+    );
+  assert.throws(() => validateEvent({ ...telemetry, captured_at: at(now + 301000) }, now));
+  for (const stamp of ['2000-01-01T00:00:05Z', '2023-12-31T23:59:59Z'])
+    assert.throws(() => validateEvent({ ...telemetry, captured_at: stamp }, now));
+  // A checkpoint keeps the slot the device scheduled, independent of the server clock.
+  const checkpoint = event();
+  assert.equal(validateEvent(checkpoint, now + 240000).scheduled_at, checkpoint.scheduled_at);
 });

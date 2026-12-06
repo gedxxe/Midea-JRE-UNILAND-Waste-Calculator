@@ -493,20 +493,25 @@ meterConfigButton.addEventListener('click', async () => {
     if (owner === accountUser) toast(t('meterConfigLoading'));
   }
 });
-// A stored draft keeps the configuration it was saved with until someone applies the
-// version now in force for its period. Say so above the table instead of silently
-// showing the older layout.
-const meterConfigNotice = document.createElement('div');
-meterConfigNotice.className = 'notice meter-config-notice';
-meterConfigNotice.setAttribute('role', 'status');
-meterConfigNotice.hidden = true;
-const meterConfigNoticeText = document.createElement('span');
-const meterConfigApplyButton = document.createElement('button');
-meterConfigApplyButton.type = 'button';
-meterConfigApplyButton.className = 'button secondary';
-meterConfigApplyButton.id = 'apply-meter-config';
-meterConfigNotice.append(meterConfigNoticeText, meterConfigApplyButton);
-$('meter-table').closest('.table-scroll').before(meterConfigNotice);
+// Signed-in tables wait for the published catalog, then always show the configuration
+// in force for the period start. A saved draft from an older version is remapped by
+// meter id automatically (readings kept, archived values kept hidden), so nobody has
+// to notice or confirm anything.
+const meterConfigStatus = document.createElement('div');
+meterConfigStatus.className = 'notice meter-config-status';
+meterConfigStatus.setAttribute('role', 'status');
+meterConfigStatus.hidden = true;
+$('meter-table').closest('.table-scroll').before(meterConfigStatus);
+let adoptingMeterConfig = false;
+function meterConfigPending() {
+  return versionAware() && !meterConfig.isReady();
+}
+function renderMeterConfigStatus() {
+  const loading = meterConfigPending();
+  document.body.classList.toggle('meter-config-loading', loading);
+  meterConfigStatus.hidden = !loading;
+  if (loading) meterConfigStatus.textContent = t('meterConfigCatalogLoading');
+}
 function pendingMeterConfig() {
   if (!versionAware() || !meterConfig.isReady()) return null;
   try {
@@ -516,23 +521,46 @@ function pendingMeterConfig() {
     return null;
   }
 }
-function renderMeterConfigNotice() {
-  const review = pendingMeterConfig();
-  meterConfigNotice.hidden = !review;
-  if (!review) return;
-  meterConfigNoticeText.textContent = t('meterConfigPending', { version: review.target.version });
-  meterConfigApplyButton.textContent = t('meterConfigApply', { version: review.target.version });
+// Remap one draft to the version in force for its own start, or return null.
+function adoptedDraft(draft) {
+  if (!draft?.plantKey || !versionAware() || !meterConfig.isReady()) return null;
+  try {
+    const review = prepareMeterDraftEdit(draft, meterConfig);
+    return review.changed ? review.draft : null;
+  } catch {
+    return null;
+  }
 }
-meterConfigApplyButton.addEventListener('click', () => {
-  const review = pendingMeterConfig();
-  if (!review) return renderMeterConfigNotice();
-  rememberUndo();
-  setCurrent(review.draft);
-  // Rebuild the table for the new layout before results read its nodes.
-  mountPlant();
-  changed();
-  toast(t('meterConfigApplied', { version: review.target.version }));
-});
+// Every daily, After production and Night draft of both plants and every queued period
+// follows the version in force, so navigation, Next day, mode switches and Undo never
+// send an older version that the server would reject.
+function adoptAllMeterConfig() {
+  let count = 0;
+  for (const collection of [drafts, workingHours, nightShifts])
+    for (const key of ['JRE', 'UNILAND']) {
+      const next = adoptedDraft(collection?.[key]);
+      if (next) {
+        collection[key] = next;
+        count++;
+      }
+    }
+  count += autosave?.adoptPeriods?.(adoptedDraft) || 0;
+  return count;
+}
+function adoptMeterConfig() {
+  if (adoptingMeterConfig) return false;
+  const visible = pendingMeterConfig();
+  if (!adoptAllMeterConfig()) return false;
+  adoptingMeterConfig = true;
+  try {
+    mountPlant();
+    changed();
+  } finally {
+    adoptingMeterConfig = false;
+  }
+  if (visible) toast(t('meterConfigApplied', { version: visible.target.version }));
+  return true;
+}
 
 function renderMeterConfigControl() {
   if (!meterConfigButton.getAttribute('aria-busy'))
@@ -549,35 +577,40 @@ function reviewMeterEdit(draft = current()) {
     toast(t('meterConfigLoading'));
     return false;
   }
-  if (navigator.onLine && meterConfig.needsEditRevalidation()) {
-    void meterConfig.refresh();
-    toast(t('meterConfigRefreshing'));
-    return false;
-  }
+  // Revalidate in the background; a stale writer still gets a server 409 and a reload.
   void meterConfig.refresh();
   try {
-    const review = prepareMeterDraftEdit(draft, meterConfig);
-    return !review.changed || confirm(t('meterConfigReview', { version: review.target.version }))
-      ? review
-      : false;
+    return prepareMeterDraftEdit(draft, meterConfig);
   } catch {
     toast(t('error_METER_CONFIG_CHANGED'));
     return false;
   }
 }
 
+let catalogRetry = 0;
+let catalogRetryTimer;
 function loadAccountMeterConfig(user) {
   if (catalogStartup) return;
+  clearTimeout(catalogRetryTimer);
   catalogStartup = meterConfig
     .refresh({ force: true })
     .then((ready) => {
       if (accountUser !== user) return;
       if (ready) {
+        catalogRetry = 0;
         graphs?.reset(user);
         autosave?.reset(user);
-      } else toast(t('meterConfigLoading'));
+      } else {
+        // Cold servers can exceed a request timeout: retry 2, 5, 15, 30 s, then every 30 s.
+        const delay = [2000, 5000, 15000][catalogRetry] ?? 30000;
+        catalogRetry++;
+        catalogRetryTimer = setTimeout(() => {
+          if (accountUser === user) loadAccountMeterConfig(user);
+        }, delay);
+        if (catalogRetry === 3) toast(t('meterConfigLoading'));
+      }
       renderMeterConfigControl();
-      renderMeterConfigNotice();
+      mountPlant();
     })
     .finally(() => {
       if (accountUser === user) catalogStartup = null;
@@ -691,10 +724,22 @@ const accounts = createAccounts({
 });
 autosave = createDraftAutosave({
   lookup: lookupMeterConfig,
-  beforeWrite: () => (versionAware() ? meterConfig.refresh() : true),
+  beforeWrite: () => {
+    if (!versionAware()) return true;
+    if (meterConfig.isReady()) {
+      void meterConfig.refresh();
+      return true;
+    }
+    return meterConfig.refresh();
+  },
   canWrite: () => !versionAware() || meterConfig.isReady(),
   versioned: meterConfig.isEnabled,
-  onMeterConflict: () => void meterConfig.refresh({ force: true }),
+  onMeterConflict: async () => {
+    if (!(await meterConfig.refresh({ force: true }))) return null;
+    adoptAllMeterConfig();
+    mountPlant();
+    return adoptedDraft;
+  },
   request: (...args) => accounts.request(...args),
   read: () => ({
     version: 4,
@@ -907,7 +952,8 @@ function mountPlant() {
   table.rebuild();
   workPicker.sync({ preserveDate: keepDateEntry });
   renderResults();
-  renderMeterConfigNotice();
+  renderMeterConfigStatus();
+  if (!adoptingMeterConfig) adoptMeterConfig();
 }
 function renderResults() {
   reports = {

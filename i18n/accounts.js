@@ -1,15 +1,9 @@
 export const accountMessages = {
   meterConfigOpen: ['Meter configuration', '电表配置', 'Konfigurasi meter'],
-  meterConfigPending: [
-    'Meter configuration version {version} applies to this period. This saved draft still uses the layout it was saved with.',
-    '此期间适用电表配置版本 {version}。这份已保存的草稿仍使用保存时的布局。',
-    'Konfigurasi meter versi {version} berlaku untuk periode ini. Draf tersimpan ini masih memakai susunan saat disimpan.',
-  ],
-  meterConfigApply: ['Apply version {version}', '应用版本 {version}', 'Terapkan versi {version}'],
   meterConfigApplied: [
-    'Meter configuration version {version} applied to this period. Readings were kept.',
-    '已对此期间应用电表配置版本 {version}，读数已保留。',
-    'Konfigurasi meter versi {version} diterapkan untuk periode ini. Angka bacaan tetap tersimpan.',
+    'Meter configuration version {version} is now used for this period. Readings were kept.',
+    '此期间现已使用电表配置版本 {version}，读数已保留。',
+    'Periode ini kini memakai konfigurasi meter versi {version}. Angka bacaan tetap tersimpan.',
   ],
   meterConfigCatalogLoading: [
     'Loading meter configuration',

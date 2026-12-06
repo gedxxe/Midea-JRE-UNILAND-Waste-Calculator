@@ -64,7 +64,13 @@ export function gaugeFraction(value, max) {
 // A missing or out-of-order response cannot erase a reading already shown in this view.
 export function retainGasSample(previous, latest) {
   const captured = Date.parse(latest?.captured_at);
-  if (Number.isFinite(captured) && (!previous || captured >= Date.parse(previous.captured_at)))
-    return latest;
-  return previous;
+  if (!Number.isFinite(captured)) return previous;
+  if (!previous) return latest;
+  // Prefer the server receipt order: a device clock stepped back still delivers newer
+  // samples, and an out-of-order reply received earlier must not replace them.
+  const received = Date.parse(latest.received_at);
+  const shown = Date.parse(previous.received_at);
+  if (Number.isFinite(received) && Number.isFinite(shown))
+    return received >= shown ? latest : previous;
+  return captured >= Date.parse(previous.captured_at) ? latest : previous;
 }

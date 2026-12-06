@@ -689,8 +689,10 @@ export function createIotGasView({ request, canRun, getUser }) {
     let pollBackoff = 0;
     function paintAge() {
       const { sample, serverTime, contact, clockStart, interval } = observation;
-      const captured = Date.parse(sample?.captured_at);
-      const elapsed = Math.max(0, (serverTime + performance.now() - clockStart - captured) / 1000);
+      // Age from the server receipt time: a device clock a few seconds off must not make a
+      // fresh sample look stale. Fall back to the device time for older responses.
+      const received = Date.parse(sample?.received_at ?? sample?.captured_at);
+      const elapsed = Math.max(0, (serverTime + performance.now() - clockStart - received) / 1000);
       const stale = elapsed > 3 * interval + 5;
       const now = serverTime + performance.now() - clockStart;
       const silent = stale && now - contact < IOT_GAS_SILENT_CONTACT_SECONDS * 1000;

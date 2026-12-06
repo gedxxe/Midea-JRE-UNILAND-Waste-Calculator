@@ -1,5 +1,9 @@
 import { decimalText, scaledReading } from './numbers.js';
 
+// A device RTC that lost power can restart at 2000. Readings before this date are rejected
+// instead of being filed into a wrong slot; the firmware also refuses clocks before 2024.
+export const IOT_EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
+
 export const IOT_SCHEDULE_WIB = [
   '06:00',
   '06:30',
@@ -177,7 +181,8 @@ export function validateIotEvent(value, now = Date.now()) {
     if (
       !Number.isFinite(ms) ||
       new Date(ms).toISOString() !== text.replace('Z', '.000Z') ||
-      ms > now + 300000
+      ms > now + 300000 ||
+      ms < IOT_EARLIEST_DEVICE_TIME
     )
       return invalid();
     return ms;
@@ -261,7 +266,8 @@ function gasEventTime(value, now) {
   if (
     !Number.isFinite(ms) ||
     new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
-    ms > now + 300000
+    ms > now + 300000 ||
+    ms < IOT_EARLIEST_DEVICE_TIME
   )
     return invalidGasEvent();
   return ms;
