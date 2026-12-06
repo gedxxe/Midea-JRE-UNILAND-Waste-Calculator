@@ -1,0 +1,405 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { readdir, readFile } from 'node:fs/promises';
+import { after, before, test } from 'node:test';
+import { usersApiHandler } from '../../api/users.js';
+import { createDraft, createNightShiftDraft, createWorkingHoursDraft } from '../../engine.js';
+import { migrate } from '../../scripts/migrations.mjs';
+import { issueSession, rateKey, sessionCookie } from '../../server/auth.js';
+import { createPool, transaction } from '../../server/db.js';
+import { draftsHandler } from '../../server/drafts.js';
+import { hashPassword } from '../../server/password.js';
+import { reportSnapshot } from '../../server/report-data.js';
+import { insertMeterConfigVersion } from '../../server/meter-config-store.js';
+import { buildBuiltinMeterConfig } from '../../server/meter-config-model.js';
+import { emptyWorkingHours } from '../../storage.js';
+import { emptyNightShifts } from '../../shifts.js';
+
+if (!process.env.TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL must be disposable.');
+const admin = createPool(process.env.TEST_DATABASE_URL);
+const name = 'meter_config_test_' + randomBytes(6).toString('hex');
+const url = new URL(process.env.TEST_DATABASE_URL);
+url.pathname = '/' + name;
+const env = { AUTH_SECRET: randomBytes(32).toString('hex'), METER_CONFIG_ENABLED: 'true' };
+const password = 'Synthetic meter configuration password';
+const note = 'Synthetic equipment note visible only while signed in';
+const factory = 'JRE';
+const at = '2026-12-05T08:00+07:00';
+let created, db, server, editor, otherAdmin, operator, initial, saved;
+
+async function actor(username, role, encoded) {
+  const id = randomUUID();
+  const token = await transaction(db, async (client) => {
+    const {
+      rows: [user],
+    } = await client.query(
+      `INSERT INTO meter_app.users(id,username,password_hash,role,must_change_password)
+       VALUES($1,$2,$3,$4,false) RETURNING *`,
+      [id, username, encoded, role],
+    );
+    return issueSession(client, user);
+  });
+  return { Cookie: sessionCookie(env.APP_ORIGIN, token).split(';')[0], 'X-Meter-User': id };
+}
+
+async function call(path, { auth, body, headers } = {}) {
+  const response = await fetch(env.APP_ORIGIN + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      ...(body === undefined ? {} : { Origin: env.APP_ORIGIN, 'Content-Type': 'application/json' }),
+      ...auth,
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return {
+    status: response.status,
+    headers: response.headers,
+    value: response.status === 304 ? null : await response.json(),
+  };
+}
+
+const fixtureValidate = ({ document }) => ({ document, issues: [], warnings: [], diff: {} });
+const candidate = (plant = factory) => {
+  const document = buildBuiltinMeterConfig(plant);
+  document.rows[0].notes = note;
+  return document;
+};
+const proposal = (extra = {}) => ({
+  action: 'meterConfigPublish',
+  factory,
+  candidate: candidate(),
+  effectiveFrom: at,
+  baseVersion: 0,
+  reason: 'Synthetic configuration',
+  password,
+  ...extra,
+});
+const publish = (body = proposal(), auth = editor) => call('/api/users', { auth, body });
+
+async function contents() {
+  const { rows } = await db.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'meter_app'
+      AND tablename NOT IN ('meter_config_versions', 'meter_config_audit', 'rate_limits', 'audit_events')
+      ORDER BY tablename`);
+  const snapshots = {};
+  for (const { tablename } of rows) {
+    assert.match(tablename, /^[a-z_]+$/);
+    const {
+      rows: [row],
+    } = await db.query(
+      `SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text)::text,'[]') AS bytes FROM meter_app.${tablename} t`,
+    );
+    snapshots[tablename] = row.bytes;
+  }
+  return snapshots;
+}
+
+function noNotes(value) {
+  if (value && typeof value === 'object') {
+    assert.equal(Object.hasOwn(value, 'notes'), false);
+    for (const child of Object.values(value)) noNotes(child);
+  }
+}
+
+before(async () => {
+  // Separate databases prevent append-only fixtures and the fixed editor name
+  // from interfering with the ordinary account suite running in parallel.
+  await admin.query(`CREATE DATABASE ${name}`);
+  created = true;
+  db = createPool(url.toString());
+});
+
+after(async () => {
+  if (server) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  try {
+    await db?.end();
+    if (created) await admin.query(`DROP DATABASE ${name}`);
+  } finally {
+    await admin.end();
+  }
+});
+
+test('migration 015 grants only select and insert and rejects owner rewrites', async () => {
+  const dir = new URL('../../migrations/', import.meta.url);
+  const files = (await readdir(dir)).filter((file) => /^\d+_[a-z0-9_]+\.sql$/.test(file)).sort();
+  const client = await db.connect();
+  try {
+    // Provision the exact runtime role inside a rolled-back migration rehearsal,
+    // so it is confined to this test even when the cluster hosts other test DBs.
+    await client.query('BEGIN');
+    await client.query(`DO $$BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='meter_app_runtime')
+      THEN CREATE ROLE meter_app_runtime NOLOGIN NOINHERIT; END IF; END$$`);
+    await client.query('CREATE SCHEMA meter_app');
+    await client.query('GRANT USAGE ON SCHEMA meter_app TO meter_app_runtime');
+    for (const file of files) await client.query(await readFile(new URL(file, dir), 'utf8'));
+    for (const table of ['meter_config_versions', 'meter_config_audit']) {
+      for (const privilege of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) {
+        const {
+          rows: [row],
+        } = await client.query('SELECT has_table_privilege($1,$2,$3) AS granted', [
+          'meter_app_runtime',
+          'meter_app.' + table,
+          privilege,
+        ]);
+        assert.equal(row.granted, ['SELECT', 'INSERT'].includes(privilege));
+      }
+      for (const sql of [
+        `UPDATE meter_app.${table} SET created_at=now()`,
+        `DELETE FROM meter_app.${table}`,
+        `TRUNCATE meter_app.${table}`,
+      ]) {
+        await client.query('SAVEPOINT append_only');
+        await assert.rejects(client.query(sql), { code: '23514' });
+        await client.query('ROLLBACK TO SAVEPOINT append_only');
+        await client.query('RELEASE SAVEPOINT append_only');
+      }
+      await client.query('SET LOCAL ROLE meter_app_runtime');
+      for (const sql of [
+        `UPDATE meter_app.${table} SET created_at=now()`,
+        `DELETE FROM meter_app.${table}`,
+        `TRUNCATE meter_app.${table}`,
+      ]) {
+        await client.query('SAVEPOINT runtime_denied');
+        await assert.rejects(client.query(sql), { code: '42501' });
+        await client.query('ROLLBACK TO SAVEPOINT runtime_denied');
+        await client.query('RELEASE SAVEPOINT runtime_denied');
+      }
+      await client.query('RESET ROLE');
+    }
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+  assert.deepEqual(await migrate(db), files);
+  assert.deepEqual(await migrate(db), []);
+  const applied = (await db.query('SELECT name,checksum FROM meter_app.migrations ORDER BY name'))
+    .rows;
+  for (const { name: file, checksum } of applied) {
+    const sql = (await readFile(new URL(file, dir), 'utf8')).replaceAll('\r\n', '\n');
+    assert.equal(checksum, createHash('sha256').update(sql).digest('hex'));
+  }
+  const enabled = usersApiHandler(() => db, env, { validate: fixtureValidate });
+  const off = usersApiHandler(() => assert.fail('Flag-off public route constructed a pool'), {
+    ...env,
+    METER_CONFIG_ENABLED: 'TRUE',
+  });
+  const drafts = draftsHandler(() => db, env);
+  server = createServer((req, res) => {
+    if (req.url.startsWith('/api/drafts')) return void drafts(req, res);
+    if (req.url.startsWith('/off')) return void off(req, res);
+    return void enabled(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  env.APP_ORIGIN = 'http://127.0.0.1:' + server.address().port;
+  const encoded = await hashPassword(password);
+  editor = await actor('power-engineer', 'admin', encoded);
+  otherAdmin = await actor('other-admin', 'admin', encoded);
+  operator = await actor('operator', 'operator', encoded);
+  const jre = createDraft(factory, '2026-12-05', '2026-12-06');
+  jre.rows[0].start[0] = '101';
+  initial = {
+    version: 4,
+    autosaveLayout: 1,
+    drafts: { JRE: jre, UNILAND: createDraft('UNILAND') },
+    workingHours: emptyWorkingHours(),
+    nightShifts: emptyNightShifts(),
+  };
+  saved = await call('/api/drafts', {
+    auth: operator,
+    body: { workspace: initial, baseVersion: 0 },
+  });
+  assert.equal(saved.status, 200);
+});
+
+test('anonymous flag-off returns both v0 public templates without opening a database', async () => {
+  const off = await call('/off?meterConfig=public', { auth: editor });
+  assert.equal(off.status, 200);
+  assert.equal(off.value.enabled, false);
+  for (const plant of ['JRE', 'UNILAND']) assert.equal(off.value.configs[plant].version, 0);
+  assert.equal(off.headers.get('cache-control'), 'public, max-age=0, must-revalidate');
+  assert.equal(off.headers.get('set-cookie'), null);
+  noNotes(off.value);
+  const after = await call('/off?meterConfig=public', {
+    headers: { 'If-None-Match': off.headers.get('etag') },
+  });
+  assert.equal(after.status, 304);
+});
+
+test('preview shows counts and publishing appends without changing existing application rows', async () => {
+  const snapshot = await contents();
+  const { action, password: omitted, ...body } = proposal();
+  const preview = await call('/api/users', {
+    auth: editor,
+    body: { ...body, action: 'meterConfigValidate' },
+  });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.value.valid, true);
+  assert.equal(preview.value.affected.drafts.daily, 1);
+  assert.equal(preview.value.affected.autosaves.daily, 1);
+  assert.deepEqual(await contents(), snapshot);
+  const result = await publish();
+  assert.equal(result.status, 201);
+  assert.equal(result.value.config.version, 1);
+  assert.equal(result.value.config.effectiveFrom, at);
+  assert.match(result.value.config.documentHash, /^[0-9a-f]{64}$/);
+  assert.ok(result.value.auditId);
+  assert.deepEqual(await contents(), snapshot);
+  const response = await call('/api/users?meterConfig=versions');
+  assert.equal(response.status, 401);
+});
+
+test('public projections omit seeded notes while authenticated catalog pages include them', async () => {
+  const publicResponse = await call('/api/users?meterConfig=public&at=' + encodeURIComponent(at), {
+    auth: editor,
+  });
+  assert.equal(publicResponse.status, 200);
+  assert.equal(publicResponse.value.configs.JRE.version, 1);
+  assert.equal(publicResponse.value.configs.UNILAND.version, 0);
+  noNotes(publicResponse.value);
+  assert.doesNotMatch(JSON.stringify(publicResponse.value), /Synthetic equipment note/);
+  const index = await call('/api/users?meterConfig=versions', { auth: operator });
+  assert.deepEqual(index.value.heads, { JRE: 1, UNILAND: 0 });
+  const path = '/api/users?meterConfig=versions&factory=JRE&catalog=' + index.value.catalog;
+  const signedIn = await call(path, { auth: operator });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.headers.get('cache-control'), 'private, no-cache');
+  assert.equal(signedIn.headers.get('vary'), 'Cookie, X-Meter-User');
+  assert.equal(signedIn.value.versions[0].version, 0);
+  assert.equal(signedIn.value.versions[1].document.rows[0].notes, note);
+  const headers = { 'If-None-Match': signedIn.headers.get('etag') };
+  assert.equal((await call(path, { headers, auth: operator })).status, 304);
+  assert.equal((await call(path, { headers })).status, 401);
+});
+
+test('an unauthorized editor, wrong password and stale base get audited and do not publish', async () => {
+  for (const actor of [otherAdmin, operator])
+    assert.equal((await publish(proposal(), actor)).status, 403);
+  const wrong = await publish(
+    proposal({
+      password: 'wrong synthetic password',
+      baseVersion: 1,
+      effectiveFrom: '2026-12-05T09:00+07:00',
+    }),
+  );
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.value.error, 'METER_CONFIG_STEP_UP_FAILED');
+  const {
+    rows: [counter],
+  } = await db.query('SELECT hits FROM meter_app.rate_limits WHERE key_hash=$1', [
+    rateKey('meter-config:step-up:user:' + editor['X-Meter-User'], env),
+  ]);
+  assert.equal(counter.hits, 1);
+  const rows = (
+    await db.query(
+      'SELECT outcome,request_meta FROM meter_app.meter_config_audit WHERE request_id=$1 ORDER BY outcome',
+      [wrong.value.requestId],
+    )
+  ).rows;
+  assert.deepEqual(rows, [
+    { outcome: 'attempt', request_meta: {} },
+    { outcome: 'rejected', request_meta: { code: 'METER_CONFIG_STEP_UP_FAILED' } },
+  ]);
+  const stale = await publish();
+  assert.equal(stale.status, 409);
+  assert.equal(stale.value.currentVersion, 1);
+  assert.equal((await db.query('SELECT version FROM meter_app.meter_config_versions')).rowCount, 1);
+});
+
+test('concurrent edits to the same base serialize into one publish and one conflict', async () => {
+  const before = await contents();
+  const sameBase = proposal({ baseVersion: 1, effectiveFrom: '2026-12-05T11:00+07:00' });
+  const replies = await Promise.all([publish(sameBase), publish(sameBase)]);
+  assert.deepEqual(replies.map((result) => result.status).sort(), [201, 409]);
+  const rows = (
+    await db.query('SELECT version FROM meter_app.meter_config_versions ORDER BY version')
+  ).rows;
+  assert.deepEqual(rows, [{ version: 1 }, { version: 2 }]);
+  assert.deepEqual(await contents(), before);
+});
+
+test('stale API drafts and direct rollback writers are fenced, including both shift markers', async () => {
+  const before = await contents();
+  const auth = operator;
+  const changed = structuredClone(initial);
+  changed.drafts.JRE.rows[0].start[0] = '102';
+  const stale = await call('/api/drafts', {
+    auth,
+    body: { workspace: changed, baseVersion: saved.value.version },
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.value.error, 'METER_CONFIG_CHANGED');
+  assert.equal(stale.value.currentVersion, 1);
+  const owner = operator['X-Meter-User'];
+  await assert.rejects(
+    db.query('UPDATE meter_app.working_drafts SET workspace=$2 WHERE owner_id=$1', [
+      owner,
+      changed,
+    ]),
+    { code: 'P0150' },
+  );
+  for (const draft of [
+    createWorkingHoursDraft('JRE', '2026-12-05', '10:00', '12:00'),
+    createNightShiftDraft('JRE', '2026-12-05', '16:00', '07:00'),
+  ]) {
+    await assert.rejects(
+      db.query(
+        `INSERT INTO meter_app.period_autosaves
+      (id,owner_id,plant,report_kind,start_date,end_date,snapshot) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          randomUUID(),
+          owner,
+          factory,
+          draft.periodKind,
+          draft.startDate,
+          draft.endDate,
+          reportSnapshot(draft, { allowPartial: true }),
+        ],
+      ),
+      { code: 'P0150' },
+    );
+  }
+  await assert.rejects(
+    transaction(db, async (client) => {
+      const id = randomUUID();
+      const draft = initial.drafts.JRE;
+      await client.query(
+        `INSERT INTO meter_app.reports(id,owner_id,plant,start_date,end_date,revision)
+      VALUES($1,$2,$3,$4,$5,1)`,
+        [id, owner, factory, draft.startDate, draft.endDate],
+      );
+      await client.query(
+        `INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot)
+      VALUES($1,1,$2,$3)`,
+        [id, owner, reportSnapshot(draft, { allowPartial: true })],
+      );
+    }),
+    { code: 'P0150' },
+  );
+  assert.deepEqual(await contents(), before);
+});
+
+test('the public route removes notes for positive versions from both factories', async () => {
+  await transaction(db, (client) =>
+    insertMeterConfigVersion(client, {
+      factory: 'UNILAND',
+      document: candidate('UNILAND'),
+      effectiveFrom: at,
+      baseVersion: 0,
+      reason: 'Synthetic configuration',
+      authorId: editor['X-Meter-User'],
+    }),
+  );
+  const publicResponse = await call('/api/users?meterConfig=public&at=' + encodeURIComponent(at));
+  assert.equal(publicResponse.status, 200);
+  assert.equal(publicResponse.value.configs.JRE.version, 1);
+  assert.equal(publicResponse.value.configs.UNILAND.version, 1);
+  noNotes(publicResponse.value);
+  const signedIn = await call('/api/users?meterConfig=versions&factory=UNILAND', {
+    auth: operator,
+  });
+  assert.equal(signedIn.value.versions.at(-1).document.rows[0].notes, note);
+});
