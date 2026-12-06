@@ -208,3 +208,11 @@ test('catalog conditionals reuse the ETag and a late private reply cannot surviv
   assert.equal(client.get('JRE', 1), undefined);
   assert.equal(client.isReady(), false);
 });
+
+test('legacy period readers still work as direct map callbacks', () => {
+  const drafts = ['JRE', 'UNILAND'].map((factory) => createDraft(factory, date, endDate));
+  assert.deepEqual(
+    drafts.map(restorePeriodDraft),
+    drafts.map((draft) => restorePeriodDraft(draft)),
+  );
+});

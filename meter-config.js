@@ -210,7 +210,9 @@ export function configForFactory(factory, config, version) {
 
 export function meterConfigForDraft(draft, lookup) {
   const version = draft.meterConfigVersion ?? 0;
-  return configForFactory(draft.plantKey, lookup?.(draft.plantKey, version), version);
+  // Array iteration passes an index as the second argument to old one-argument readers.
+  const config = typeof lookup === 'function' ? lookup(draft.plantKey, version) : undefined;
+  return configForFactory(draft.plantKey, config, version);
 }
 
 export function activeMeterCoordinates(view) {
