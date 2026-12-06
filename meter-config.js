@@ -399,7 +399,15 @@ export function remapMeterDraft(draft, sourceConfig, targetConfig) {
   if (next.importIssues !== undefined) {
     if (!Array.isArray(next.importIssues)) throw new RangeError('Invalid draft import issues');
     next.importIssues = next.importIssues.flatMap((issue) => {
+      if (!issue || typeof issue !== 'object') throw new RangeError('Invalid draft import issue');
+      if (issue.rowIndex == null && issue.meterIndex == null) return [issue];
       const sourceRow = source.rows[issue?.rowIndex];
+      if (!sourceRow || !Number.isInteger(issue.rowIndex))
+        throw new RangeError('Invalid draft import coordinates');
+      if (issue.meterIndex == null) {
+        const rowIndex = target.rows.findIndex(({ id }) => id === sourceRow.id);
+        return rowIndex < 0 ? [] : [{ ...issue, rowIndex }];
+      }
       const meter = sourceRow?.meters[issue?.meterIndex];
       if (!meter || !Number.isInteger(issue.rowIndex) || !Number.isInteger(issue.meterIndex))
         throw new RangeError('Invalid draft import coordinates');
