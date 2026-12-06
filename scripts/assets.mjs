@@ -48,6 +48,8 @@ export const PUBLIC_FILES = [
   'ui/navigation.js',
   'schema.js',
   'meter-layout.js',
+  'meter-config.js',
+  'meter-config-seed.js',
   'meter-activation.js',
   'meter-checks.js',
   'water.js',
