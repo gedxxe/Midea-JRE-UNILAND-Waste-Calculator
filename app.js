@@ -493,6 +493,47 @@ meterConfigButton.addEventListener('click', async () => {
     if (owner === accountUser) toast(t('meterConfigLoading'));
   }
 });
+// A stored draft keeps the configuration it was saved with until someone applies the
+// version now in force for its period. Say so above the table instead of silently
+// showing the older layout.
+const meterConfigNotice = document.createElement('div');
+meterConfigNotice.className = 'notice meter-config-notice';
+meterConfigNotice.setAttribute('role', 'status');
+meterConfigNotice.hidden = true;
+const meterConfigNoticeText = document.createElement('span');
+const meterConfigApplyButton = document.createElement('button');
+meterConfigApplyButton.type = 'button';
+meterConfigApplyButton.className = 'button secondary';
+meterConfigApplyButton.id = 'apply-meter-config';
+meterConfigNotice.append(meterConfigNoticeText, meterConfigApplyButton);
+$('meter-table').closest('.table-scroll').before(meterConfigNotice);
+function pendingMeterConfig() {
+  if (!versionAware() || !meterConfig.isReady()) return null;
+  try {
+    const review = prepareMeterDraftEdit(current(), meterConfig);
+    return review.changed ? review : null;
+  } catch {
+    return null;
+  }
+}
+function renderMeterConfigNotice() {
+  const review = pendingMeterConfig();
+  meterConfigNotice.hidden = !review;
+  if (!review) return;
+  meterConfigNoticeText.textContent = t('meterConfigPending', { version: review.target.version });
+  meterConfigApplyButton.textContent = t('meterConfigApply', { version: review.target.version });
+}
+meterConfigApplyButton.addEventListener('click', () => {
+  const review = pendingMeterConfig();
+  if (!review) return renderMeterConfigNotice();
+  rememberUndo();
+  setCurrent(review.draft);
+  // Rebuild the table for the new layout before results read its nodes.
+  mountPlant();
+  changed();
+  toast(t('meterConfigApplied', { version: review.target.version }));
+});
+
 function renderMeterConfigControl() {
   if (!meterConfigButton.getAttribute('aria-busy'))
     meterConfigButton.textContent = t('meterConfigOpen');
@@ -536,6 +577,7 @@ function loadAccountMeterConfig(user) {
         autosave?.reset(user);
       } else toast(t('meterConfigLoading'));
       renderMeterConfigControl();
+      renderMeterConfigNotice();
     })
     .finally(() => {
       if (accountUser === user) catalogStartup = null;
@@ -865,6 +907,7 @@ function mountPlant() {
   table.rebuild();
   workPicker.sync({ preserveDate: keepDateEntry });
   renderResults();
+  renderMeterConfigNotice();
 }
 function renderResults() {
   reports = {
