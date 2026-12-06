@@ -1,15 +1,17 @@
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigView } from './meter-config.js';
 
 // Revalidate saved import warnings against today's schema, without changing readings.
-export function currentRatioIssues(plant, issues) {
+export function currentRatioIssues(plant, issues, config) {
+  const schema = meterConfigView(plant, config);
   return (Array.isArray(issues) ? issues : []).flatMap((item) => {
     if (!item || item.code !== 'RATIO_MISMATCH' || typeof item.message !== 'string') return [];
     const { rowIndex, meterIndex } = item;
     if (!Number.isInteger(rowIndex) || !Number.isInteger(meterIndex)) return [];
-    const row = PLANT_SCHEMAS[plant]?.rows[rowIndex],
-      factor = row?.factors[meterIndex];
+    const row = schema.rows.find((row) => row.storageIndex === rowIndex),
+      activeIndex = row?.slots.findIndex((slot) => slot.storageIndex === meterIndex),
+      factor = row?.factors[activeIndex];
     if (factor === undefined) return [];
-    const prefix = `${row.name}, meter ${meterIndex + 1}: input ratio `;
+    const prefix = `${row.name}, meter ${activeIndex + 1}: input ratio `;
     // Version-4 drafts originally stored only the parser's English message.
     const legacy = item.message.startsWith(prefix)
       ? item.message

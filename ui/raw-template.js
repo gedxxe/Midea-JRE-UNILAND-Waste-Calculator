@@ -3,16 +3,30 @@ import { t } from '../i18n/index.js';
 import { $ } from './dom.js';
 import { createLazyGlassSurface, createDialogMotion } from './dialog-motion.js';
 
-export function initRawTemplate({ getPlant, toast }) {
+export function initRawTemplate({ getPlant, toast, getConfig, getPublicConfig, isSignedIn }) {
   const dialog = $('raw-template-dialog');
   const motion = createDialogMotion(dialog, { enter: () => createLazyGlassSurface(dialog) });
   const factory = $('raw-template-plant');
   const preview = $('raw-template-preview');
+  let request = 0;
   const render = () => {
+    const ticket = ++request;
+    const plant = factory.value;
+    const shift = $('raw-template-kind').value !== 'daily';
+    const signedIn = isSignedIn?.() === true;
     preview.value = formatBlankReadingTemplate(
-      factory.value,
-      $('raw-template-kind').value !== 'daily',
+      plant,
+      shift,
+      signedIn ? getConfig?.(plant) : undefined,
+      { includeNotes: signedIn },
     );
+    if (!signedIn && getPublicConfig)
+      void getPublicConfig(plant)
+        .then((projection) => {
+          if (projection && ticket === request && !isSignedIn?.())
+            preview.value = formatBlankReadingTemplate(plant, shift, undefined, { projection });
+        })
+        .catch(() => {});
     preview.scrollTop = 0;
   };
   for (const button of document.querySelectorAll('[data-open-raw-template]')) {

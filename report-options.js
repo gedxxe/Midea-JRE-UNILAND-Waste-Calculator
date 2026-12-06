@@ -44,7 +44,8 @@ export function selectReport(periods, selection, calculated = {}, lookup) {
       return { ...result, error: 'selectionPeriod' };
     if (refillConflicts(selected)) return { ...result, error: 'selectionRefills' };
     if (utilityConflicts(selected).length) return { ...result, error: 'selectionReadings' };
-    if (electricityConflicts(selected).length) return { ...result, error: 'selectionReadings' };
+    if (electricityConflicts(selected, undefined, lookup).length)
+      return { ...result, error: 'selectionReadings' };
   }
   if (kinds.length === 1)
     return { ...result, success: true, text: parts[0].report.reportSectionText };

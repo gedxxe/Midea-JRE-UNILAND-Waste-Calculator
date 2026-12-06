@@ -118,7 +118,8 @@ export function calculateDraft(draft, config) {
     ...schema.rows.flatMap((row) => row.factorTexts.map((text) => text.split('.')[1]?.length ?? 0)),
   );
   const energy = (value) => Number(value) / 10 ** (6 + digits);
-  const issues = currentRatioIssues(draft.plantKey, draft.importIssues);
+  const issues = currentRatioIssues(draft.plantKey, draft.importIssues, schema);
+  const importedIssues = issues.length;
   const days = dayDiff(draft.startDate, draft.endDate);
   const working = isWorkingHours(draft);
   if (!['daily', 'workingHours', 'nightShift'].includes(periodKind(draft)))
@@ -622,6 +623,25 @@ export function calculateDraft(draft, config) {
         ].join('\n')
       : '';
   const worksheet = buildWorksheet(draft.plantKey, reportDate, calculatedRows, schema);
+  if (schema.version) {
+    const storedCoordinates = (item) => {
+      const row = schema.rows[item.rowIndex];
+      if (!row) return;
+      item.rowId = row.id;
+      item.rowIndex = row.storageIndex;
+      if (item.meterIndex !== null) {
+        item.meterId = row.slots[item.meterIndex].id;
+        item.meterIndex = row.slots[item.meterIndex].storageIndex;
+      }
+    };
+    for (const item of issues.slice(importedIssues)) {
+      storedCoordinates(item);
+      if (item.comparison) {
+        storedCoordinates(item.comparison.parent);
+        item.comparison.children.forEach(storedCoordinates);
+      }
+    }
+  }
   return {
     plantKey: draft.plantKey,
     reportDate,

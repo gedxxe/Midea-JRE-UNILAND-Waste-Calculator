@@ -1,5 +1,12 @@
 import { exportRawReading } from './raw-export.js';
-import { parseReading, importLine, importDate, importTime } from './importer.js';
+import {
+  parseReading,
+  importLine,
+  importDate,
+  importTime,
+  importedMeterConfigVersion,
+  remapParsedReading,
+} from './importer.js';
 import { ADDITIONAL_METERS } from './additional-readings.js';
 import {
   createGasDraft,
@@ -119,19 +126,28 @@ const sameFormatting = (text) => {
 
 // Parse a complete sharing snapshot without mutating the current document.
 // Regenerating it catches unknown, duplicate or misplaced fields rather than dropping them.
-export function parseRawReading(text, draft, side = 'end', prepare) {
+export function parseRawReading(text, draft, side = 'end', prepare, { config, lookup } = {}) {
   const original = String(text);
-  if (original.length > 131072) return parseReading(original, draft.plantKey);
+  const factory = draft.plantKey;
+  const targetVersion = draft.meterConfigVersion ?? 0;
+  config ??= lookup?.(factory, targetVersion);
+  if (original.length > 131072) return parseReading(original, factory, config);
+  const sourceVersion = importedMeterConfigVersion(original) ?? targetVersion;
+  const sourceConfig = sourceVersion === targetVersion ? config : lookup?.(factory, sourceVersion);
+  const read = (value) => {
+    const parsed = parseReading(value, factory, sourceConfig);
+    return remapParsedReading(parsed, factory, sourceConfig, config);
+  };
   const input = normalizeSnapshot(original);
-  if (input.length > 131072) return parseReading(input, draft.plantKey);
+  if (input.length > 131072) return read(input);
   const boundaryMatch =
     /\n\n(?=Selected observation:|Additional cumulative electricity readings:|Trafo 1, 2 and 3 cumulative readings|Gas readings:|Cumulative Water reading:|Cumulative Air Compressor reading:|Refill observations for |Manual period totals for |Notes:)/.exec(
       input,
     );
-  if (!boundaryMatch) return readingSlot(parseReading(input, draft.plantKey), draft);
+  if (!boundaryMatch) return readingSlot(read(input), draft);
   const boundary = boundaryMatch.index;
   const parts = input.slice(boundary + 2).split('\n\n');
-  const parsed = readingSlot(parseReading(input.slice(0, boundary), draft.plantKey), draft);
+  const parsed = readingSlot(read(input.slice(0, boundary)), draft);
   if (!parsed.success) return parsed;
   try {
     if (parsed.issues.some((i) => i.code === 'RATIO_MISMATCH'))
@@ -389,13 +405,13 @@ export function parseRawReading(text, draft, side = 'end', prepare) {
       }
     }
     // The source side label may differ when reusing an observation at a shared boundary.
-    const regenerated = exportAllRawReadings(next, side);
+    const skipElectricity = sourceVersion !== targetVersion;
+    const regenerated = exportAllRawReadings(next, side, config, { skipElectricity });
     const selection =
       'Selected observation: ' + (side === 'start' ? 'Start' : 'End') + ', ' + endpoint(side);
     const body = input.slice(boundary + 2);
     let canonical =
-      exportRawReading(next, side).text +
-      '\n\n' +
+      (skipElectricity ? '' : exportRawReading(next, side, config).text + '\n\n') +
       (hasSelected
         ? body.replace(/^Selected observation:[^\n]+/, selection)
         : selection + '\n\n' + body);
@@ -449,12 +465,19 @@ export function parseRawReading(text, draft, side = 'end', prepare) {
 
 // Sharing snapshot only. Never convert units, subtract readings or modify a draft.
 // Both sharing and import use the same named sections and recorded units.
-export function exportAllRawReadings(draft, side = 'end') {
-  const electricity = exportRawReading(draft, side);
+export function exportAllRawReadings(
+  draft,
+  side = 'end',
+  config,
+  { skipElectricity = false } = {},
+) {
+  const electricity = skipElectricity
+    ? { text: '', issues: [] }
+    : exportRawReading(draft, side, config);
   if (electricity.issues.length) return electricity;
   const issues = [],
     notices = [],
-    sections = [electricity.text];
+    sections = skipElectricity ? [] : [electricity.text];
   const shape = () => issues.push({ code: 'SHAPE' });
   function raw(value, label, signed = false) {
     if (value === undefined || value === '') {

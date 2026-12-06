@@ -208,6 +208,17 @@ export function configForFactory(factory, config, version) {
   return { document, version: selectedVersion };
 }
 
+export function meterConfigForDraft(draft, lookup) {
+  const version = draft.meterConfigVersion ?? 0;
+  return configForFactory(draft.plantKey, lookup?.(draft.plantKey, version), version);
+}
+
+export function activeMeterCoordinates(view) {
+  return view.rows.flatMap((row) =>
+    row.slots.map((meter) => ({ id: meter.id, ri: row.storageIndex, mi: meter.storageIndex })),
+  );
+}
+
 const meterViews = new WeakMap();
 
 // The storage shape includes the full document. This view exposes active calculations and
