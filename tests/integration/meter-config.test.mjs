@@ -9,6 +9,7 @@ import { migrate } from '../../scripts/migrations.mjs';
 import { issueSession, rateKey, sessionCookie } from '../../server/auth.js';
 import { createPool, transaction } from '../../server/db.js';
 import { draftsHandler } from '../../server/drafts.js';
+import { graphsHandler } from '../../server/graphs.js';
 import { hashPassword } from '../../server/password.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import {
@@ -470,4 +471,89 @@ test('the public route removes notes for positive versions from both factories',
   assert.equal(editorPage.status, 200);
   assert.equal(editorPage.value.versions.at(-1).author, 'other-admin');
   assert.equal(editorPage.value.versions.at(-1).reason, 'Synthetic configuration');
+});
+
+test('a published version with a renamed row and an added x40 meter saves, autosaves and graphs end to end', async () => {
+  const head = await call('/api/users?meterConfig=versions&factory=JRE', { auth: editor });
+  assert.equal(head.status, 200);
+  const latest = head.value.versions.at(-1);
+  const document = structuredClone(latest.document);
+  const indoor = document.rows.find(({ id }) => id === 'JRE:r1');
+  indoor.name = 'Indoor North';
+  const added = 'meter:' + randomUUID();
+  indoor.meters.push({
+    id: added,
+    label: 'Meter 3',
+    explicitLabel: true,
+    factor: { kind: 'multiply', value: '40' },
+    archived: false,
+  });
+  const effectiveFrom = '2026-12-20T08:00+07:00';
+  // Earlier cases spend the editor's step-up budget; the publish route itself is covered above.
+  const inserted = await transaction(db, (client) =>
+    insertMeterConfigVersion(client, {
+      factory,
+      document,
+      effectiveFrom,
+      baseVersion: latest.version,
+      reason: 'Synthetic rename and added meter',
+      authorId: editor['X-Meter-User'],
+    }),
+  );
+  const catalog = await loadMeterConfigCatalog(db, env);
+  const version = inserted?.version ?? latest.version + 1;
+  const config = catalog.resolver.get(factory, version);
+  assert.equal(config.document.rows.find(({ id }) => id === 'JRE:r1').name, 'Indoor North');
+
+  // The client creates the period with the version in force at its start.
+  const draft = createDraft(factory, '2026-12-20', '2026-12-21', config);
+  assert.equal(draft.meterConfigVersion, version);
+  const slot = draft.rows.findIndex((_, index) => document.rows[index]?.id === 'JRE:r1');
+  assert.equal(draft.rows[slot].start.length, 3);
+  draft.rows[0].start[0] = '1000';
+  draft.rows[0].end[0] = '1100';
+  draft.rows[slot].start = ['10', '20', '30'];
+  draft.rows[slot].end = ['11', '21', '32'];
+
+  const current = await call('/api/drafts', { auth: operator });
+  const workspace = { ...structuredClone(initial), drafts: { ...initial.drafts, JRE: draft } };
+  const write = await call('/api/drafts', {
+    auth: operator,
+    body: { workspace, baseVersion: current.value.version },
+  });
+  assert.equal(write.status, 200, JSON.stringify(write.value));
+
+  const {
+    rows: [stored],
+  } = await db.query(
+    `SELECT snapshot FROM meter_app.period_autosaves
+     WHERE owner_id=$1 AND plant='JRE' AND start_date='2026-12-20' AND end_date='2026-12-21'`,
+    [operator['X-Meter-User']],
+  );
+  assert.equal(stored.snapshot.draft.meterConfigVersion, version);
+  // Indoor North = 1*250 + 1*40 + 2*40 = 370 kWh with the configured factors.
+  assert.match(stored.snapshot.output.reportText, /Indoor North: 370(\.00)? kWh/);
+  assert.doesNotMatch(stored.snapshot.output.reportText, /\bIndoor: /);
+
+  const graphs = graphsHandler(() => db, env);
+  const graphServer = createServer((req, res) => void graphs(req, res));
+  await new Promise((resolve) => graphServer.listen(0, '127.0.0.1', resolve));
+  try {
+    const origin = 'http://127.0.0.1:' + graphServer.address().port;
+    const response = await fetch(
+      `${origin}/api/graphs?plant=JRE&start=2026-12-20&end=2026-12-20&kind=daily&view=working`,
+      { headers: { ...operator, Origin: env.APP_ORIGIN } },
+    );
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    const record = body.records.find(({ startDate }) => startDate === '2026-12-20');
+    assert.ok(record, 'the configured period is plotted');
+    assert.ok(
+      Object.values(record.values ?? {}).includes(370),
+      'the renamed row keeps its stable series with the configured total',
+    );
+  } finally {
+    graphServer.closeAllConnections();
+    await new Promise((resolve) => graphServer.close(resolve));
+  }
 });

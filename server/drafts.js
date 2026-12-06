@@ -20,7 +20,9 @@ import {
 import {
   assertMeterConfigVersion,
   assertStoredMeterConfigVersion,
+  catalogLookup,
   factories,
+  loadMeterConfigCatalog,
   loadMeterConfigForWrite,
   meterConfigTransaction,
   resolveDraftConfig,
@@ -97,10 +99,20 @@ export function draftsHandler(database = getPool, env = process.env) {
       body.baseVersion >= 2147483647
     )
       fail(400, 'INVALID_INPUT');
+    // Positive-version drafts restore with their own documents. Published versions
+    // are immutable, so this read cannot disagree with the locked write below.
+    const configured = [body.workspace, ...(Array.isArray(body.periods) ? body.periods : [])].some(
+      (value) => JSON.stringify(value ?? null).includes('"meterConfigVersion"'),
+    );
+    const lookup = configured
+      ? catalogLookup(
+          env.METER_CONFIG_ENABLED === 'true' ? await loadMeterConfigCatalog(db, env) : null,
+        )
+      : undefined;
     let workspace = null;
     if (body.workspace !== null) {
       try {
-        workspace = restoreWorkspace(JSON.stringify(body.workspace));
+        workspace = restoreWorkspace(JSON.stringify(body.workspace), lookup);
       } catch {
         fail(400, 'INVALID_DRAFT');
       }
@@ -119,7 +131,7 @@ export function draftsHandler(database = getPool, env = process.env) {
       )
         fail(409, 'DRAFT_FORMAT_CHANGED');
       try {
-        periods = body.periods.map(restorePeriodDraft);
+        periods = body.periods.map((draft) => restorePeriodDraft(draft, lookup));
       } catch {
         fail(400, 'INVALID_DRAFT');
       }
@@ -153,7 +165,6 @@ export function draftsHandler(database = getPool, env = process.env) {
           if (!sameWorkspace(prior, next) || raw?.meterConfigVersion !== undefined) {
             const config = resolveDraftConfig(catalog, raw ?? next);
             assertMeterConfigVersion(raw, config);
-            if (config?.version > 0) fail(503, 'METER_CONFIG_UNAVAILABLE');
           }
         }
       }

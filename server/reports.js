@@ -6,6 +6,7 @@ import { periodKey } from '../draft-records.js';
 import { saveCheckpoint } from './report-store.js';
 import { listReportDocuments, readReportDocument } from './report-history.js';
 import {
+  catalogLookup,
   loadMeterConfigForWrite,
   meterConfigTransaction,
   resolveDraftConfig,
@@ -71,7 +72,13 @@ export function reportsHandler(database = getPool, env = process.env) {
       await lockUser(client, user, { exclusive: true });
       const catalog = await loadMeterConfigForWrite(client, env);
       const config = resolveDraftConfig(catalog, body.draft);
-      const snapshot = legacy ?? reportSnapshot(body.draft, { allowPartial: modern, config });
+      const snapshot =
+        legacy ??
+        reportSnapshot(body.draft, {
+          allowPartial: modern,
+          config,
+          lookup: catalogLookup(catalog),
+        });
       if (modern && !periodKey(snapshot.draft)) fail(422, 'PERIOD_REQUIRED');
       return saveCheckpoint(client, user, body, snapshot);
     });
