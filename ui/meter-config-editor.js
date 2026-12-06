@@ -1561,8 +1561,6 @@ export function mountMeterConfigEditor({
     const speed = Math.max(-16, Math.min(16, (below - above) / 3));
     const oldScroll = body.scrollTop;
     if (speed) body.scrollTop += speed;
-    const draggedHeight = drag.item.offsetHeight;
-    const center = drag.y - drag.inset + draggedHeight / 2;
     const aboveItems = [];
     const belowItems = [];
     const layoutTop = (item) => {
@@ -1571,9 +1569,10 @@ export function mountMeterConfigEditor({
         offset += current.offsetTop;
       return bounds.top + offset - body.scrollTop;
     };
+    // Cross each sibling at the pointer. An expanded card's center can be far below its handle.
     for (
       let previous = drag.item.previousElementSibling;
-      previous && center < layoutTop(previous) + previous.offsetHeight / 2;
+      previous && drag.y < layoutTop(previous) + previous.offsetHeight / 2;
       previous = previous.previousElementSibling
     ) {
       aboveItems.push(previous);
@@ -1582,7 +1581,7 @@ export function mountMeterConfigEditor({
     else {
       for (
         let next = drag.item.nextElementSibling;
-        next && center > layoutTop(next) + next.offsetHeight / 2;
+        next && drag.y > layoutTop(next) + next.offsetHeight / 2;
         next = next.nextElementSibling
       ) {
         belowItems.push(next);

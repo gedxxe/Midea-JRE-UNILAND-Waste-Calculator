@@ -264,28 +264,42 @@ test('reorders equipment using real pointer input and captures an in-flight tran
   await openBuiltin(page);
   const initialOrder = await rows(page).allTextContents();
   const indoor = card(page, 'Indoor');
-  const outdoorHandle = card(page, 'Outdoor').getByRole('button', { name: 'Reorder Outdoor' });
+  const outdoor = card(page, 'Outdoor');
+  await openMeters(outdoor);
+  const outdoorHandle = outdoor.getByRole('button', { name: 'Reorder Outdoor' });
   await outdoorHandle.scrollIntoViewIfNeeded();
   const handleBox = await outdoorHandle.boundingBox();
   const targetBox = await indoor.boundingBox();
   const bodyBox = await editor(page).locator('.mc-body').boundingBox();
   const x = Math.round(handleBox.x + handleBox.width / 2);
   const start = Math.round(handleBox.y + handleBox.height / 2);
-  const end = Math.round(Math.max(bodyBox.y + 55, targetBox.y + 6));
+  const end = Math.round(targetBox.y + targetBox.height / 4);
+  expect(end).toBeGreaterThan(bodyBox.y + 54);
+  expect(end).toBeLessThan(targetBox.y + targetBox.height / 2);
   const touch = info.project.name === 'mobile' ? await page.context().newCDPSession(page) : null;
   const point = (y) => [{ x, y, id: 1 }];
   if (touch) {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(start) });
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(end) });
   } else {
     await page.mouse.move(x, start);
     await page.mouse.down();
-    await page.mouse.move(x, end);
   }
-  await expect
-    .poll(() => indoor.evaluate((element) => getComputedStyle(element).transform))
-    .not.toBe('none');
-  await expect(editor(page).locator('.mc-lift')).toHaveCount(1);
+  await expect(outdoor).toHaveClass(/mc-lift/);
+  await indoor.evaluate((element) => {
+    window.glideFrame = new Promise((resolve) => {
+      const deadline = performance.now() + 2000;
+      function sample() {
+        const transform = getComputedStyle(element).transform;
+        if (transform !== 'none' || performance.now() > deadline) resolve(transform);
+        else requestAnimationFrame(sample);
+      }
+      sample();
+    });
+  });
+  if (touch)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(end) });
+  else await page.mouse.move(x, end);
+  expect(await page.evaluate(() => window.glideFrame)).not.toBe('none');
   await page.screenshot({ path: join(screenshots, info.project.name, 'mid-drag.png') });
   if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.mouse.up();
@@ -307,12 +321,12 @@ test('keyboard reorders meters, cancels on Escape, and respects reduced motion a
   await handle.press('Space');
   await handle.press('ArrowUp');
   await expect(warehouse.locator('.mc-chip')).toHaveText(['x40', 'Direct']);
-  await expect(warehouse.locator('.mc-meter-summary')).toHaveAccessibleName(
-    '2 meters: x40, Direct',
-  );
   await expect(warehouse.locator('.mc-lift')).toHaveCSS('transform', 'none');
   await handle.press('Escape');
   await expect(warehouse.locator('.mc-chip')).toHaveText(['Direct', 'x40']);
+  await expect(warehouse.locator('.mc-meter-summary')).toHaveAccessibleName(
+    '2 meters: Direct, x40',
+  );
   await expect(handle).toBeFocused();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('#application-surface').evaluate((element) => {
@@ -323,6 +337,9 @@ test('keyboard reorders meters, cancels on Escape, and respects reduced motion a
   await expect(warehouse.locator('.mc-lift')).toHaveCSS('transform', 'none');
   await handle.press('Enter');
   await expect(warehouse.locator('.mc-chip')).toHaveText(['x40', 'Direct']);
+  await expect(warehouse.locator('.mc-meter-summary')).toHaveAccessibleName(
+    '2 meters: x40, Direct',
+  );
   await expect(editor(page).getByText('Changes: 2')).toBeVisible();
 });
 
@@ -348,14 +365,13 @@ test('moves a locked Excel column, inserts a blank, and only assigns compatible 
 
 test('validates, shows the real warning and diff, and publishes the reviewed payload', async ({
   page,
-}, info) => {
+}) => {
   await open(page);
   const review = await prepareReview(page);
   await expect(review).toContainText('Are you sure you want to submit this change?');
   await expect(review).toContainText('Renamed Warehouse to Warehouse North');
   await expect(review).toContainText('08:00 WIB');
   await expect(review.locator('input[type=password]')).toBeFocused();
-  await page.screenshot({ path: join(screenshots, info.project.name, 'publish-review.png') });
   await submitReview(review);
   await expect(editor(page)).toContainText('Version 1 published.');
   const calls = await page.evaluate(() => window.editorCalls);
@@ -434,7 +450,7 @@ test('prevents non-editor access and clears drafts and password dialogs on accou
 
 test('uses the built-in catalog and shared validator for a live ratio warning and a real diff', async ({
   page,
-}) => {
+}, info) => {
   await openBuiltin(page);
   const total = card(page, 'Total');
   await openMeters(total);
@@ -456,6 +472,7 @@ test('uses the built-in catalog and shared validator for a live ratio warning an
   const review = page.getByRole('dialog', { name: 'Review JRE meter changes' });
   await expect(review).toContainText('Meter 1 ratio: Direct → x1000');
   await expect(review).toContainText('A changed meter ratio affects an existing report rule.');
+  await page.screenshot({ path: join(screenshots, info.project.name, 'publish-review.png') });
   await submitReview(review);
   await expect(editor(page)).toContainText('Version 1 published.');
 });
