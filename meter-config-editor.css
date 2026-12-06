@@ -866,6 +866,42 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The handle spans both lines so the name line keeps its text height
+     instead of the 44 px touch target, which keeps more cards on screen. */
+  .mc-card-head > .mc-handle {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .mc-card-head > .mc-number,
+  .mc-card-head .mc-card-title {
+    padding-top: 6px;
+    line-height: 1.25;
+  }
+
+  .mc-card-head > .mc-number {
+    align-self: start;
+  }
+
+  .mc-card-head .mc-card-title {
+    align-self: end;
+  }
+
+  .mc-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mc-tabs > button {
+    min-width: 0;
+    justify-content: center;
+    padding-inline: 8px;
+  }
+
+  .mc-tabs > button > svg {
+    display: none;
+  }
+
   .mc-card-head .mc-card-title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
