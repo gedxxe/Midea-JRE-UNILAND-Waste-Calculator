@@ -4,6 +4,7 @@ import { t } from '../i18n/index.js';
 import { createDraft } from '../engine.js';
 import { restoreDrafts } from '../storage.js';
 import { createSaveFuse } from './save-fuse.js';
+import { cancelMeterConfigConfirmation } from './step-up-confirm.js';
 
 export function createAccounts({
   current,
@@ -16,6 +17,7 @@ export function createAccounts({
   opened = () => {},
   rendered = () => {},
   authActivity = () => {},
+  meterConfigLookup,
 }) {
   let user = null;
   let available = false;
@@ -35,11 +37,15 @@ export function createAccounts({
   function applyIdentity(next) {
     refreshSequence++;
     const changed =
-      !ready || user?.id !== next?.id || user?.mustChangePassword !== next?.mustChangePassword;
+      !ready ||
+      user?.id !== next?.id ||
+      user?.mustChangePassword !== next?.mustChangePassword ||
+      user?.canEditMeterConfig !== next?.canEditMeterConfig;
     lastError = null;
     user = next;
     ready = true;
     if (changed) {
+      cancelMeterConfigConfirmation();
       saveFuse?.reset();
       generation++;
       links = {};
@@ -108,6 +114,7 @@ export function createAccounts({
       'NOT_CONFIGURED',
       'PERIOD_CHANGED',
       'METER_LAYOUT_CHANGED',
+      'METER_CONFIG_CHANGED',
     ];
     return t('error_' + (known.includes(error.message) ? error.message : 'SERVICE_UNAVAILABLE'));
   }
@@ -431,6 +438,7 @@ export function createAccounts({
               [source.plantKey]: source,
             },
           }),
+          meterConfigLookup,
         )[source.plantKey];
         links[reportLinkKey(draft)] = {
           id: selected.id,

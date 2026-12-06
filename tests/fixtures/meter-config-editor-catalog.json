@@ -1,0 +1,120 @@
+{
+  "enabled": true,
+  "versions": {
+    "JRE": [
+      {
+        "factory": "JRE",
+        "version": 0,
+        "effectiveFrom": null,
+        "document": {
+          "schema": "meter-config/v1",
+          "factory": "JRE",
+          "rows": [
+            {
+              "id": "JRE:r0",
+              "name": "Warehouse",
+              "notes": "North distribution board. Confirm the feeder label before replacing the meter.",
+              "unit": "kWh",
+              "aliases": [],
+              "archived": false,
+              "meters": [
+                {
+                  "id": "JRE:r0:m1",
+                  "label": "Meter 1",
+                  "archived": false,
+                  "factor": { "kind": "direct" }
+                },
+                {
+                  "id": "JRE:r0:m2",
+                  "label": "Meter 2",
+                  "archived": false,
+                  "factor": { "kind": "multiply", "value": "40" }
+                }
+              ],
+              "rules": {}
+            },
+            {
+              "id": "JRE:r1",
+              "name": "Office",
+              "notes": "",
+              "unit": "kWh",
+              "aliases": [],
+              "archived": false,
+              "meters": [
+                {
+                  "id": "JRE:r1:m1",
+                  "label": "Meter 1",
+                  "archived": false,
+                  "factor": { "kind": "direct" }
+                }
+              ],
+              "rules": {}
+            },
+            {
+              "id": "JRE:r2",
+              "name": "Main Total",
+              "notes": "",
+              "unit": "MWh",
+              "aliases": [],
+              "archived": false,
+              "meters": [
+                {
+                  "id": "JRE:r2:m1",
+                  "label": "Feeder",
+                  "archived": false,
+                  "factor": { "kind": "direct" }
+                }
+              ],
+              "rules": { "isTotal": true, "deductMeters": ["JRE:r0:m1"] }
+            }
+          ],
+          "excel": {
+            "startColumn": "E",
+            "columns": [
+              { "column": "E", "kind": "equipment", "ref": "JRE:r0" },
+              { "column": "F", "kind": "utility", "ref": "water", "label": "Water" },
+              { "column": "G", "kind": "separator" }
+            ]
+          },
+          "worksheet": { "columns": [] },
+          "graph": { "metrics": [], "departments": [] },
+          "report": { "compressorEquipment": [] }
+        }
+      }
+    ],
+    "UNILAND": [
+      {
+        "factory": "UNILAND",
+        "version": 0,
+        "effectiveFrom": null,
+        "document": {
+          "schema": "meter-config/v1",
+          "factory": "UNILAND",
+          "rows": [
+            {
+              "id": "UNILAND:r0",
+              "name": "Loading Bay",
+              "notes": "",
+              "unit": "kWh",
+              "aliases": [],
+              "archived": false,
+              "meters": [
+                {
+                  "id": "UNILAND:r0:m1",
+                  "label": "Meter 1",
+                  "archived": false,
+                  "factor": { "kind": "direct" }
+                }
+              ],
+              "rules": {}
+            }
+          ],
+          "excel": { "startColumn": "BE", "columns": [{ "column": "BE", "kind": "blank" }] },
+          "worksheet": { "columns": [] },
+          "graph": { "metrics": [], "departments": [] },
+          "report": { "compressorEquipment": [] }
+        }
+      }
+    ]
+  }
+}

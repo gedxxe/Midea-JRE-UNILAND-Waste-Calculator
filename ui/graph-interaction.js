@@ -1,6 +1,6 @@
 import { node } from './dom.js';
 import { getLanguage, t } from '../i18n/index.js';
-import { GRAPH_METRICS } from '../graph-schema.js';
+import { graphMetrics } from '../graph-schema.js';
 import {
   metricLabel,
   graphPeriodLabel,
@@ -9,6 +9,7 @@ import {
 } from '../graph-presentation.js';
 
 export function attachGraphInteraction(frame, svg, config, records, onToggle) {
+  const metrics = config.metricCatalog ?? graphMetrics(config.plant);
   const periods = records.filter((r) => !r.overlap && !r.superseded && !r.noValues && r.days > 0);
   const stage = node('div', undefined, 'graph-stage');
   stage.style.minWidth = svg.style.minWidth;
@@ -39,7 +40,7 @@ export function attachGraphInteraction(frame, svg, config, records, onToggle) {
     tip.replaceChildren(node('strong', graphPeriodLabel(record, language)));
     for (const key of config.series) {
       if (config.hiddenSeries?.includes(key)) continue;
-      const metric = GRAPH_METRICS[config.plant].find((m) => m.key === key);
+      const metric = metrics.find((m) => m.key === key);
       if (!metric) continue;
       const row = node('div', undefined, 'graph-hover-row');
       const mark = svg.querySelector('[data-graph-toggle="' + key + '"] line');

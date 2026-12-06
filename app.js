@@ -11,7 +11,14 @@ import {
   hasUtilityData,
 } from './utility-periods.js';
 import { createWorkingHoursPicker } from './ui/working-hours.js';
-import { isWorkingHours, isNightShift, periodKind, importDailyDates } from './reading-period.js';
+import {
+  isWorkingHours,
+  isNightShift,
+  periodKind,
+  importDailyDates,
+  observationTime,
+  validTime,
+} from './reading-period.js';
 import { emptyNightShifts, changeShiftPair, nextShiftPair, syncShiftReading } from './shifts.js';
 import {
   seedElectricity,
@@ -41,7 +48,9 @@ import { renderReadingChecks } from './ui/reading-checks.js';
 import { createMeterTable } from './ui/table.js';
 import { t, setLanguage, getLanguage, translatePage, LANGUAGE_KEY } from './i18n/index.js';
 import { showBuildInfo } from './ui/build-info.js';
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigForDraft } from './meter-config.js';
+import { prepareMeterDraftEdit } from './period-document.js';
+import { createMeterConfigClient } from './ui/meter-config-client.js';
 import {
   createDraft,
   createWorkingHoursDraft,
@@ -63,11 +72,22 @@ import { NetworkClock, wibDate } from './clock.js';
 import { exampleDraft } from './examples.js';
 
 const guide = createGuideLauncher({ toast });
+const meterConfig = createMeterConfigClient({
+  fetch: (...args) => fetch(...args),
+  identity: () => accountUser,
+});
+const lookupMeterConfig = (factory, version) => meterConfig.get(factory, version);
+const meterConfigOf = (draft) => meterConfigForDraft(draft, lookupMeterConfig);
+const versionAware = (user = accountUser) =>
+  !!user && Object.hasOwn(user, 'canEditMeterConfig') && !user.mustChangePassword;
 
 const table = createMeterTable({
   getPlant: () => plant,
   current: () => current(),
   getReport: () => reports[plant],
+  getConfig: meterConfigOf,
+  reviewEdit: () => reviewMeterEdit(),
+  installDraft: (draft) => setCurrent(draft),
   changed,
   rememberUndo,
   toast,
@@ -139,7 +159,10 @@ function putPeriods(key, periods) {
 }
 function seedSharedReadings() {
   for (const key of ['JRE', 'UNILAND'])
-    putPeriods(key, seedUtilityReadings(seedElectricity(periodsFor(key))));
+    putPeriods(
+      key,
+      seedUtilityReadings(seedElectricity(periodsFor(key), undefined, lookupMeterConfig)),
+    );
 }
 function putPair(pair) {
   workingHours[plant] = pair.day;
@@ -158,6 +181,7 @@ function ensureNight() {
       nightShifts[key] = syncShiftReading(
         workingHours[key],
         createNightShiftDraft(key, workingHours[key].startDate, workingHours[key].endTime),
+        lookupMeterConfig,
       );
     }
 }
@@ -201,7 +225,9 @@ const workPicker = createWorkingHoursPicker({
   },
   copyMorning() {
     try {
-      const next = useDailyMorning(current(), drafts[plant]);
+      const review = reviewMeterEdit();
+      if (!review) return;
+      const next = useDailyMorning(review.draft, drafts[plant], lookupMeterConfig);
       if (
         current().rows.some((row) => row.start.some((v) => v.trim())) &&
         !confirm(t('workMorningConfirm'))
@@ -209,7 +235,7 @@ const workPicker = createWorkingHoursPicker({
         return;
       rememberUndo();
       setCurrent(next);
-      changed(false, columnEdits(current(), ['start']));
+      changed(false, columnEdits(current(), ['start'], undefined, lookupMeterConfig));
       mountPlant();
       toast(t('workMorningCopied'));
     } catch {
@@ -223,8 +249,22 @@ const periodPicker = createPeriodPicker({
     changePeriod(start, end);
   },
 });
-const rawExport = createRawExport({ current, toast });
-initRawTemplate({ getPlant: () => plant, toast });
+const rawExport = createRawExport({ current, toast, getConfig: meterConfigOf });
+const rawTemplate = initRawTemplate({
+  getPlant: () => plant,
+  toast,
+  getConfig: (factory) => {
+    const draft = activeDrafts()[factory];
+    const time = observationTime(draft, 'start');
+    const start =
+      validDate(draft.startDate) && validTime(time)
+        ? `${draft.startDate}T${time}`
+        : new Date(clock.now() + 7 * 3600000).toISOString().slice(0, 16);
+    return meterConfig.resolve(factory, start + '+07:00');
+  },
+  getPublicConfig: (factory) => meterConfig.publicConfig(factory),
+  isSignedIn: () => !!accountUser && !accountUser.mustChangePassword,
+});
 function importPeriod(parsed, side, keepPeriod = false) {
   if (isWorkingHours(current())) {
     const date =
@@ -237,16 +277,25 @@ function importPeriod(parsed, side, keepPeriod = false) {
       side === 'start' ? parsed.time : current().startTime,
       side === 'end' ? parsed.time : current().endTime,
       periodOrigin ? (Array.isArray(periodOrigin) ? periodOrigin : [periodOrigin]) : [],
+      lookupMeterConfig,
     );
     return { pair, draft: mode === 'nightShift' ? pair.night : pair.day };
   }
   const dates = importDailyDates(current(), parsed.date, side, keepPeriod);
   return {
-    draft: changeDraftPeriod(current(), dates.startDate, dates.endDate, periodOrigin || current()),
+    draft: changeDraftPeriod(
+      current(),
+      dates.startDate,
+      dates.endDate,
+      periodOrigin || current(),
+      lookupMeterConfig,
+    ),
   };
 }
 const importEditor = createImportEditor({
   current,
+  lookup: lookupMeterConfig,
+  getConfig: meterConfigOf,
   prepare: (parsed, side, keepPeriod) => importPeriod(parsed, side, keepPeriod).draft,
   toast,
   async apply(parsed, side, text, active, keepPeriod) {
@@ -268,6 +317,8 @@ const importEditor = createImportEditor({
             plan.draft.startDate,
             plan.draft.startTime,
             plan.draft.endTime,
+            [],
+            lookupMeterConfig,
           );
           plan.draft = mode === 'nightShift' ? plan.pair.night : plan.pair.day;
         } else plan.draft = loaded[0];
@@ -281,7 +332,19 @@ const importEditor = createImportEditor({
       )
         return { success: false, issues: [{ code: 'IMPORT_LOAD' }] };
       // Validate against the loaded destination, so its opposite observation is retained.
-      parsed = parseRawReading(text, plan.draft, side);
+      parsed = parseRawReading(text, plan.draft, side, undefined, { lookup: lookupMeterConfig });
+      if (!parsed.success) return parsed;
+    }
+    const review = reviewMeterEdit(plan.draft);
+    if (!review)
+      return {
+        success: false,
+        issues: [{ code: 'METER_CONFIG_CHANGED', message: t('error_METER_CONFIG_CHANGED') }],
+      };
+    if (review.changed) {
+      plan.draft = review.draft;
+      if (plan.pair) plan.pair[mode === 'nightShift' ? 'night' : 'day'] = review.draft;
+      parsed = parseRawReading(text, plan.draft, side, undefined, { lookup: lookupMeterConfig });
       if (!parsed.success) return parsed;
     }
     rememberUndo();
@@ -339,10 +402,11 @@ const airPanel = createWaterPanel({
   prefix: 'air-flow',
   unit: 'Nm³',
   utilityIndex: 5,
-  calculate: calculateAirCompressor,
+  calculate: (draft, rows) => calculateAirCompressor(draft, rows, meterConfigOf(draft)),
 });
 const additionalPanel = createAdditionalReadingsPanel({ current, changed });
 const backupControls = createBackupControls({
+  lookup: lookupMeterConfig,
   read: () => autosave?.workspace() || { version: 4, drafts, workingHours, nightShifts },
   apply(workspace) {
     const pendingPeriods = workspace.pendingPeriods ?? autosave.workspace().pendingPeriods;
@@ -353,6 +417,7 @@ const backupControls = createBackupControls({
         workingHours: workspace.workingHours || workingHours,
         nightShifts: workspace.nightShifts || nightShifts,
       }),
+      lookupMeterConfig,
     );
     undo = {
       plant,
@@ -383,6 +448,98 @@ const backupControls = createBackupControls({
 });
 let graphs, autosave;
 let accountUser = null;
+let meterEditor;
+let catalogStartup = null;
+const meterConfigButton = document.createElement('button');
+meterConfigButton.type = 'button';
+meterConfigButton.className = 'text-button';
+meterConfigButton.hidden = true;
+meterConfigButton.id = 'open-meter-config';
+$('open-users').after(meterConfigButton);
+meterConfigButton.addEventListener('click', async () => {
+  const owner = accountUser;
+  if (owner?.canEditMeterConfig !== true || !meterConfig.isEnabled()) return;
+  try {
+    if (!meterEditor) {
+      const [{ mountMeterConfigEditor }, { confirmMeterConfigChange }] = await Promise.all([
+        import('./ui/meter-config-editor.js'),
+        import('./ui/step-up-confirm.js'),
+      ]);
+      if (owner !== accountUser) return;
+      meterEditor = mountMeterConfigEditor({
+        getIdentity: () => accountUser,
+        client: meterConfig,
+        confirmPublish: confirmMeterConfigChange,
+        onPublished: () => graphs?.saved(),
+      });
+    }
+    $('account-session').open = false;
+    await meterEditor.open(plant);
+  } catch {
+    if (owner === accountUser) toast(t('meterConfigLoading'));
+  }
+});
+function renderMeterConfigControl() {
+  meterConfigButton.textContent = t('meterConfigOpen');
+  meterConfigButton.hidden =
+    accountUser?.canEditMeterConfig !== true ||
+    accountUser.mustChangePassword ||
+    !meterConfig.isEnabled();
+}
+
+function reviewMeterEdit(draft = current()) {
+  if (!versionAware()) return { draft, changed: false };
+  if (!meterConfig.isReady()) {
+    loadAccountMeterConfig(accountUser);
+    toast(t('meterConfigLoading'));
+    return false;
+  }
+  if (navigator.onLine && meterConfig.needsEditRevalidation()) {
+    void meterConfig.refresh();
+    toast(t('meterConfigRefreshing'));
+    return false;
+  }
+  void meterConfig.refresh();
+  try {
+    const review = prepareMeterDraftEdit(draft, meterConfig);
+    return !review.changed || confirm(t('meterConfigReview', { version: review.target.version }))
+      ? review
+      : false;
+  } catch {
+    toast(t('error_METER_CONFIG_CHANGED'));
+    return false;
+  }
+}
+
+function loadAccountMeterConfig(user) {
+  if (catalogStartup) return;
+  catalogStartup = meterConfig
+    .refresh({ force: true })
+    .then((ready) => {
+      if (accountUser !== user) return;
+      if (ready) {
+        graphs?.reset(user);
+        autosave?.reset(user);
+      } else toast(t('meterConfigLoading'));
+      renderMeterConfigControl();
+    })
+    .finally(() => {
+      if (accountUser === user) catalogStartup = null;
+    });
+}
+window.addEventListener('online', () => {
+  if (!versionAware()) return;
+  if (meterConfig.isReady()) void meterConfig.refresh({ force: true });
+  else loadAccountMeterConfig(accountUser);
+});
+document.addEventListener('focusin', (event) => {
+  if (
+    versionAware() &&
+    event.target.matches?.('.meter-input') &&
+    meterConfig.needsEditRevalidation()
+  )
+    void meterConfig.refresh();
+});
 let firstIdentity = true;
 const draftKey = () => (accountUser ? STORAGE_KEY + '_' + accountUser.id : STORAGE_KEY);
 const draftStorage = () => (accountUser ? sessionStorage : localStorage);
@@ -397,6 +554,8 @@ function accountChanged(user) {
   graphs?.reset(user);
   backupControls.reset(user);
   rawExport.reset();
+  rawTemplate.reset();
+  meterEditor?.reset();
   try {
     if (accountUser) {
       sessionStorage.removeItem(draftKey());
@@ -406,6 +565,9 @@ function accountChanged(user) {
     /* No persisted tab draft. */
   }
   accountUser = user;
+  catalogStartup = null;
+  meterConfig.reset();
+  renderMeterConfigControl();
   drafts = { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') };
   workingHours = emptyWorkingHours();
   nightShifts = emptyNightShifts();
@@ -421,11 +583,11 @@ function accountChanged(user) {
   importEditor.reset();
   $('import-dialog').close();
   $('toast').hidden = true;
-  if (user || firstIdentity) {
+  if ((user || firstIdentity) && !versionAware(user)) {
     try {
       const raw = draftStorage().getItem(draftKey());
       if (raw) {
-        const restored = restoreWorkspace(raw);
+        const restored = restoreWorkspace(raw, lookupMeterConfig);
         drafts = restored.drafts;
         workingHours = restored.workingHours || emptyWorkingHours();
         nightShifts = restored.nightShifts || emptyNightShifts();
@@ -439,17 +601,20 @@ function accountChanged(user) {
   firstIdentity = false;
   $('save-status').textContent = t(saveStatus);
   mountPlant();
-  autosave?.reset(user);
+  if (versionAware(user)) loadAccountMeterConfig(user);
+  else autosave?.reset(user);
 }
 let navigation;
 const welcome = createWelcome();
 const accounts = createAccounts({
   opened: (view) => navigation?.opened(view),
   authActivity: (status) => welcome.authActivity(status),
+  meterConfigLookup: lookupMeterConfig,
   rendered: () => {
     welcome.sync({ ready: accounts.isReady(), user: accounts.getUser() });
     navigation?.sync();
     panelEffects.sync();
+    renderMeterConfigControl();
   },
   current,
   identityChanged: accountChanged,
@@ -464,11 +629,16 @@ const accounts = createAccounts({
     reportFollowsMode = true;
     setCurrent(draft);
     autosave.authorizeRestore(draft);
-    changed(false, columnEdits(current()));
+    changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
     mountPlant();
   },
 });
 autosave = createDraftAutosave({
+  lookup: lookupMeterConfig,
+  beforeWrite: () => (versionAware() ? meterConfig.refresh() : true),
+  canWrite: () => !versionAware() || meterConfig.isReady(),
+  versioned: meterConfig.isEnabled,
+  onMeterConflict: () => void meterConfig.refresh({ force: true }),
   request: (...args) => accounts.request(...args),
   read: () => ({
     version: 4,
@@ -497,6 +667,7 @@ autosave = createDraftAutosave({
 });
 graphs = createGraphs({
   current,
+  getConfig: (factory) => meterConfig.latest(factory),
   beforeLoad: () => autosave.flushAll(),
   request: (...args) => accounts.request(...args),
   toast,
@@ -536,7 +707,8 @@ function rememberUndo() {
 function changed(periodOnly = false, edits = [], utilityEdits = []) {
   if (utilityEdits.length)
     putPeriods(plant, shareUtilityEdits(periodsFor(plant), mode, utilityEdits));
-  if (edits.length) putPeriods(plant, shareElectricityEdits(periodsFor(plant), mode, edits));
+  if (edits.length)
+    putPeriods(plant, shareElectricityEdits(periodsFor(plant), mode, edits, lookupMeterConfig));
   seedSharedReadings();
   if (!periodOnly) periodOrigin = null;
   dirty = true;
@@ -611,7 +783,7 @@ function changePeriod(start, end) {
     rememberUndo();
     periodOrigin = structuredClone(current());
   }
-  const next = changeDraftPeriod(current(), start, end, periodOrigin);
+  const next = changeDraftPeriod(current(), start, end, periodOrigin, lookupMeterConfig);
   if (!periodKey(next)) {
     navigationTicket++;
     lockPeriodEntries(false);
@@ -641,6 +813,7 @@ function changeWork(date, startTime, endTime) {
     startTime,
     endTime,
     periodOrigin,
+    lookupMeterConfig,
   );
   if (date !== current().startDate && periodKey(pair.day) && periodKey(pair.night)) {
     void navigatePeriods([pair.day, pair.night], (loaded) =>
@@ -681,13 +854,13 @@ function mountPlant() {
 }
 function renderResults() {
   reports = {
-    JRE: calculateDraft(activeDrafts().JRE),
-    UNILAND: calculateDraft(activeDrafts().UNILAND),
+    JRE: calculateDraft(activeDrafts().JRE, meterConfigOf(activeDrafts().JRE)),
+    UNILAND: calculateDraft(activeDrafts().UNILAND, meterConfigOf(activeDrafts().UNILAND)),
   };
   const report = reports[plant];
   for (const key of ['JRE', 'UNILAND'])
     $('count-' + key.toLowerCase()).textContent =
-      `${reports[key].completeRows}/${PLANT_SCHEMAS[key].rows.length}`;
+      `${reports[key].completeRows}/${reports[key].calculatedRows.length}`;
   const periodDay = (date, includeYear = false) =>
     validDate(date)
       ? new Intl.DateTimeFormat(getLanguage() === 'en' ? 'en-GB' : getLanguage(), {
@@ -734,12 +907,17 @@ function renderResults() {
   ]);
   panelEffects.setText(
     $('main-total'),
-    formatRowValue(plant, report.calculatedRows[0]),
+    formatRowValue(
+      plant,
+      report.calculatedRows.find((row) => row.isTotal),
+    ),
     metricScope,
   );
   $('main-unit').textContent = report.totalDirectUnit;
   if (plant === 'JRE') {
-    $('derived-one-label').textContent = 'Sub-meter 2-' + PLANT_SCHEMAS.JRE.rows.length;
+    $('derived-one-label').textContent = current().meterConfigVersion
+      ? t('meterConfigSubMeterTotal')
+      : 'Sub-meter 2-' + reports.JRE.calculatedRows.length;
     $('derived-two-label').textContent = t('gapLabel');
     panelEffects.setText(
       $('derived-one'),
@@ -790,25 +968,31 @@ function renderResults() {
     $('validation-summary').textContent = report.issues.filter((i) => i.level !== 'NOTICE').length
       ? t('validation', { count: report.issues.length })
       : t('valid');
-    renderReadingChecks($('validation-list'), report.issues, plant, (i) => {
-      $('search-meter').value = '';
-      $('only-incomplete').checked = false;
-      filterTable();
-      if (i.target?.kind === 'gas') gasPanel.focusIssue(i.target);
-      else if (i.target?.kind === 'water') waterPanel.focusIssue();
-      else if (i.target?.kind === 'airCompressor') airPanel.focusIssue();
-      else if (i.target?.kind === 'utility') {
-        const input = document.querySelector('[data-utility="' + i.target.index + '"]');
-        input?.scrollIntoView({ block: 'center' });
-        input?.focus();
-      } else table.focusIssue(i);
-    });
+    renderReadingChecks(
+      $('validation-list'),
+      report.issues,
+      plant,
+      (i) => {
+        $('search-meter').value = '';
+        $('only-incomplete').checked = false;
+        filterTable();
+        if (i.target?.kind === 'gas') gasPanel.focusIssue(i.target);
+        else if (i.target?.kind === 'water') waterPanel.focusIssue();
+        else if (i.target?.kind === 'airCompressor') airPanel.focusIssue();
+        else if (i.target?.kind === 'utility') {
+          const input = document.querySelector('[data-utility="' + i.target.index + '"]');
+          input?.scrollIntoView({ block: 'center' });
+          input?.focus();
+        } else table.focusIssue(i);
+      },
+      meterConfigOf(current()),
+    );
   } else $('validation-list').replaceChildren();
   const choice = $('report-periods').value;
   finalReports = Object.fromEntries(
     ['JRE', 'UNILAND'].map((key) => [
       key,
-      selectReport(periodsFor(key), choice, { [mode]: reports[key] }),
+      selectReport(periodsFor(key), choice, { [mode]: reports[key] }, lookupMeterConfig),
     ]),
   );
   const selected = finalReports[plant];
@@ -820,14 +1004,14 @@ function renderResults() {
     combinedError = t(error.message);
   }
   const conflicts = [
-    ...electricityConflicts(periodsFor(plant)),
+    ...electricityConflicts(periodsFor(plant), undefined, lookupMeterConfig),
     ...utilityConflicts(periodsFor(plant)),
   ];
   $('shared-reading-note').hidden = !conflicts.length;
   $('shared-reading-note').textContent = conflicts.length
     ? t('sharedReadingConflict', { count: conflicts.length })
     : '';
-  const excel = buildExcelRow(current(), report);
+  const excel = buildExcelRow(current(), report, meterConfigOf(current()));
   const periodLabel = t(
     mode === 'workingHours' ? 'excelDay' : mode === 'nightShift' ? 'excelNight' : 'excelDaily',
   );
@@ -1010,6 +1194,8 @@ async function syncTime() {
             end,
             current().startTime,
             current().endTime,
+            [],
+            lookupMeterConfig,
           ),
         );
       ensureNight();
@@ -1173,7 +1359,7 @@ $('copy-report').addEventListener('click', () => {
   if (!$('copy-report').disabled)
     void copyText(
       $('report-view').value === 'worksheet'
-        ? excelRowToTSV(buildExcelRow(current(), reports[plant]))
+        ? excelRowToTSV(buildExcelRow(current(), reports[plant], meterConfigOf(current())))
         : $('report-preview').value,
     );
 });
@@ -1186,14 +1372,16 @@ $('copy-combined').addEventListener('click', () => {
 });
 $('copy-worksheet').addEventListener('click', () => {
   if (reports[plant].success)
-    void copyText(excelRowToTSV(buildExcelRow(current(), reports[plant])));
+    void copyText(
+      excelRowToTSV(buildExcelRow(current(), reports[plant], meterConfigOf(current()))),
+    );
 });
 $('forget-draft').addEventListener('click', () => void autosave.forget());
 $('next-day').addEventListener('click', () => {
   try {
     const next = isWorkingHours(current())
-      ? nextShiftPair(workingHours[plant], nightShifts[plant])
-      : nextDayDraft(current());
+      ? nextShiftPair(workingHours[plant], nightShifts[plant], lookupMeterConfig)
+      : nextDayDraft(current(), lookupMeterConfig);
     rememberUndo();
     void navigatePeriods(isWorkingHours(current()) ? [next.day, next.night] : [next], (loaded) => {
       if (isWorkingHours(current())) putPair({ day: loaded[0], night: loaded[1] });
@@ -1216,6 +1404,8 @@ $('load-example').addEventListener('click', () => {
         example.startDate,
         current().startTime,
         current().endTime,
+        [],
+        lookupMeterConfig,
       ),
     );
     setCurrent({
@@ -1229,23 +1419,33 @@ $('load-example').addEventListener('click', () => {
     });
   } else setCurrent(example);
   current().isExample = true;
-  changed(false, columnEdits(current()));
+  changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
   mountPlant();
   toast(t('exampleLoaded'));
 });
 $('clear-plant').addEventListener('click', () => {
+  const review = reviewMeterEdit();
+  if (!review) return;
+  const draft = review.draft;
   rememberUndo();
-  setCurrent(
-    isWorkingHours(current())
-      ? (isNightShift(current()) ? createNightShiftDraft : createWorkingHoursDraft)(
-          plant,
-          current().startDate,
-          current().startTime,
-          current().endTime,
-        )
-      : createDraft(plant, current().startDate, current().endDate),
+  const cleared = isWorkingHours(current())
+    ? (isNightShift(current()) ? createNightShiftDraft : createWorkingHoursDraft)(
+        plant,
+        current().startDate,
+        current().startTime,
+        current().endTime,
+        meterConfigOf(draft),
+      )
+    : createDraft(plant, current().startDate, current().endDate, meterConfigOf(draft));
+  const { document } = meterConfigOf(draft);
+  document.rows.forEach((row, ri) =>
+    row.meters.forEach((meter, mi) => {
+      if (!row.archived && !meter.archived) return;
+      for (const side of ['start', 'end']) cleared.rows[ri][side][mi] = draft.rows[ri][side][mi];
+    }),
   );
-  changed(false, columnEdits(current()));
+  setCurrent(cleared);
+  changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
   mountPlant();
   toast(t('cleared', { plant }));
 });

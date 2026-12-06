@@ -14,9 +14,14 @@ export function beforeMeterReporting(row, date) {
   return !!row?.reportFrom && validDate(date) && date < row.reportFrom;
 }
 export function emptyMeterRow(row, startDate = '', endDate = '') {
+  const slots = row.meters ?? row.factors;
+  const seed = (date) =>
+    slots.map((meter) =>
+      !row.archived && !meter.archived && beforeMeterReporting(row.rules ?? row, date) ? '0' : '',
+    );
   return {
-    start: row.factors.map(() => (beforeMeterReporting(row, startDate) ? '0' : '')),
-    end: row.factors.map(() => (beforeMeterReporting(row, endDate) ? '0' : '')),
+    start: seed(startDate),
+    end: seed(endDate),
     inactive: false,
   };
 }

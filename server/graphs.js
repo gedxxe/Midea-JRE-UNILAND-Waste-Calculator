@@ -11,13 +11,14 @@ import { seedElectricity, electricityConflicts } from '../observations.js';
 import { seedUtilityReadings, utilityConflicts, projectGasPeriod } from '../utility-periods.js';
 import { gasCalibration, gasMassText } from '../gas.js';
 import { reportSnapshot } from './report-data.js';
+import { catalogLookup, loadMeterConfigCatalog, resolveDraftConfig } from './meter-config-store.js';
 
 // Read-only daily projection of working observations. Never rewrite saved documents/output.
-function recordedDailyRows(rows, plant, start, endDate) {
+function recordedDailyRows(rows, plant, start, endDate, catalog) {
   const points = new Map(),
     sources = [];
   for (const row of rows) {
-    if (!row.autosaved || !row.snapshot?.draft) continue;
+    if (!row.autosaved || !row.snapshot?.draft || row.snapshot.meterConfigVersion) continue;
     try {
       const draft = restorePeriodDraft(row.snapshot.draft);
       const days = dayDiff(row.start_date, row.end_date);
@@ -88,6 +89,7 @@ function recordedDailyRows(rows, plant, start, endDate) {
     const endpoints = [...new Set([...points.get(date), ...points.get(end)])];
     const drafts = [...new Set(endpoints.map((point) => point.draft))];
     const empty = createDraft(plant, date, end);
+    if (resolveDraftConfig(catalog, empty)?.version > 0) continue;
     empty.water = { start: '', end: '' };
     const electricity = seedElectricity(drafts, [empty])[0];
     const draft = seedUtilityReadings(drafts, [electricity])[0];
@@ -144,11 +146,13 @@ const gasMetrics = (plant) =>
   );
 function needsGasProjection(row, plant) {
   if (!row.autosaved || !row.snapshot?.draft || row.snapshot.periodValid === false) return false;
+  // Gas projection only combines built-in shift copies; configured periods keep their own values.
+  if (row.snapshot.meterConfigVersion) return false;
   const values = graphValues(row.snapshot, plant, { stockIncreases: true });
   return gasMetrics(plant).some((key) => !Number.isFinite(values[key]) || values[key] < 0);
 }
-export function workingDailyRows(rows, plant, start, endDate, gasRows = []) {
-  const daily = recordedDailyRows(rows, plant, start, endDate);
+export function workingDailyRows(rows, plant, start, endDate, gasRows = [], catalog) {
+  const daily = recordedDailyRows(rows, plant, start, endDate, catalog);
   if (!gasRows.length) return daily;
   const sources = gasRows.flatMap((row) => {
     if (!row.autosaved || row.snapshot?.periodValid === false || !row.snapshot?.draft) return [];
@@ -245,6 +249,7 @@ export function graphsHandler(database = getPool, env = process.env) {
       ) SELECT id,revision,start_date::text,end_date::text,report_kind,autosaved,checkpoint_revision,
        jsonb_build_object('period',jsonb_build_object('kind',report_kind,'startTime',snapshot->'draft'->'startTime','endTime',snapshot->'draft'->'endTime'),
        'complete',snapshot->'complete','periodValid',snapshot->'periodValid',
+       'meterConfigVersion',snapshot->'draft'->'meterConfigVersion',
        'draft',CASE WHEN NOT $6::boolean AND $7::boolean THEN snapshot->'draft' ELSE NULL END,
        'output',jsonb_build_object('reportText',snapshot->'output'->'reportText','worksheetText',snapshot->'output'->'worksheetText')) AS snapshot
       FROM documents ORDER BY start_date,end_date,id LIMIT 1001`,
@@ -252,6 +257,10 @@ export function graphsHandler(database = getPool, env = process.env) {
       );
     const project = kind === 'daily' && view === 'working';
     const { rows } = await loadRows([kind], project);
+    // Positive-version snapshots are decoded with their own document and stable keys.
+    const configuredRows = rows.some((row) => row.snapshot.meterConfigVersion);
+    if (configuredRows && env.METER_CONFIG_ENABLED !== 'true')
+      fail(503, 'METER_CONFIG_UNAVAILABLE');
     const history =
       kind !== 'daily'
         ? []
@@ -267,14 +276,23 @@ export function graphsHandler(database = getPool, env = process.env) {
         ? (await loadRows(['workingHours', 'nightShift'], true)).rows
         : [];
     if (gasRows.length > 1000) fail(422, 'GRAPH_RANGE_TOO_LARGE');
-    const working = project ? workingDailyRows(rows, plant, start, end, gasRows) : rows;
+    const catalog =
+      (project || configuredRows) && env.METER_CONFIG_ENABLED === 'true'
+        ? await loadMeterConfigCatalog(db, env)
+        : null;
+    const working = project ? workingDailyRows(rows, plant, start, end, gasRows, catalog) : rows;
     send(res, 200, {
       plant,
       start,
       end,
       kind,
       view,
-      records: graphRecords(working, plant, history),
+      records: graphRecords(
+        working,
+        plant,
+        history,
+        configuredRows ? { lookup: catalogLookup(catalog) } : undefined,
+      ),
     });
   });
 }

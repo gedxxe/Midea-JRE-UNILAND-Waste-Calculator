@@ -1,8 +1,8 @@
 import { validDate } from '../numbers.js';
 import { endpoint, appOrigin, checkOrigin, readBody, send, fail } from './http.js';
-import { getPool, transaction } from './db.js';
+import { getPool } from './db.js';
 import { requireUser, lockUser, limit } from './auth.js';
-import { restoreWorkspace } from '../storage.js';
+import { restoreWorkspace, sameWorkspace } from '../storage.js';
 import { JRE_METER_LAYOUT } from '../meter-layout.js';
 import { gasFormatDowngrade, JRE_GAS_INPUT_VERSION } from '../gas.js';
 import {
@@ -10,12 +10,23 @@ import {
   restorePeriodDraft,
   periodKey,
   PERIOD_BATCH_SIZE,
+  WORKSPACE_COLLECTIONS,
 } from '../draft-records.js';
 import {
   planPeriodAutosaves,
   writePeriodAutosaves,
   readPeriodReferences,
 } from './period-autosaves.js';
+import {
+  assertMeterConfigVersion,
+  assertStoredMeterConfigVersion,
+  catalogLookup,
+  factories,
+  loadMeterConfigCatalog,
+  loadMeterConfigForWrite,
+  meterConfigTransaction,
+  resolveDraftConfig,
+} from './meter-config-store.js';
 
 export function draftsHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
@@ -88,10 +99,20 @@ export function draftsHandler(database = getPool, env = process.env) {
       body.baseVersion >= 2147483647
     )
       fail(400, 'INVALID_INPUT');
+    // Positive-version drafts restore with their own documents. Published versions
+    // are immutable, so this read cannot disagree with the locked write below.
+    const configured = [body.workspace, ...(Array.isArray(body.periods) ? body.periods : [])].some(
+      (value) => JSON.stringify(value ?? null).includes('"meterConfigVersion"'),
+    );
+    const lookup = configured
+      ? catalogLookup(
+          env.METER_CONFIG_ENABLED === 'true' ? await loadMeterConfigCatalog(db, env) : null,
+        )
+      : undefined;
     let workspace = null;
     if (body.workspace !== null) {
       try {
-        workspace = restoreWorkspace(JSON.stringify(body.workspace));
+        workspace = restoreWorkspace(JSON.stringify(body.workspace), lookup);
       } catch {
         fail(400, 'INVALID_DRAFT');
       }
@@ -110,13 +131,13 @@ export function draftsHandler(database = getPool, env = process.env) {
       )
         fail(409, 'DRAFT_FORMAT_CHANGED');
       try {
-        periods = body.periods.map(restorePeriodDraft);
+        periods = body.periods.map((draft) => restorePeriodDraft(draft, lookup));
       } catch {
         fail(400, 'INVALID_DRAFT');
       }
       if (periods.some((draft) => !periodKey(draft))) fail(400, 'INVALID_DRAFT');
     }
-    const result = await transaction(db, async (client) => {
+    const result = await meterConfigTransaction(db, res, async (client) => {
       // The owner row lock serializes creation as well as updates, including empty tombstones.
       await lockUser(client, user, { exclusive: true });
       const old = (
@@ -125,6 +146,28 @@ export function draftsHandler(database = getPool, env = process.env) {
           [user.id, workspace === null ? null : JSON.stringify(workspace)],
         )
       ).rows[0];
+      const catalog = await loadMeterConfigForWrite(client, env);
+      const clearing = workspace === null && body.meterConfigProtocol === 1;
+      for (const collection of WORKSPACE_COLLECTIONS) {
+        for (const factory of factories) {
+          const prior = old?.workspace?.[collection]?.[factory];
+          const raw = body.workspace?.[collection]?.[factory];
+          const next = workspace?.[collection]?.[factory];
+          if (sameWorkspace(prior, raw) && raw?.meterConfigVersion !== undefined) {
+            // Keep an unchanged configured copy intact while the legacy decoder
+            // still only understands the built-in shape.
+            if (next) workspace[collection][factory] = prior;
+            continue;
+          }
+          if (clearing) continue;
+          if (!next || periodKey(prior) === periodKey(next))
+            assertStoredMeterConfigVersion(raw, prior);
+          if (!sameWorkspace(prior, next) || raw?.meterConfigVersion !== undefined) {
+            const config = resolveDraftConfig(catalog, raw ?? next);
+            assertMeterConfigVersion(raw, config);
+          }
+        }
+      }
       if (workspace && old?.workspace?.autosaveLayout === 1 && !modern)
         fail(409, 'DRAFT_FORMAT_CHANGED');
       if (
@@ -178,10 +221,18 @@ export function draftsHandler(database = getPool, env = process.env) {
         fail(409, 'DRAFT_FORMAT_CHANGED');
       const stale = (old?.version || 0) !== body.baseVersion;
       if (stale && !old?.unchanged) fail(409, 'DRAFT_CONFLICT');
+      if (clearing) await client.query("SET LOCAL meter_app.meter_config_clear = 'on'");
       const plan = modern
         ? await planPeriodAutosaves(client, user.id, [...periods, ...workspaceDrafts(workspace)], {
             previous: old?.workspace,
             versions: body.periodVersions,
+            catalog,
+            rawDrafts: new Map(
+              [...(body.periods || []), ...workspaceDrafts(body.workspace)].map((draft) => [
+                periodKey(draft),
+                draft,
+              ]),
+            ),
             gasVersions: Object.fromEntries(
               [...(body.periods || []), ...workspaceDrafts(body.workspace)].map((d) => [
                 periodKey(d),
@@ -217,6 +268,6 @@ export function draftsHandler(database = getPool, env = process.env) {
         ...(modern ? { records, recordsChanged: plan.changes.length > 0 } : {}),
       };
     });
-    send(res, 200, result);
+    if (result) send(res, 200, result);
   });
 }

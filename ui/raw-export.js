@@ -1,11 +1,11 @@
 import { observationLabel } from '../reading-period.js';
 import { exportRawReading } from '../raw-export.js';
 import { exportAllRawReadings } from '../raw-meter-export.js';
-import { PLANT_SCHEMAS } from '../schema.js';
+import { meterConfigView } from '../meter-config.js';
 import { t } from '../i18n/index.js';
 import { $ } from './dom.js';
 
-export function createRawExport({ current, toast }) {
+export function createRawExport({ current, toast, getConfig }) {
   let generation = 0;
   function render() {
     if (!$('raw-export-dialog').open) return;
@@ -18,7 +18,8 @@ export function createRawExport({ current, toast }) {
         ')';
     const formatter =
       $('raw-export-scope').value === 'electricity' ? exportRawReading : exportAllRawReadings;
-    const result = formatter(draft, $('raw-export-side').value);
+    const config = getConfig?.(draft);
+    const result = formatter(draft, $('raw-export-side').value, config);
     if ($('raw-export-preview').value !== result.text) generation++;
     $('raw-export-preview').value = result.text;
     $('copy-raw-export').disabled = !result.text;
@@ -38,7 +39,8 @@ export function createRawExport({ current, toast }) {
             : issue.code === 'SHAPE'
               ? t('rawLayoutInvalid')
               : t(issue.code === 'EMPTY' ? 'rawEmpty' : 'rawInvalid', {
-                  equipment: PLANT_SCHEMAS[draft.plantKey].rows[issue.rowIndex].name,
+                  equipment: meterConfigView(draft.plantKey, config).document.rows[issue.rowIndex]
+                    ?.name,
                   meter: issue.meterIndex + 1,
                 });
   }

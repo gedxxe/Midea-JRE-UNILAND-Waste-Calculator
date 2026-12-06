@@ -1,5 +1,6 @@
 import { decimalText, formatNumber, scaledReading } from './numbers.js';
 import { GASES, gasMassText } from './gas.js';
+import { configForFactory } from './meter-config.js';
 
 const row = (column, name, unit = 'kWh') => ({ column, name, unit, source: 'row' });
 const blank = (column, name, source = 'unmapped') => ({ column, name, source });
@@ -166,29 +167,51 @@ function rawGasBalance(draft, id, result) {
   return formatNumber(Number(balance) / 1e6, 6);
 }
 
-export function buildExcelRow(draft, report) {
-  const layout = EXCEL_LAYOUTS[draft.plantKey];
-  if (!layout || report.plantKey !== draft.plantKey) throw new RangeError('Unknown Excel layout');
+export function buildExcelRow(draft, report, config) {
+  const { document, version } = configForFactory(
+    draft.plantKey,
+    config,
+    draft.meterConfigVersion ?? 0,
+  );
+  if (report.plantKey !== draft.plantKey) throw new RangeError('Unknown Excel layout');
+  const layout = {
+    start: document.excel.startColumn,
+    end: document.excel.columns.at(-1).column,
+    separator: document.excel.columns.find(({ kind }) => kind === 'separator')?.column,
+    columns: document.excel.columns.map(({ kind, ref, ...column }) => {
+      const source = { equipment: 'row', blank: 'unmapped' }[kind] ?? kind;
+      return {
+        ...column,
+        source,
+        ...(source === 'utility' ? { gas: column.gas } : {}),
+        ...(version > 0 && ref ? { ref } : {}),
+      };
+    }),
+  };
   // Exact names are the workbook contract; do not normalize them or select a later duplicate.
+  const rowKey = (row) => (version ? row.id : row.name);
+  const columnKey = (column) => (version ? column.ref : column.name);
   const rowsByName = new Map(),
     gasesById = new Map();
   for (const row of report.calculatedRows)
-    if (!rowsByName.has(row.name)) rowsByName.set(row.name, row);
+    if (!rowsByName.has(rowKey(row))) rowsByName.set(rowKey(row), row);
   for (const gas of report.gasResults) if (!gasesById.has(gas.gas)) gasesById.set(gas.gas, gas);
   const notes = layout.columns
-    .filter((c) => c.source === 'unmapped')
+    .filter((c) => c.source === 'unmapped' && c.name)
     .map((c) => ({ column: c.column, name: c.name, code: 'unmapped' }));
-  const mapped = new Set(layout.columns.filter((c) => c.source === 'row').map((c) => c.name));
+  const mapped = new Set(layout.columns.filter((c) => c.source === 'row').map(columnKey));
   for (const source of report.calculatedRows)
-    if (!source.isTotal && source.name !== 'Total' && !mapped.has(source.name))
+    if (!source.isTotal && source.name !== 'Total' && !mapped.has(rowKey(source)))
       notes.push({ name: source.name, code: 'unmappedRow' });
   const columns = layout.columns.map((column) =>
-    column.column === 'CS' ? { ...column, unit: gasesById.has('LPG') ? '%' : 'Nm³' } : column,
+    draft.plantKey === 'UNILAND' && column.source === 'utility' && column.gas === 'LPG'
+      ? { ...column, unit: gasesById.has('LPG') ? '%' : 'Nm³' }
+      : column,
   );
   const values = columns.map((column) => {
     if (column.source === 'separator' || column.source === 'unmapped') return '';
     if (column.source === 'row') {
-      const found = rowsByName.get(column.name);
+      const found = rowsByName.get(columnKey(column));
       if (found && String(found.unit).toLowerCase() !== column.unit.toLowerCase()) {
         notes.push({ column: column.column, name: column.name, code: 'unit' });
         return '-';

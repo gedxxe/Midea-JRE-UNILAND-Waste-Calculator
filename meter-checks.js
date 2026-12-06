@@ -3,7 +3,7 @@ import { formatNumber } from './numbers.js';
 export function groupIncludedMeters(children) {
   const groups = new Map();
   for (const child of children) {
-    const key = child.name;
+    const key = child.rowId ?? child.name;
     if (!groups.has(key))
       groups.set(key, { name: child.name, rowIndex: child.rowIndex, meters: [], energy: 0 });
     const group = groups.get(key);

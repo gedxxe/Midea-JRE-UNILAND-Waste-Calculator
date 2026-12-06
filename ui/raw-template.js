@@ -3,16 +3,39 @@ import { t } from '../i18n/index.js';
 import { $ } from './dom.js';
 import { createLazyGlassSurface, createDialogMotion } from './dialog-motion.js';
 
-export function initRawTemplate({ getPlant, toast }) {
+export function initRawTemplate({ getPlant, toast, getConfig, getPublicConfig, isSignedIn }) {
   const dialog = $('raw-template-dialog');
   const motion = createDialogMotion(dialog, { enter: () => createLazyGlassSurface(dialog) });
   const factory = $('raw-template-plant');
   const preview = $('raw-template-preview');
+  let request = 0;
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+  preview.before(status);
   const render = () => {
+    const ticket = ++request;
+    const plant = factory.value;
+    const shift = $('raw-template-kind').value !== 'daily';
+    const signedIn = isSignedIn?.() === true;
+    status.hidden = true;
     preview.value = formatBlankReadingTemplate(
-      factory.value,
-      $('raw-template-kind').value !== 'daily',
+      plant,
+      shift,
+      signedIn ? getConfig?.(plant) : undefined,
+      { includeNotes: signedIn },
     );
+    if (!signedIn && getPublicConfig)
+      void getPublicConfig(plant)
+        .then((projection) => {
+          if (projection && ticket === request && !isSignedIn?.())
+            preview.value = formatBlankReadingTemplate(plant, shift, undefined, { projection });
+        })
+        .catch(() => {
+          if (ticket !== request || isSignedIn?.()) return;
+          status.textContent = t('meterConfigPublicFallback');
+          status.hidden = false;
+        });
     preview.scrollTop = 0;
   };
   for (const button of document.querySelectorAll('[data-open-raw-template]')) {
@@ -48,4 +71,12 @@ export function initRawTemplate({ getPlant, toast }) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  return {
+    reset() {
+      request++;
+      dialog.close();
+      preview.value = '';
+      status.hidden = true;
+    },
+  };
 }

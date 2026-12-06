@@ -2,6 +2,16 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.0-alpha - 2026-12-06
+
+- Configurable power meters. Equipment rows, meters, ratios (Direct or a custom multiplier), order, names, optional notes and the Excel column mapping become a versioned, append-only configuration per factory. Each version takes effect at a chosen WIB date and time; a period always uses the version in force at its start reading, and saved outputs never change.
+- Version 0 is generated from the existing built-in schema. Reports, worksheet and Excel rows, raw copies, blank templates, graphs and monthly tables stay byte-identical for it; 57 golden baseline tests captured from the unchanged code guard this.
+- Meter configuration editor for the `power-engineer` admin account only: one-line equipment cards with collapsible meters, search, smooth pointer and keyboard drag and drop, rename, notes, Direct/xN ratios, archive and restore, Excel column mapping, and a publish review that requires the current password and a warning confirmation. The editor (97,473 bytes) loads only when that account opens it.
+- Stable equipment and meter ids keep graphs, monthly tables and stored drafts connected through renames and reordering. Drafts carry the configuration version they were written with; stale writers are rejected.
+- Server support for published versions: drafts, period autosaves, reports and graphs restore and calculate with the version's own document. Public templates omit equipment notes.
+- Migration 015 adds append-only `meter_config_versions` and `meter_config_audit` tables and stale-writer fences. The feature stays off until the server flag `METER_CONFIG_ENABLED` is set after the migration; both need explicit owner approval in production.
+- The static asset limit rises to 1,586,000 bytes for the configuration model, catalog client, editor and confirmation dialog.
+
 ## v0.11.72-alpha - 2026-12-05
 
 - Highlight the full equipment group in the reading table when hovering or focusing a meter. Keep the shared equipment name and total in the highlight, and change it instantly when motion is disabled.

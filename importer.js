@@ -1,5 +1,5 @@
 import { validTime } from './reading-period.js';
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigView, activeMeterCoordinates } from './meter-config.js';
 import { beforeMeterReporting } from './meter-activation.js';
 import { normalizeName, decimalText, validDate } from './numbers.js';
 import {
@@ -65,9 +65,19 @@ export function importDate(value) {
 }
 const importKey = (name) => normalizeName(name).replace(/\s/g, '');
 
-export function parseReading(text, plantKey) {
-  const schema = PLANT_SCHEMAS[plantKey];
-  if (!schema?.rows) throw new RangeError('Unknown factory');
+export function importedMeterConfigVersion(text) {
+  for (const line of String(text)
+    .split(/\r\n?|\n/)
+    .map(importLine)) {
+    const match = /^Meter config version:\s*([1-9]\d{0,9})$/i.exec(line);
+    if (match) return Number(match[1]);
+    if (importDate(line) || /^DD\/MM\/YYYY$|^\d+[.)]\s*[^:]+:/i.test(line)) break;
+  }
+  return undefined;
+}
+
+export function parseReading(text, plantKey, config) {
+  const schema = meterConfigView(plantKey, config);
   if (String(text).length > 131072)
     return {
       success: false,
@@ -93,6 +103,7 @@ export function parseReading(text, plantKey) {
   let active = null;
   const entries = [];
   let labOccurrence = 0;
+  let markerSeen = false;
   let flowReading,
     flowSupplied = false,
     flowSeen = false;
@@ -102,6 +113,24 @@ export function parseReading(text, plantKey) {
     const line = importLine(raw);
     const sourceLine = lineIndex + 1;
     if (!line) continue;
+    if (/^Meter config version:/i.test(line)) {
+      if (
+        markerSeen ||
+        dates.length ||
+        entries.length ||
+        importedMeterConfigVersion(line) !== schema.version
+      )
+        issues.push({
+          level: 'ERROR',
+          code: 'METER_CONFIG_CHANGED',
+          sourceLine,
+          message: 'The source meter configuration is unavailable.',
+        });
+      markerSeen = true;
+      active = null;
+      continue;
+    }
+    if (schema.version && /^# Equipment note for [^:]+:/i.test(line)) continue;
     if (/^(?:flow\s*meter\s*)?air\s*compressor(?:\s*flow)?\s*:/i.test(line)) {
       const match = line.match(/:\s*(.*?)\s*Nm(?:³|3|\^3)\s*$/i);
       const rawValue = match?.[1]?.trim();
@@ -197,6 +226,7 @@ export function parseReading(text, plantKey) {
     const match = line.match(/^(?:\d+[.)]\s*)?([^:]+):\s*(.*)$/);
     let ri = match ? lookup.get(importKey(match[1])) : undefined;
     if (
+      !schema.version &&
       plantKey === 'UNILAND' &&
       match &&
       importKey(match[1]) === importKey('10HP Enthalpy Difference Lab')
@@ -229,6 +259,7 @@ export function parseReading(text, plantKey) {
   if (times.length > 1)
     issues.push({ level: 'ERROR', code: 'IMPORT_TIME', message: 'Paste only one reading time.' });
   const olderJre =
+    !schema.version &&
     plantKey === 'JRE' &&
     !entries.some((entry) => entry.ri >= 29) &&
     entries.filter((entry) => entry.ri === 4).length === 1 &&
@@ -244,6 +275,7 @@ export function parseReading(text, plantKey) {
       );
     });
   const layout3 =
+    !schema.version &&
     plantKey === 'JRE' &&
     !olderJre &&
     !entries.some((entry) => entry.ri === 30) &&
@@ -345,7 +377,7 @@ export function parseReading(text, plantKey) {
     });
   const success = !issues.some((i) => i.level === 'ERROR');
   if (success) {
-    if (plantKey === 'JRE' && values[2].length < schema.rows[2].factors.length) {
+    if (!schema.version && plantKey === 'JRE' && values[2].length < schema.rows[2].factors.length) {
       values[2].push('');
       suppliedMeters[2].push(false);
     }
@@ -366,7 +398,7 @@ export function parseReading(text, plantKey) {
       suppliedMeters[15].push(false);
     }
   }
-  return {
+  const parsed = {
     values,
     valueCount: suppliedMeters.flat().filter(Boolean).length,
     emptyCount: suppliedMeters.flat().filter((value) => !value).length,
@@ -380,6 +412,74 @@ export function parseReading(text, plantKey) {
     issues: legacy && success ? moveLegacyIssues(issues) : issues,
     success,
     ...(flowSeen ? { flowReading, flowSupplied } : {}),
+  };
+  if (!schema.version) return parsed;
+  const storageValues = schema.document.rows.map(({ meters }) => meters.map(() => ''));
+  const supplied = schema.document.rows.map(({ meters }) => meters.map(() => false));
+  schema.rows.forEach((row, ri) =>
+    row.slots.forEach(({ storageIndex: mi }, index) => {
+      storageValues[row.storageIndex][mi] = values[ri][index] ?? '';
+      supplied[row.storageIndex][mi] = suppliedMeters[ri][index] === true;
+    }),
+  );
+  return {
+    ...parsed,
+    values: storageValues,
+    suppliedMeters: supplied,
+    suppliedRows: parsed.suppliedRows.map((index) => schema.rows[index].storageIndex),
+    omittedRows: parsed.omittedRows.map((index) => schema.rows[index].storageIndex),
+    issues: parsed.issues.map((issue) => ({
+      ...issue,
+      ...(issue.rowIndex !== undefined
+        ? { rowIndex: schema.rows[issue.rowIndex].storageIndex }
+        : {}),
+      ...(issue.meterIndex !== undefined
+        ? { meterIndex: schema.rows[issue.rowIndex].slots[issue.meterIndex].storageIndex }
+        : {}),
+    })),
+  };
+}
+
+export function remapParsedReading(parsed, factory, source, target) {
+  if (!parsed.success || (source?.version ?? 0) === (target?.version ?? 0)) return parsed;
+  const from = meterConfigView(factory, source);
+  const to = meterConfigView(factory, target);
+  const targetSlots = new Map(activeMeterCoordinates(to).map((slot) => [slot.id, slot]));
+  const values = to.document.rows.map(({ meters }) => meters.map(() => ''));
+  const suppliedMeters = to.document.rows.map(({ meters }) => meters.map(() => false));
+  const issues = parsed.issues.filter((issue) => issue.rowIndex === undefined);
+  const suppliedRows = new Set();
+  for (const { id, ri, mi } of activeMeterCoordinates(from)) {
+    if (!parsed.suppliedMeters[ri]?.[mi]) continue;
+    const destination = targetSlots.get(id);
+    if (!destination) {
+      issues.push({
+        level: 'NOTICE',
+        code: 'IMPORT_CONFIG_SLOT_SKIPPED',
+        message: 'An archived or source-only meter reading was skipped.',
+      });
+      continue;
+    }
+    values[destination.ri][destination.mi] = parsed.values[ri][mi];
+    suppliedMeters[destination.ri][destination.mi] = true;
+    suppliedRows.add(destination.ri);
+    for (const issue of parsed.issues)
+      if (issue.rowIndex === ri && issue.meterIndex === mi)
+        issues.push({ ...issue, rowIndex: destination.ri, meterIndex: destination.mi });
+  }
+  return {
+    ...parsed,
+    values,
+    suppliedMeters,
+    suppliedRows: [...suppliedRows],
+    omittedRows: to.rows
+      .filter((row) => !suppliedRows.has(row.storageIndex))
+      .map((row) => row.storageIndex),
+    valueCount: suppliedMeters.flat().filter(Boolean).length,
+    emptyCount:
+      to.rows.reduce((count, row) => count + row.slots.length, 0) -
+      suppliedMeters.flat().filter(Boolean).length,
+    issues,
   };
 }
 

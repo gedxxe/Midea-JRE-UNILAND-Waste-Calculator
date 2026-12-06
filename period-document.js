@@ -1,10 +1,26 @@
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from './engine.js';
-import { periodKind } from './reading-period.js';
+import { observationTime, periodKind, validTime } from './reading-period.js';
+import { meterConfigForDraft, remapMeterDraft } from './meter-config.js';
+import { validDate } from './numbers.js';
 import { sameWorkspace } from './storage.js';
 import { gasPointUnit, syncGasVersion } from './gas.js';
 // Preserve stored fields that have not been explicitly edited after navigation.
-export function mergePeriodEdits(stored, seed, edited) {
+export function mergePeriodEdits(stored, seed, edited, lookup) {
   if (sameWorkspace(seed, edited)) return structuredClone(stored);
+  if (
+    edited?.plantKey &&
+    seed?.plantKey &&
+    stored?.plantKey &&
+    (stored.meterConfigVersion !== edited.meterConfigVersion ||
+      seed.meterConfigVersion !== edited.meterConfigVersion)
+  ) {
+    const target = meterConfigForDraft(edited, lookup);
+    return mergePeriodEdits(
+      remapMeterDraft(stored, meterConfigForDraft(stored, lookup), target),
+      remapMeterDraft(seed, meterConfigForDraft(seed, lookup), target),
+      edited,
+    );
+  }
   const point = [stored, seed, edited].every(
     (p) => p && typeof p.reading === 'string' && typeof p.temperature === 'string',
   );
@@ -53,13 +69,26 @@ export function mergePeriodEdits(stored, seed, edited) {
   return structuredClone(edited);
 }
 
-export function emptyPeriodBaseline(draft) {
+export function emptyPeriodBaseline(draft, lookup) {
   const kind = periodKind(draft);
-  if (kind === 'daily') return createDraft(draft.plantKey, draft.startDate, draft.endDate);
+  const config = meterConfigForDraft(draft, lookup);
+  if (kind === 'daily') return createDraft(draft.plantKey, draft.startDate, draft.endDate, config);
   return (kind === 'nightShift' ? createNightShiftDraft : createWorkingHoursDraft)(
     draft.plantKey,
     draft.startDate,
     draft.startTime,
     draft.endTime,
+    config,
   );
+}
+
+// Called only for an explicit edit. Viewing or restoring a draft uses its original version.
+export function prepareMeterDraftEdit(draft, catalog) {
+  const time = observationTime(draft, 'start');
+  if (!validDate(draft.startDate) || !validTime(time)) return { draft, changed: false };
+  const source = meterConfigForDraft(draft, catalog.get);
+  const target = catalog.resolve(draft.plantKey, `${draft.startDate}T${time}+07:00`);
+  if (source.version === target.version) return { draft, changed: false };
+  if (source.version > target.version) throw Error('METER_CONFIG_CHANGED');
+  return { draft: remapMeterDraft(draft, source, target), changed: true, source, target };
 }

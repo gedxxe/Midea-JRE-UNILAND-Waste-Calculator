@@ -3,7 +3,7 @@ import { formatNumber } from '../numbers.js';
 import { groupIncludedMeters } from '../meter-checks.js';
 import { readingText, readingIssueMessage } from '../i18n/reading-feedback.js';
 
-export function renderReadingChecks(list, issues, plant, focus) {
+export function renderReadingChecks(list, issues, plant, focus, config) {
   list.replaceChildren(
     ...[...issues]
       .sort((a, b) => Number(!!b.comparison) - Number(!!a.comparison))
@@ -12,10 +12,10 @@ export function renderReadingChecks(list, issues, plant, focus) {
         const actionable =
           (issue.rowIndex !== null && issue.rowIndex !== undefined) || issue.target;
         if (!actionable) {
-          li.textContent = readingIssueMessage(issue, plant);
+          li.textContent = readingIssueMessage(issue, plant, config);
           return li;
         }
-        const button = node('button', readingIssueMessage(issue, plant));
+        const button = node('button', readingIssueMessage(issue, plant, config));
         button.type = 'button';
         button.addEventListener('click', () => focus(issue));
         li.append(button);

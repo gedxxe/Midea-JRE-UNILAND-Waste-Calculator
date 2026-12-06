@@ -1,4 +1,4 @@
-import { PLANT_SCHEMAS } from './schema.js';
+import { configForFactory, meterConfigView } from './meter-config.js';
 import { emptyMeterRow } from './meter-activation.js';
 
 export const JRE_METER_LAYOUT = 8;
@@ -36,7 +36,7 @@ export function moveLegacyIssues(issues) {
       typeof issue.message === 'string'
         ? issue.message.replace(
             `Warehouse Area, meter ${issue.meterIndex + 1}:`,
-            `${PLANT_SCHEMAS.JRE.rows[rowIndex].name}, meter ${meterIndex + 1}:`,
+            `${meterConfigView('JRE').rows[rowIndex].name}, meter ${meterIndex + 1}:`,
           )
         : issue.message;
     return { ...issue, rowIndex, meterIndex, message };
@@ -44,7 +44,19 @@ export function moveLegacyIssues(issues) {
 }
 
 // Upgrade an editable copy only. Stored report outputs and graph history stay untouched.
-export function migrateMeterLayout(input) {
+export function migrateMeterLayout(input, config) {
+  if (input?.meterConfigVersion !== undefined) {
+    const version = input.meterConfigVersion;
+    if (
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      !['JRE', 'UNILAND'].includes(input.plantKey) ||
+      input.meterLayout !== (input.plantKey === 'JRE' ? JRE_METER_LAYOUT : UNILAND_METER_LAYOUT)
+    )
+      throw Error('Invalid meter configuration marker.');
+    configForFactory(input.plantKey, config, version);
+    return input;
+  }
   if (input?.plantKey === 'UNILAND') {
     if (input.meterLayout === UNILAND_METER_LAYOUT) return input;
     if (input.meterLayout !== undefined && ![1, 2, 3].includes(input.meterLayout))
@@ -69,7 +81,7 @@ export function migrateMeterLayout(input) {
         : row.factors;
     if (
       input.rows?.length !== oldCount ||
-      PLANT_SCHEMAS.UNILAND.rows.some((row) => {
+      meterConfigView('UNILAND').rows.some((row) => {
         const index = oldIndex(row);
         return (
           index >= 0 &&
@@ -83,7 +95,7 @@ export function migrateMeterLayout(input) {
     )
       throw new Error('Invalid legacy meter layout.');
     const next = structuredClone(input);
-    next.rows = PLANT_SCHEMAS.UNILAND.rows.map((row) => {
+    next.rows = meterConfigView('UNILAND').rows.map((row) => {
       const index = oldIndex(row);
       if (index < 0)
         return {
@@ -98,7 +110,9 @@ export function migrateMeterLayout(input) {
     });
     next.importIssues = (input.importIssues || []).map((issue) => ({
       ...issue,
-      rowIndex: PLANT_SCHEMAS.UNILAND.rows.findIndex((row) => oldIndex(row) === issue.rowIndex),
+      rowIndex: meterConfigView('UNILAND').rows.findIndex(
+        (row) => oldIndex(row) === issue.rowIndex,
+      ),
     }));
     next.meterLayout = UNILAND_METER_LAYOUT;
     return next;
@@ -118,12 +132,12 @@ export function migrateMeterLayout(input) {
         (side) =>
           Array.isArray(row?.[side]) &&
           row[side].length ===
-            (factors[i] || JRE_LAYOUT6_FACTORS[i] || PLANT_SCHEMAS.JRE.rows[i].factors).length,
+            (factors[i] || JRE_LAYOUT6_FACTORS[i] || meterConfigView('JRE').rows[i].factors).length,
       ),
     );
   const layout =
     input.meterLayout ||
-    (matches({ 2: PLANT_SCHEMAS.JRE.rows[2].factors }, 32)
+    (matches({ 2: meterConfigView('JRE').rows[2].factors }, 32)
       ? 7
       : matches({}, 32)
         ? 6
@@ -148,7 +162,7 @@ export function migrateMeterLayout(input) {
           : layout === 3
             ? JRE_LAYOUT3_FACTORS
             : layout === 7
-              ? { 2: PLANT_SCHEMAS.JRE.rows[2].factors }
+              ? { 2: meterConfigView('JRE').rows[2].factors }
               : {},
       layout >= 6 ? 32 : layout >= 5 ? 31 : layout >= 3 ? 30 : 29,
     )
@@ -168,7 +182,7 @@ export function migrateMeterLayout(input) {
   if (layout < 3) next.rows.push({ start: [''], end: [''], inactive: false });
   if (layout < 5) next.rows.push({ start: [''], end: [''], inactive: false });
   if (layout < 6)
-    next.rows.push(emptyMeterRow(PLANT_SCHEMAS.JRE.rows[31], input.startDate, input.endDate));
+    next.rows.push(emptyMeterRow(meterConfigView('JRE').rows[31], input.startDate, input.endDate));
   next.meterLayout = JRE_METER_LAYOUT;
   if (next.utilities?.length === 5) next.utilities.push({ value: '', note: '' });
   next.airCompressor ??= { start: '', end: '' };

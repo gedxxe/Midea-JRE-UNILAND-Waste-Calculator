@@ -128,3 +128,8 @@ export const presetTitles = {
     ['Forklift charging', '叉车充电', 'Charging Forklift'],
   ],
 };
+export function translatedGraphMetric(metric, languageIndex) {
+  return metric.customLabel
+    ? metric.label
+    : (metricLabels[metric.label]?.[languageIndex] ?? metric.label);
+}

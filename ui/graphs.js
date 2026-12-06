@@ -17,7 +17,12 @@ import {
   graphRecordStatus,
   graphValueLabel,
 } from '../graph-presentation.js';
-import { GRAPH_METRICS, DEPARTMENTS, defaultGraphs } from '../graph-schema.js';
+import {
+  canonicalGraphRecord,
+  graphMetrics,
+  graphDepartmentIds,
+  defaultGraphs,
+} from '../graph-schema.js';
 import { dayDiff, validDate } from '../numbers.js';
 import { renderGraph, exportGraph, copyGraph } from './graph-renderer.js';
 import { validYAxis } from '../graph-axis.js';
@@ -27,6 +32,7 @@ export function createGraphs({
   toast,
   opened = () => {},
   beforeLoad = async () => true,
+  getConfig = () => undefined,
 }) {
   let contentVersion = 0;
   let user = null,
@@ -44,13 +50,18 @@ export function createGraphs({
   const key = (mode = kind(), version = 2) =>
     'midea_graph_layout_v' + version + '_' + user.id + (mode !== 'daily' ? '_' + mode : '');
   const activeLayouts = () => layouts[kind()];
-  const availableMetrics = (plant) => GRAPH_METRICS[plant];
+  const availableMetrics = (plant) =>
+    graphMetrics(plant, getConfig(plant), {
+      records: data?.records ?? [],
+      selected: (activeLayouts()?.[plant] ?? []).flatMap(({ series }) => series),
+    });
+  const upgrade = (plant, graph) => upgradeGraph(plant, graph, getConfig(plant));
   const factory = () => $('graph-plant').value;
   function defaults() {
     return Object.fromEntries(
       ['JRE', 'UNILAND'].map((plant) => [
         plant,
-        defaultGraphs(plant).map((config) => upgradeGraph(plant, config)),
+        defaultGraphs(plant, getConfig(plant)).map((config) => upgrade(plant, config)),
       ]),
     );
   }
@@ -113,9 +124,9 @@ export function createGraphs({
             if (
               Array.isArray(configs) &&
               configs.length <= 32 &&
-              configs.every((c) => upgradeGraph(plant, c))
+              configs.every((c) => upgrade(plant, c))
             )
-              layouts[mode][plant] = configs.map((c) => upgradeGraph(plant, c));
+              layouts[mode][plant] = configs.map((c) => upgrade(plant, c));
           }
       }
     } catch {
@@ -194,11 +205,16 @@ export function createGraphs({
     const department = $('graph-department').value || 'all';
     const available = new Set(
       view === 'table'
-        ? GRAPH_METRICS[factory()].map((m) => m.department)
-        : activeLayouts()[factory()].map((c) => graphDepartment(factory(), c)),
+        ? availableMetrics(factory()).map((m) => m.department)
+        : activeLayouts()[factory()].map((c) =>
+            graphDepartment(factory(), c, getConfig(factory())),
+          ),
     );
     $('graph-department').replaceChildren();
-    for (const name of ['all', ...Object.keys(DEPARTMENTS).filter((name) => available.has(name))]) {
+    for (const name of [
+      'all',
+      ...graphDepartmentIds(factory(), getConfig(factory())).filter((name) => available.has(name)),
+    ]) {
       const option = node('option', departmentLabel(name, getLanguage()));
       option.value = name;
       $('graph-department').append(option);
@@ -234,6 +250,8 @@ export function createGraphs({
           sourceView: data.view || 'working',
           department: $('graph-department').value || 'all',
           search: $('graph-search').value,
+          config: getConfig(factory()),
+          metricCatalog: availableMetrics(factory()),
         }),
       );
     else
@@ -323,7 +341,16 @@ export function createGraphs({
       );
       if (ticket !== sequence || identity !== epoch) return;
       if ((result.view || 'working') !== sourceView) throw Error('GRAPH_SOURCE_MISMATCH');
-      data = result;
+      const meterConfig = getConfig(plant);
+      if (meterConfig?.version)
+        activeLayouts()[plant] = activeLayouts()[plant].map(
+          (layout) => upgrade(plant, layout) ?? layout,
+        );
+      data = {
+        ...result,
+        records: result.records.map((record) => canonicalGraphRecord(plant, meterConfig, record)),
+      };
+      data.metricCatalog = availableMetrics(plant);
     } catch (error) {
       if (ticket !== sequence || identity !== epoch) return;
       status =
@@ -347,7 +374,7 @@ export function createGraphs({
     (activeLayouts()[plant] || []).forEach((config, index) => {
       if (
         $('graph-department').value !== 'all' &&
-        graphDepartment(plant, config) !== $('graph-department').value
+        graphDepartment(plant, config, getConfig(plant)) !== $('graph-department').value
       )
         return;
       const hidden = visibility.get(config) || new Set();
@@ -460,7 +487,7 @@ export function createGraphs({
         options.replaceChildren(
           node('legend', t('graphVariables') + ' (' + config.series.length + ')'),
         );
-        for (const department of Object.keys(DEPARTMENTS)) {
+        for (const department of graphDepartmentIds(plant, getConfig(plant))) {
           const metrics = availableMetrics(plant).filter(
             (m) => m.department === department && m.unit === config.unit,
           );
@@ -608,7 +635,12 @@ export function createGraphs({
         frame.replaceChildren();
         svg = null;
         if (data && axisValid) {
-          const presentation = { ...config, plant, hiddenSeries: [...hidden] };
+          const presentation = {
+            ...config,
+            plant,
+            hiddenSeries: [...hidden],
+            metricCatalog: availableMetrics(plant),
+          };
           svg = renderGraph(presentation, { ...data, kind: kind() });
           attachGraphInteraction(frame, svg, presentation, data.records, (key) => {
             if (hidden.has(key)) hidden.delete(key);
@@ -693,7 +725,9 @@ export function createGraphs({
     $(id).addEventListener('change', () => void load());
   $('graph-presets').addEventListener('click', () => {
     if (!confirm(t('graphResetConfirm'))) return;
-    activeLayouts()[factory()] = defaultGraphs(factory()).map((c) => upgradeGraph(factory(), c));
+    activeLayouts()[factory()] = defaultGraphs(factory(), getConfig(factory())).map((c) =>
+      upgrade(factory(), c),
+    );
     store();
     render();
   });

@@ -16,14 +16,16 @@ export const selectionForMode = (mode) =>
 const labels = { daily: '24 HOURS', workingHours: 'AFTER PRODUCTION', nightShift: 'NIGHT SHIFT' };
 const samePoint = (a, side, b, key) =>
   a[side + 'Date'] === b[key + 'Date'] && observationTime(a, side) === observationTime(b, key);
-export function selectReport(periods, selection, calculated = {}) {
+export function selectReport(periods, selection, calculated = {}, lookup) {
   const kinds = REPORT_OPTIONS[selection];
   if (!kinds) throw Error('Unknown report option.');
   const selected = kinds.map((kind) => periods.find((d) => periodKind(d) === kind));
   if (selected.some((d) => !d)) return { success: false, error: 'selectionIncomplete', text: '' };
   const parts = selected.map((draft) => ({
     draft,
-    report: calculated[periodKind(draft)] || calculateDraft(draft),
+    report:
+      calculated[periodKind(draft)] ||
+      calculateDraft(draft, lookup?.(draft.plantKey, draft.meterConfigVersion ?? 0)),
   }));
   const result = { selection, parts, success: false, text: '' };
   if (parts.some((p) => !p.report.success)) return { ...result, error: 'selectionIncomplete' };
@@ -42,7 +44,8 @@ export function selectReport(periods, selection, calculated = {}) {
       return { ...result, error: 'selectionPeriod' };
     if (refillConflicts(selected)) return { ...result, error: 'selectionRefills' };
     if (utilityConflicts(selected).length) return { ...result, error: 'selectionReadings' };
-    if (electricityConflicts(selected).length) return { ...result, error: 'selectionReadings' };
+    if (electricityConflicts(selected, undefined, lookup).length)
+      return { ...result, error: 'selectionReadings' };
   }
   if (kinds.length === 1)
     return { ...result, success: true, text: parts[0].report.reportSectionText };
