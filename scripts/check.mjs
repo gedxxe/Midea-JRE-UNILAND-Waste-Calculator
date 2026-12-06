@@ -100,6 +100,8 @@ for (const file of PUBLIC_FILES) {
 // The meter configuration editor adds 97,473 bytes (ui/meter-config-editor.js,
 // meter-config-editor.css, i18n/meter-config.js). It is imported only when the
 // power-engineer opens it, so other sessions never download it. Measured total 1,585,123.
-assert.ok(size < 1586000, `Static assets grew to ${size} bytes; review the footprint.`);
+// v0.12.1 keeps the editor entry visible while the catalog loads and shows a notice with an
+// Apply button when a saved draft predates the version in force (measured 1,588,889).
+assert.ok(size < 1589500, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);
