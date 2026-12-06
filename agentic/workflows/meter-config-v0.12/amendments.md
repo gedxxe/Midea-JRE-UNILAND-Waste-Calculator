@@ -1,5 +1,7 @@
 # Coordinator amendments to docs/meter-config-design.md (on the integration branch) (binding, override the doc where they differ)
 
+Status 2026-12-06: PR #150 (S-AUTH), #151 (design), #153 (S-CORE-A) and #154 (S-DB) are merged into `codex/v0.12.0-alpha`; the "not merged yet" wording below is historical.
+
 A1 S-AUTH is already implemented (PR #150, branch feat/mc-auth). Use ITS real interfaces, not the names in design §9:
 
 - server/meter-config-auth.js: isMeterConfigEditor(account), assertMeterConfigEditor(session) -> 403 METER_CONFIG_FORBIDDEN, verifyMeterConfigStepUp(client, session, password, {ip, env}) -> 401 METER_CONFIG_STEP_UP_FAILED / 429 METER_CONFIG_STEP_UP_LOCKED, withMeterConfigPublish(database, session, requestMeta, { validate, mutate }) (one transaction: guard -> validate() returning {password, change} -> step-up -> SAVEPOINT -> mutate(client, change); rejected publish keeps audit + failure counter).

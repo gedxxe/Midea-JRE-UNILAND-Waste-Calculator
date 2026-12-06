@@ -4,13 +4,13 @@ Owner request (2026-12-05): replace the hardcoded JRE/UNILAND electricity equipm
 
 ## Documents
 
-| File                                                          | Purpose                                                                                                                                                                      |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [contract.md](contract.md)                                    | Binding requirements R1-R7, non-destructive invariants I1-I12, data model, worker rules.                                                                                     |
-| [amendments.md](amendments.md)                                | Coordinator decisions that override the design doc (A1-A8): real S-AUTH interfaces, owner decisions, Excel scope, slice split.                                               |
-| `docs/meter-config-design.md` on branch `codex/v0.12.0-alpha` | Architect's detailed design: consumer inventory, persistence and remapping, version-0 generator, resolver, migration 015, API, validator, golden test plan, slice ownership. |
-| [specs/](specs/)                                              | The exact worker specs sent, one per slice (audit trail and templates).                                                                                                      |
-| [../current-state.md](../current-state.md)                    | Live status of every slice.                                                                                                                                                  |
+| File                                                                                                                                        | Purpose                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [contract.md](contract.md)                                                                                                                  | Binding requirements R1-R7, non-destructive invariants I1-I12, data model, worker rules.                                                                                     |
+| [amendments.md](amendments.md)                                                                                                              | Coordinator decisions that override the design doc (A1-A8): real S-AUTH interfaces, owner decisions, Excel scope, slice split.                                               |
+| `docs/meter-config-design.md` on branch `codex/v0.12.0-alpha` (read with `git show origin/codex/v0.12.0-alpha:docs/meter-config-design.md`) | Architect's detailed design: consumer inventory, persistence and remapping, version-0 generator, resolver, migration 015, API, validator, golden test plan, slice ownership. |
+| [specs/](specs/)                                                                                                                            | The exact worker specs sent, one per slice (audit trail and templates).                                                                                                      |
+| [../current-state.md](../current-state.md)                                                                                                  | Live status of every slice.                                                                                                                                                  |
 
 ## Architecture in one page
 

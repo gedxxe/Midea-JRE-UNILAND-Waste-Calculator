@@ -17,21 +17,22 @@ Read in this order. Budget about 30 minutes.
 5. [workflows/current-state.md](workflows/current-state.md): **live status of every open workstream**, branches, PRs, worker dispatch IDs and the exact next action.
 6. The workstream folder you are continuing, for example [workflows/meter-config-v0.12/](workflows/meter-config-v0.12/README.md).
 7. [skills/orca-orchestration.md](skills/orca-orchestration.md) before you start or message a worker.
+8. [workflows/backlog.md](workflows/backlog.md) and [skills/environments.md](skills/environments.md): everything open or waiting on the owner, and where configuration and private files live.
 
 Then read `AGENTS.md` sections "Purpose and current state", "Architecture", "Accounts and database", "Calculation rules to preserve" and "Verification and release work".
 
 ## Layout
 
-| Folder                   | Contents                                                                                                   |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| [agents/](agents/)       | Role definitions: auditor (Claude), worker (Codex), owner profile.                                         |
-| [skills/](skills/)       | Repeatable recipes: Orca orchestration, release and CI, production migration, UI audit, firmware hand-off. |
-| [prompts/](prompts/)     | Templates: new auditor session, worker spec, audit feedback, handoff file.                                 |
-| [policies/](policies/)   | Guardrails, approval gates, data preservation.                                                             |
-| [workflows/](workflows/) | Team loop and one folder per active workstream with its contract and state.                                |
-| [mcp/](mcp/)             | External tools the team uses (Orca CLI, gh, Vercel, Neon) and their limits.                                |
-| [hooks/](hooks/)         | Lifecycle checks that already run (CI, source checks). No custom git hooks.                                |
-| [plugins/](plugins/)     | None in use; placeholder with the rule for adding one.                                                     |
+| Folder                   | Contents                                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| [agents/](agents/)       | Role definitions: auditor (Claude), worker (Codex), owner profile.                                                                         |
+| [skills/](skills/)       | Repeatable recipes: Orca orchestration, release and CI, environments and private files, production migration, UI audit, firmware hand-off. |
+| [prompts/](prompts/)     | Templates: new auditor session, worker spec, audit feedback, handoff file.                                                                 |
+| [policies/](policies/)   | Guardrails, approval gates, data preservation.                                                                                             |
+| [workflows/](workflows/) | Team loop, current state, backlog, and one folder per workstream with its contract, specs and resume messages.                             |
+| [mcp/](mcp/)             | External tools the team uses (Orca CLI, gh, Vercel, Neon) and their limits.                                                                |
+| [hooks/](hooks/)         | Lifecycle checks that already run (CI, source checks). No custom git hooks.                                                                |
+| [plugins/](plugins/)     | None in use; placeholder with the rule for adding one.                                                                                     |
 
 ## Related repositories
 
