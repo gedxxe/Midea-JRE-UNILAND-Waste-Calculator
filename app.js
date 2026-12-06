@@ -458,7 +458,21 @@ meterConfigButton.id = 'open-meter-config';
 $('open-users').after(meterConfigButton);
 meterConfigButton.addEventListener('click', async () => {
   const owner = accountUser;
-  if (owner?.canEditMeterConfig !== true || !meterConfig.isEnabled()) return;
+  if (owner?.canEditMeterConfig !== true || meterConfigButton.getAttribute('aria-busy')) return;
+  if (!meterConfig.isEnabled()) {
+    // The catalog can take a few seconds after sign-in on a cold server. Keep the
+    // entry visible and wait for it instead of hiding the control.
+    meterConfigButton.setAttribute('aria-busy', 'true');
+    meterConfigButton.textContent = t('meterConfigCatalogLoading');
+    const ok = await meterConfig.refresh({ force: true });
+    meterConfigButton.removeAttribute('aria-busy');
+    renderMeterConfigControl();
+    if (owner !== accountUser) return;
+    if (!meterConfig.isEnabled()) {
+      toast(t(ok ? 'meterConfigTurnedOff' : 'meterConfigLoading'));
+      return;
+    }
+  }
   try {
     if (!meterEditor) {
       const [{ mountMeterConfigEditor }, { confirmMeterConfigChange }] = await Promise.all([
@@ -480,11 +494,11 @@ meterConfigButton.addEventListener('click', async () => {
   }
 });
 function renderMeterConfigControl() {
-  meterConfigButton.textContent = t('meterConfigOpen');
+  if (!meterConfigButton.getAttribute('aria-busy'))
+    meterConfigButton.textContent = t('meterConfigOpen');
+  // The server decides who may edit; the published catalog is awaited on click.
   meterConfigButton.hidden =
-    accountUser?.canEditMeterConfig !== true ||
-    accountUser.mustChangePassword ||
-    !meterConfig.isEnabled();
+    accountUser?.canEditMeterConfig !== true || accountUser.mustChangePassword;
 }
 
 function reviewMeterEdit(draft = current()) {

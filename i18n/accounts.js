@@ -1,5 +1,15 @@
 export const accountMessages = {
   meterConfigOpen: ['Meter configuration', '电表配置', 'Konfigurasi meter'],
+  meterConfigCatalogLoading: [
+    'Loading meter configuration',
+    '正在加载电表配置',
+    'Memuat konfigurasi meter',
+  ],
+  meterConfigTurnedOff: [
+    'Meter configuration is turned off on the server.',
+    '服务器未启用电表配置。',
+    'Konfigurasi meter belum diaktifkan di server.',
+  ],
   meterConfigSubMeterTotal: ['Sub-meter total', '分表合计', 'Total submeter'],
   meterConfigPublicFallback: [
     'Using the built-in template while the published configuration is unavailable.',

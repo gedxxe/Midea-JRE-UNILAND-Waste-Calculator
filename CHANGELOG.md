@@ -2,6 +2,10 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.1-alpha - 2026-12-06
+
+- Keep the Meter configuration entry visible in the account menu for the power engineer while the published catalog loads after sign-in. A click shows "Loading meter configuration" and opens the editor once the catalog arrives, instead of the entry staying hidden for several seconds on a cold server. Operators still never see it.
+
 ## v0.12.0-alpha - 2026-12-06
 
 - Configurable power meters. Equipment rows, meters, ratios (Direct or a custom multiplier), order, names, optional notes and the Excel column mapping become a versioned, append-only configuration per factory. Each version takes effect at a chosen WIB date and time; a period always uses the version in force at its start reading, and saved outputs never change.
