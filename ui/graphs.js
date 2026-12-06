@@ -52,7 +52,7 @@ export function createGraphs({
   const activeLayouts = () => layouts[kind()];
   const availableMetrics = (plant) =>
     graphMetrics(plant, getConfig(plant), {
-      records: data?.records,
+      records: data?.records ?? [],
       selected: (activeLayouts()?.[plant] ?? []).flatMap(({ series }) => series),
     });
   const upgrade = (plant, graph) => upgradeGraph(plant, graph, getConfig(plant));
