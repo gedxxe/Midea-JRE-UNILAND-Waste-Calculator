@@ -11,7 +11,14 @@ import {
   hasUtilityData,
 } from './utility-periods.js';
 import { createWorkingHoursPicker } from './ui/working-hours.js';
-import { isWorkingHours, isNightShift, periodKind, importDailyDates } from './reading-period.js';
+import {
+  isWorkingHours,
+  isNightShift,
+  periodKind,
+  importDailyDates,
+  observationTime,
+  validTime,
+} from './reading-period.js';
 import { emptyNightShifts, changeShiftPair, nextShiftPair, syncShiftReading } from './shifts.js';
 import {
   seedElectricity,
@@ -246,7 +253,15 @@ const rawExport = createRawExport({ current, toast, getConfig: meterConfigOf });
 const rawTemplate = initRawTemplate({
   getPlant: () => plant,
   toast,
-  getConfig: (factory) => meterConfig.latest(factory),
+  getConfig: (factory) => {
+    const draft = activeDrafts()[factory];
+    const time = observationTime(draft, 'start');
+    const start =
+      validDate(draft.startDate) && validTime(time)
+        ? `${draft.startDate}T${time}`
+        : new Date(clock.now() + 7 * 3600000).toISOString().slice(0, 16);
+    return meterConfig.resolve(factory, start + '+07:00');
+  },
   getPublicConfig: (factory) => meterConfig.publicConfig(factory),
   isSignedIn: () => !!accountUser && !accountUser.mustChangePassword,
 });
@@ -475,6 +490,7 @@ function renderMeterConfigControl() {
 function reviewMeterEdit(draft = current()) {
   if (!versionAware()) return { draft, changed: false };
   if (!meterConfig.isReady()) {
+    loadAccountMeterConfig(accountUser);
     toast(t('meterConfigLoading'));
     return false;
   }
@@ -1397,17 +1413,23 @@ $('clear-plant').addEventListener('click', () => {
   if (!review) return;
   const draft = review.draft;
   rememberUndo();
-  setCurrent(
-    isWorkingHours(current())
-      ? (isNightShift(current()) ? createNightShiftDraft : createWorkingHoursDraft)(
-          plant,
-          current().startDate,
-          current().startTime,
-          current().endTime,
-          meterConfigOf(draft),
-        )
-      : createDraft(plant, current().startDate, current().endDate, meterConfigOf(draft)),
+  const cleared = isWorkingHours(current())
+    ? (isNightShift(current()) ? createNightShiftDraft : createWorkingHoursDraft)(
+        plant,
+        current().startDate,
+        current().startTime,
+        current().endTime,
+        meterConfigOf(draft),
+      )
+    : createDraft(plant, current().startDate, current().endDate, meterConfigOf(draft));
+  const { document } = meterConfigOf(draft);
+  document.rows.forEach((row, ri) =>
+    row.meters.forEach((meter, mi) => {
+      if (!row.archived && !meter.archived) return;
+      for (const side of ['start', 'end']) cleared.rows[ri][side][mi] = draft.rows[ri][side][mi];
+    }),
   );
+  setCurrent(cleared);
   changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
   mountPlant();
   toast(t('cleared', { plant }));

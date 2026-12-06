@@ -66,12 +66,14 @@ export function importDate(value) {
 const importKey = (name) => normalizeName(name).replace(/\s/g, '');
 
 export function importedMeterConfigVersion(text) {
-  const line = String(text)
+  for (const line of String(text)
     .split(/\r\n?|\n/)
-    .map(importLine)
-    .find((line) => /^Meter config version:/i.test(line));
-  const match = line?.match(/^Meter config version:\s*([1-9]\d{0,9})$/i);
-  return match ? Number(match[1]) : undefined;
+    .map(importLine)) {
+    const match = /^Meter config version:\s*([1-9]\d{0,9})$/i.exec(line);
+    if (match) return Number(match[1]);
+    if (importDate(line) || /^DD\/MM\/YYYY$|^\d+[.)]\s*[^:]+:/i.test(line)) break;
+  }
+  return undefined;
 }
 
 export function parseReading(text, plantKey, config) {

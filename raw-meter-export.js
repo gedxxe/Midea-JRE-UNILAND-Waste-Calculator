@@ -132,10 +132,35 @@ export function parseRawReading(text, draft, side = 'end', prepare, { config, lo
   const targetVersion = draft.meterConfigVersion ?? 0;
   config ??= lookup?.(factory, targetVersion);
   if (original.length > 131072) return parseReading(original, factory, config);
-  const sourceVersion = importedMeterConfigVersion(original) ?? targetVersion;
+  const marker = importedMeterConfigVersion(original);
+  const sourceVersion = marker ?? targetVersion;
   const sourceConfig = sourceVersion === targetVersion ? config : lookup?.(factory, sourceVersion);
   const read = (value) => {
     const parsed = parseReading(value, factory, sourceConfig);
+    if (marker === undefined && sourceVersion) {
+      const legacy = parseReading(value, factory);
+      if (legacy.success) {
+        const mapped = remapParsedReading(legacy, factory, undefined, config);
+        if (!parsed.success) return { ...mapped, meterConfigSource: 0 };
+        if (
+          JSON.stringify([mapped.values, mapped.suppliedMeters]) !==
+          JSON.stringify([parsed.values, parsed.suppliedMeters])
+        )
+          return {
+            ...parsed,
+            success: false,
+            issues: [
+              ...parsed.issues,
+              {
+                code: 'IMPORT_CONFIG_AMBIGUOUS',
+                level: 'ERROR',
+                message:
+                  'These readings match multiple meter layouts. Copy the readings again with their meter configuration version.',
+              },
+            ],
+          };
+      }
+    }
     return remapParsedReading(parsed, factory, sourceConfig, config);
   };
   const input = normalizeSnapshot(original);
@@ -405,7 +430,7 @@ export function parseRawReading(text, draft, side = 'end', prepare, { config, lo
       }
     }
     // The source side label may differ when reusing an observation at a shared boundary.
-    const skipElectricity = sourceVersion !== targetVersion;
+    const skipElectricity = (parsed.meterConfigSource ?? sourceVersion) !== targetVersion;
     const regenerated = exportAllRawReadings(next, side, config, { skipElectricity });
     const selection =
       'Selected observation: ' + (side === 'start' ? 'Start' : 'End') + ', ' + endpoint(side);
