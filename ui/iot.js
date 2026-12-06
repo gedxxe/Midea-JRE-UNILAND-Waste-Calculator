@@ -97,7 +97,8 @@ export function createIotReading({ request, opened, getUser }) {
         const text = relative.format(-Math.floor(minutes / divisor), unit);
         if (capture.textContent !== text) capture.textContent = text;
         if (freshness) {
-          const stale = age >= interval;
+          // Device clocks may trail the server; allow two minutes before a missed upload.
+          const stale = age >= interval + 120000;
           freshness.dataset.state = stale ? 'stale' : 'live';
           freshness.textContent = t(stale ? 'iotGasStaleChip' : 'iotGasLiveChip');
         }

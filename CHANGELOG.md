@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.2-alpha - 2026-12-07
+
+- Apply the meter configuration version in force automatically. Every daily, After production and Night draft of both plants and every queued period follows the version that applies to its start, on open, navigation, Next day, mode switches and Undo. Readings are remapped by meter id and kept; no confirmation dialog. A version conflict from the server refreshes the catalog, applies the version and retries the autosave once.
+- Keep the reading table and the result totals hidden behind a "Loading meter configuration" status until the published catalog is ready, so the built-in layout never flashes first. The catalog retries after 2, 5, 15 and 30 seconds and allows 20 seconds per request on a cold server; a refresh never holds back an autosave once the catalog is loaded, and the first edit after a minute is no longer rejected.
+- IoT live gas freshness and the power freshness chip use the server receipt time, so a device clock a few seconds or minutes off no longer marks fresh readings stale. A device clock stepped back still replaces the live sample after 11 seconds, and the browser orders live samples by receipt. Device times before 2024 (a reset RTC) are rejected. Stored slots keep following the device capture time.
+
 ## v0.12.1-alpha - 2026-12-06
 
 - Keep the Meter configuration entry visible in the account menu for the power engineer while the published catalog loads after sign-in. A click shows "Loading meter configuration" and opens the editor once the catalog arrives, instead of the entry staying hidden for several seconds on a cold server. Operators still never see it.

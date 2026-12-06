@@ -1409,12 +1409,10 @@ body:not(.login-page) .brand > [data-i18n='workspaceBrand'] {
   }
 }
 
-.meter-config-notice:not([hidden]) {
+.meter-config-status:not([hidden]) {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
+  gap: 10px;
   margin: 0 16px 12px;
   padding: 12px 16px;
   border: 1px solid #c7d9fb;
@@ -1422,4 +1420,33 @@ body:not(.login-page) .brand > [data-i18n='workspaceBrand'] {
   background: #eef5ff;
   color: #1e3a6e;
   font-weight: 500;
+}
+
+.meter-config-status:not([hidden])::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid #9dbcf3;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: meter-config-spin 0.8s linear infinite;
+}
+
+@keyframes meter-config-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter-config-status:not([hidden])::before {
+    animation: none;
+  }
+}
+
+/* Never show the built-in layout or its totals while the published catalog loads. */
+body.meter-config-loading .table-scroll,
+body.meter-config-loading .result-card > :not(.card-heading) {
+  visibility: hidden;
 }

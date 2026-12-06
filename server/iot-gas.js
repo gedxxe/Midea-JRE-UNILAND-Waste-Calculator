@@ -99,7 +99,8 @@ export async function saveIotGasLive(db, payload) {
      VALUES($1,$2,$3,$4)
      ON CONFLICT(device_id) DO UPDATE SET captured_at=EXCLUDED.captured_at,
        received_at=EXCLUDED.received_at,readings=EXCLUDED.readings,alarms=EXCLUDED.alarms
-     WHERE meter_app.iot_gas_live.captured_at<=EXCLUDED.captured_at`,
+     WHERE meter_app.iot_gas_live.captured_at<=EXCLUDED.captured_at
+       OR meter_app.iot_gas_live.received_at<clock_timestamp()-interval '11 seconds'`,
     [payload.device_id, payload.captured_at, payload.readings, payload.alarms || []],
   );
 }
