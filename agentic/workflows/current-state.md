@@ -1,6 +1,6 @@
 # Current state
 
-Last updated: 2026-12-06 by the Claude coordinator before an account switch. Update this file at the end of every coordinator session.
+Last updated: 2026-12-06 evening by the Claude coordinator (v0.12.0-alpha release prepared). Update this file at the end of every coordinator session.
 
 ## Production
 
@@ -10,39 +10,20 @@ Last updated: 2026-12-06 by the Claude coordinator before an account switch. Upd
 
 ## Codex quota
 
-Workers hit the 5-hour limit on 2026-12-06 around 10:15 WIB (reset about 14:42 WIB). Weekly limit was about 23 percent left. Specs must say "do not poll CI". The Claude coordinator account also ran low; the owner continues with another Claude account using [../prompts/new-auditor-session.md](../prompts/new-auditor-session.md).
+The Codex **weekly** limit is exhausted until about 2026-12-10 15:05 WIB. The owner chose to let Claude finish the remaining work itself. Do not start Codex workers before the reset; ask the owner how to proceed after it.
 
 ## Workstream: configurable meters v0.12.0 ([meter-config-v0.12/](meter-config-v0.12/README.md))
 
-Integration branch `codex/v0.12.0-alpha` head `6a5ed54` (contains #151 design, #150 S-AUTH, #153 S-CORE-A, #154 S-DB). It does NOT yet contain main's `6426d99` (#152 hover, v0.11.72). `feat/mc-core-b` already merged `origin/main` (commit `920becd`) but not the latest integration head `6a5ed54`. The integration branch has **no branch protection**: GitHub will not block a red merge into it, so always read `gh pr checks <n>` yourself before merging.
+All slices are merged into the integration branch `codex/v0.12.0-alpha`: #151 design, #150 S-AUTH, #153 S-CORE-A, #154 S-DB, #157 S-DB metadata, #155 editor, #158 S-CORE-B (consumers, server persistence of published versions, editor assets). The version bump to `0.12.0-alpha` is the last commit on that branch.
 
-The editor files from #155 are not in `scripts/assets.mjs`; S-CORE-B must allowlist them or the lazily loaded editor 404s in production (see the S-CORE-B resume message).
+All Codex dispatches for this run are finished or stopped (`run_867dd2920de1`). The `wip/*` snapshot branches are obsolete and can be deleted.
 
-Orca run: all these workers belong to run `run_867dd2920de1` (its title mentions an old gauge fix; ignore the name). A new coordinator session must first run `orca orchestration run-use --id run_867dd2920de1` so worker replies reach it. Two finished dispatches are still open and can be stopped as cleanup: `ctx_55ca106b9aeb` (mc-auth, done) and `ctx_e61ab2d0fb02` (hover-fix, done) with `orca orchestration worker-stop --dispatch <id>`.
+Next actions, in order:
 
-| Worker         | Dispatch / terminal                                              | Worktree (under `C:/Users/Lenovo/orca/workspaces/Midea-JRE-UNILAND-Waste-Calculator/`) | State                                                                                                                                                                                                                                                                                                  | Next action                                                                                                                                                                                                                                                                                                                   |
-| -------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| S-CORE-B       | `ctx_7bc9b988a467` / `term_8ca83bdf-e288-4632-ab5a-393c7e0eb2d5` | `mc-design` on `feat/mc-core-b`                                                        | Six step commits pushed (head `3bb0351`): engine, worksheet/Excel, raw/import by id, draft versions, graph ids, catalog wiring. 9 files uncommitted on disk. Stopped by quota.                                                                                                                         | After reset: "commit WIP, merge origin/codex/v0.12.0-alpha, finish steps 6-7 of [specs/w5-core-b.md](meter-config-v0.12/specs/w5-core-b.md), golden suite byte-identical, all gates, PR into codex/v0.12.0-alpha, do not poll CI."                                                                                            |
-| Editor         | `ctx_2778aa54a292` / `term_591a1254-5f06-424e-9a6e-b95a3e3b7518` | `mc-editor` on `feat/mc-editor`                                                        | PR #155 head `f86a642` audited: logic OK, needed density fixes. **Its Quality gate FAILED** (mobile `tests/browser/meter-config-editor.spec.js:235`, pointer-drag reorder, run `47600622525`). Local commit `5410858` "Fit more equipment..." exists, not pushed; tests were running when quota ended. | After reset: "finish the density task (one-line equipment header, collapsible meters, search, expand/collapse all, wording 'Built-in configuration (version 0)', real JRE screenshots), rerun spec, push, report, do not poll CI." Then audit screenshots in `C:/Users/Lenovo/AppData/Local/Temp/midea-meter-config-editor/`. |
-| S-DB follow-up | `ctx_a9e9e4c76614` / `term_1ead62bc-7006-44cd-8ca1-5a1b17323e45` | `mc-db` on `feat/mc-db` (3 uncommitted files)                                          | Adding author display name and reason to `GET ?meterConfig=versions` for editor sessions only. Stopped by quota.                                                                                                                                                                                       | After reset: "commit WIP to a new branch feat/mc-db-meta from origin/codex/v0.12.0-alpha (merge or cherry-pick your work), finish, tests for both audiences, PR, do not poll CI."                                                                                                                                             |
-
-Safety snapshots (pushed 2026-12-06 without touching the worktrees, not reviewed, never merge them): `wip/mc-core-b-snapshot` (`897fba6`, the 9 uncommitted S-CORE-B files on top of `3bb0351`), `wip/mc-db-meta-snapshot` (`70fbde3`, the 3 S-DB follow-up files on top of `015a972`), `wip/mc-editor-snapshot` (`cdec2d7`, empty commit on top of the unpushed editor commit `5410858`). If the worktrees are lost (other machine, cleanup), recreate them exactly. Only for the lost-worktree case: run from the owner checkout `D:/2026 - Midea Internship/Website/Midea-JRE-UNILAND-Waste-Calculator` after `git fetch origin`, with `<path>` under `C:/Users/Lenovo/orca/workspaces/Midea-JRE-UNILAND-Waste-Calculator/` (for example `.../mc-core-b-restored`). `git branch -f feat/mc-editor` fails while the `mc-editor` worktree still exists. Then start a worker in the restored folder with `--worktree path:<path>` and the resume message.
-
-```sh
-git fetch origin
-# S-CORE-B: real branch plus the uncommitted files, left uncommitted
-git worktree add <path> feat/mc-core-b && cd <path> && git checkout origin/wip/mc-core-b-snapshot -- . && git reset -q
-# S-DB follow-up: start the new branch, then take the 3 files
-git worktree add -b feat/mc-db-meta <path> origin/codex/v0.12.0-alpha && cd <path> && git checkout origin/wip/mc-db-meta-snapshot -- server/meter-config-handlers.js server/meter-config-store.js tests/integration/meter-config.test.mjs
-# Editor: the unpushed commit 5410858 is the parent of the snapshot
-git branch -f feat/mc-editor origin/wip/mc-editor-snapshot~1 && git worktree add <path> feat/mc-editor
-```
-
-Delete the `wip/*` branches after the real PRs merge.
-
-Ready-to-send resume bodies for these three workers: [meter-config-v0.12/resume-messages.md](meter-config-v0.12/resume-messages.md).
-
-Merge order into integration: editor (#155) and S-DB follow-up in any order, then S-CORE-B last (it wires the editor entry point). Then the finish line in [meter-config-v0.12/README.md](meter-config-v0.12/README.md#finish-line).
+1. PR `codex/v0.12.0-alpha` -> `main`; merge only when its Quality gate passes on the exact head; verify `https://midea-jre.vercel.app/build-info.json` shows `0.12.0-alpha`. The feature stays off in production.
+2. Ask the owner for explicit approval of production migration 015 ([../skills/production-migration.md](../skills/production-migration.md)), with a fresh encrypted, read-back-verified backup.
+3. After that, ask separately to set `METER_CONFIG_ENABLED=true` in Vercel production and redeploy.
+4. With the owner, sign in as `power-engineer`, open account menu -> Meter configuration, publish a first small version (effective on or after 2026-12-05 00:00 WIB), and check the reading table, report preview, Excel row, blank templates (no notes before login) and graphs on desktop and mobile.
 
 ## Workstream: IoT gas live upload ([iot-gas-live.md](iot-gas-live.md))
 
@@ -87,9 +68,9 @@ Everything else that is open, deferred or waiting on the owner: [backlog.md](bac
 
 ## Documentation PRs
 
-- Website #156 `docs/agentic-workspace` (this folder). Until it merges, `agentic/` exists only on that branch: work from the `agentic-docs` worktree or read files with `git show origin/docs/agentic-workspace:agentic/<file>`.
+- Website #156 merged (`3fecb5a`).
 - Firmware #59 merged (`57e939f`); firmware follow-up fixes in #60.
-- After both merge, run `git pull --ff-only` in both owner checkouts (the website checkout is at `8cb355b` and has no `agentic/` until then).
+- Firmware #60 merged. Both owner checkouts were fast-forwarded.
 
 ## Open PRs not ours
 

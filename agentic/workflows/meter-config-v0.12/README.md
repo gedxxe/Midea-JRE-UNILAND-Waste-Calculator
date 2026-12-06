@@ -24,22 +24,22 @@ Owner request (2026-12-05): replace the hardcoded JRE/UNILAND electricity equipm
 
 ## Slices and owners
 
-| Slice        | What                                                                | Branch / PR                          | Status                        |
-| ------------ | ------------------------------------------------------------------- | ------------------------------------ | ----------------------------- |
-| W1 design    | Inventory and design doc                                            | `feat/mc-design` #151                | Merged into integration       |
-| W2 hover     | Table hover highlight, v0.11.72                                     | `codex/v0.11.72-alpha` #152          | Merged into main, live        |
-| W3 S-AUTH    | `power-engineer` guard, step-up, confirm dialog                     | `feat/mc-auth` #150                  | Merged into integration       |
-| W5 S-CORE-A  | Pure model, seed, resolver, validator, remap, golden baseline       | `feat/mc-core-a` #153                | Merged into integration       |
-| W4 S-DB      | Migration 015, store, routes, stale-writer fences                   | `feat/mc-db` #154                    | Merged into integration       |
-| W6 editor    | Config panel UI, drag and drop, Excel mapping, publish flow         | `feat/mc-editor` #155                | Open; density fix in progress |
-| W4 follow-up | Author and reason on version reads (editor only)                    | local in `mc-db` worktree            | In progress                   |
-| W5 S-CORE-B  | All consumers read the resolved config; app wiring; asset allowlist | `feat/mc-core-b` (pushed, no PR yet) | In progress                   |
+| Slice        | What                                                          | Branch / PR                 | Status                                                                                  |
+| ------------ | ------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
+| W1 design    | Inventory and design doc                                      | `feat/mc-design` #151       | Merged into integration                                                                 |
+| W2 hover     | Table hover highlight, v0.11.72                               | `codex/v0.11.72-alpha` #152 | Merged into main, live                                                                  |
+| W3 S-AUTH    | `power-engineer` guard, step-up, confirm dialog               | `feat/mc-auth` #150         | Merged into integration                                                                 |
+| W5 S-CORE-A  | Pure model, seed, resolver, validator, remap, golden baseline | `feat/mc-core-a` #153       | Merged into integration                                                                 |
+| W4 S-DB      | Migration 015, store, routes, stale-writer fences             | `feat/mc-db` #154           | Merged into integration                                                                 |
+| W6 editor    | Config panel UI, drag and drop, Excel mapping, publish flow   | `feat/mc-editor` #155       | Merged into integration (#155)                                                          |
+| W4 follow-up |                                                               | `feat/mc-db-meta` #157      | Merged into integration                                                                 |
+| W5 S-CORE-B  |                                                               | `feat/mc-core-b` #158       | Merged into integration (server wiring and asset allowlist finished by the coordinator) |
 
 Exact heads and next actions: [../current-state.md](../current-state.md).
 
 ## Finish line
 
-1. Merge S-CORE-B, editor and the W4 follow-up into `codex/v0.12.0-alpha` after audit and green CI (the integration branch is not protected: read `gh pr checks` yourself). Confirm the editor files are allowlisted in `scripts/assets.mjs` and that a production build loads the editor for `power-engineer` (no 404).
+1. Done: S-CORE-B, editor and the W4 follow-up are merged into `codex/v0.12.0-alpha` after audit and green CI (the integration branch is not protected: read `gh pr checks` yourself). Confirm the editor files are allowlisted in `scripts/assets.mjs` and that a production build loads the editor for `power-engineer` (no 404).
 2. On the integration branch: bump to `0.12.0-alpha` (package.json, lock, README x3, AGENTS milestone, CHANGELOG), add a concise "Configurable meters" section to `AGENTS.md`, update `docs/meter-rules.md` Excel wording (JRE E:BA).
 3. Full gates (verify, integration, full e2e), PR `codex/v0.12.0-alpha` -> `main`, audit, merge on green, verify production `build-info.json`. The feature flag stays off.
 4. Ask the owner to approve production migration 015 (procedure in [../../skills/production-migration.md](../../skills/production-migration.md)), then, separately, to turn on `METER_CONFIG_ENABLED`.
