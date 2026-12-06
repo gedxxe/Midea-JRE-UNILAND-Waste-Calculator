@@ -29,7 +29,12 @@ reset or clean them. Steps:
 4. Golden suite must stay byte-identical (never regenerate fixtures). Run npm run verify,
    npm run test:integration (development DB only), and the e2e suites for table, import, raw export,
    excel row and graphs; report which ran and their PASS lines.
-5. Push, open the PR into codex/v0.12.0-alpha, send worker_done with PR URL, head SHA, golden counts,
+5. The editor files (ui/meter-config-editor.js, meter-config-editor.css, i18n/meter-config.js) come
+   from PR #155 and are not allowlisted anywhere yet. After #155 and the S-DB follow-up merge, run
+   git merge origin/codex/v0.12.0-alpha again, add those three files to scripts/assets.mjs, re-measure
+   the public asset budget in scripts/check.mjs, and prove with a production build (npm run build) that
+   the lazily imported editor loads (no 404) for a power-engineer session in an e2e test.
+6. Push, open the PR into codex/v0.12.0-alpha, send worker_done with PR URL, head SHA, golden counts,
    measured asset delta and open risks. Do not poll CI.
 Handover at about 5 percent quota: HANDOFF-core-b.md (untracked) and worker_done partial.
 ```
@@ -39,7 +44,11 @@ Handover at about 5 percent quota: HANDOFF-core-b.md (untracked) and worker_done
 Subject: `Quota reset: finish editor density fix`
 
 ```text
-Your usage limit reset. Resume the PR #155 audit fixes. Your local commit 5410858 "Fit more equipment
+Your usage limit reset. Resume the PR #155 audit fixes. First: the Quality gate FAILED at f86a642 on the
+mobile project, tests/browser/meter-config-editor.spec.js:235 (pointer-drag reorder), run 47600622525
+(read it with gh run view 47600622525 --log-failed). Fix the real cause (touch/pointer handling or a
+mobile-only layout issue), never weaken or skip the assertion, and rerun that spec with
+--project=mobile and --project=desktop until both pass. Your local commit 5410858 "Fit more equipment
 in the meter configuration editor" is not pushed yet. Verify it covers all of: one-line equipment
 header with icon actions (pencil, notes, plus, archive) from ui/panel-icons.js or an overflow menu;
 collapsible meters with a summary chip like "2 meters: Direct, x40"; search by equipment name;

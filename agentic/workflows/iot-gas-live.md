@@ -6,7 +6,7 @@
 - Root cause of the original "Unverified" status: HTTPS heartbeat ran out of TLS heap. Fixed in firmware rc.7 (asymmetric and dynamic Mbed TLS buffers, linker wraps via `tools/pio_tls_wrap.py`, Wi-Fi RX buffer cap). The station now heartbeats with HTTP 200.
 - Root cause of "no Modbus reading": GPIO47/48 do not work on this board. Rev.5 wiring (TX GPIO42, RX GPIO40, DE+/RE GPIO41 with 10 k pull-down) is the firmware default since rc.9.
 - Website live path (v0.11.70+): the page polls `GET /api/iot-watch` every 2 s and renews a 45 s viewer lease every 20 s; the heartbeat ACK returns `live_until_utc` (JSON number, Unix seconds) and `live_interval_seconds`; the firmware posts a live sample every 2 s while the lease is active. Operators may renew the lease for the admin fleet (read-only). Verified correct by code and integration tests.
-- Firmware only sends samples younger than 3.5 s (rechecked at 5 s before HTTPS) and opens a new TLS connection per POST.
+- Firmware only sends samples younger than 3.5 s (`FRESH_MS`, `firmware/include/flow_settings.h`), rechecked at 5 s before HTTPS (`GAS_LIVE_MAX_AGE_MS`) and opens a new TLS connection per POST.
 
 ## Open issue
 

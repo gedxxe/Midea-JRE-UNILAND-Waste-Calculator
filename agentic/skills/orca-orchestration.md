@@ -41,6 +41,14 @@ Orca also sends an escalation "Worker's brief may not have been submitted"; the 
 
 ## Talk to a worker
 
+Workers belong to an Orca **run**. A new coordinator session must attach to the existing run before messaging, or replies may not reach it:
+
+```sh
+orca orchestration run-list --environment local
+orca orchestration run-use --id <run_id>      # current meter-config run: run_867dd2920de1
+orca orchestration worker-stop --dispatch <ctx_id>   # close a finished dispatch that is still open
+```
+
 ```sh
 orca orchestration send --to dispatch:<ctx_id> --subject "<topic>" --body-file <msg.md>
 orca orchestration reply --id <message_id> --body "<answer>"     # answer a worker question

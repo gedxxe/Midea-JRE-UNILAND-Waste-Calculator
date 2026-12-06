@@ -40,3 +40,5 @@ UI (open every screenshot the worker reports):
 ## When Codex quota runs out
 
 Workers stop with "You've hit your usage limit ... try again at HH:MM". Their uncommitted edits stay on disk in their worktree. Record the state, tell the owner the reset time, and resume each worker after the reset with an `orchestration send` that says exactly where to continue (see [../skills/orca-orchestration.md](../skills/orca-orchestration.md)). Take over yourself only for small, well-defined remaining steps.
+
+If the **weekly** Codex limit is exhausted (about 23 percent was left on 2026-12-06), do not silently switch models. Ask the owner which option to use: wait for the weekly reset, switch workers to a cheaper Codex model (for example `gpt-6-luna`, lower quality, needs stricter audits), or use Claude subagents for the remaining slices (costs Claude quota).

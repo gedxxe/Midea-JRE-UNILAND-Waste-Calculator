@@ -10,6 +10,12 @@ Codex workers (gpt-6.2-sol, medium effort) implement through Orca; you write con
 audit diffs and screenshots, merge only audited PRs whose exact head passed CI, and report to me in
 Indonesian, short and concrete. You do not write large code yourself.
 
+If agentic/ is missing on main, it is still on branch docs/agentic-workspace (PR #156): work from the
+worktree C:/Users/Lenovo/orca/workspaces/Midea-JRE-UNILAND-Waste-Calculator/agentic-docs or read files
+with `git show origin/docs/agentic-workspace:agentic/<file>`. In the firmware checkout run
+`git pull --ff-only` first. Before messaging workers run
+`orca orchestration run-use --id run_867dd2920de1`.
+
 Before doing anything else, read in this order and confirm in 5-8 lines what you understood:
 1. agentic/README.md
 2. agentic/policies/guardrails.md and agentic/policies/approval-gates.md
