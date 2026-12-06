@@ -375,7 +375,7 @@ export function calculateDraft(draft, config) {
 
   const gasResults = [];
   const waterResult = calculateWater(draft.water);
-  const airCompressorResult = calculateAirCompressor(draft, calculatedRows);
+  const airCompressorResult = calculateAirCompressor(draft, calculatedRows, schema);
   const utilities = [];
   const calibration = gasCalibration(draft.plantKey);
   if (
@@ -621,7 +621,7 @@ export function calculateDraft(draft, config) {
           `Gap: ${gapPercent === null ? '-' : `${formatSignedNumber(gapPercent)}%`}`,
         ].join('\n')
       : '';
-  const worksheet = buildWorksheet(draft.plantKey, reportDate, calculatedRows);
+  const worksheet = buildWorksheet(draft.plantKey, reportDate, calculatedRows, schema);
   return {
     plantKey: draft.plantKey,
     reportDate,

@@ -2,7 +2,7 @@ import { COMPRESSOR_EQUIPMENT } from './air-compressor.js';
 import { EXCEL_LAYOUTS } from './excel-row.js';
 import { DEPARTMENTS, GRAPH_METRICS, WORKSHEET_ROWS, defaultGraphs } from './graph-schema.js';
 import { PLANT_SCHEMAS } from './schema.js';
-import { buildWorksheet } from './worksheet.js';
+import { BUILTIN_WORKSHEET_HEADERS } from './worksheet.js';
 
 const derivedOperands = {
   JRE: { 5: ['Piping Building 1#', 'Piping Building 3#'] },
@@ -79,7 +79,7 @@ export function buildBuiltinMeterConfig(factory) {
   });
 
   const excel = EXCEL_LAYOUTS[factory];
-  const { headers } = buildWorksheet(factory, '', []);
+  const headers = BUILTIN_WORKSHEET_HEADERS[factory];
   const worksheetColumns = WORKSHEET_ROWS[factory].map((index, slot) => ({
     key: 'w' + slot,
     header: headers[factory === 'JRE' ? slot + 1 : slot],
