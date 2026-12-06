@@ -5,8 +5,9 @@ import { restoreDrafts } from '../storage.js';
 import { fail } from './http.js';
 import pkg from '../package.json' with { type: 'json' };
 import { JRE_METER_LAYOUT, UNILAND_METER_LAYOUT } from '../meter-layout.js';
+import { assertMeterConfigVersion } from './meter-config-store.js';
 
-export function reportSnapshot(input, { allowPartial = false } = {}) {
+export function reportSnapshot(input, { allowPartial = false, config } = {}) {
   const plant = input?.plantKey;
   if (!['JRE', 'UNILAND'].includes(plant)) fail(400, 'INVALID_REPORT');
   // A stale client must reload and review the new grouping before saving a report.
@@ -15,6 +16,10 @@ export function reportSnapshot(input, { allowPartial = false } = {}) {
     fail(409, 'METER_LAYOUT_CHANGED');
   if (isWorkingHours(input) && input.utilityLayout !== UTILITY_LAYOUT)
     fail(409, 'METER_LAYOUT_CHANGED');
+  assertMeterConfigVersion(input, config);
+  // The legacy engine only accepts the built-in positional shape. S-CORE-B
+  // supplies the configured restore and calculation path before activation.
+  if (config?.version > 0) fail(503, 'METER_CONFIG_UNAVAILABLE');
   let draft;
   try {
     draft = restoreDrafts(

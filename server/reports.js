@@ -1,10 +1,15 @@
 import { endpoint, appOrigin, checkOrigin, readBody, send, fail, uuid } from './http.js';
-import { getPool, transaction } from './db.js';
+import { getPool } from './db.js';
 import { requireUser, lockUser, limit } from './auth.js';
 import { reportSnapshot } from './report-data.js';
 import { periodKey } from '../draft-records.js';
 import { saveCheckpoint } from './report-store.js';
 import { listReportDocuments, readReportDocument } from './report-history.js';
+import {
+  loadMeterConfigForWrite,
+  meterConfigTransaction,
+  resolveDraftConfig,
+} from './meter-config-store.js';
 
 export function reportsHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
@@ -59,12 +64,17 @@ export function reportsHandler(database = getPool, env = process.env) {
       );
       if (known.rowCount) fail(409, 'AUTOSAVE_FORMAT_CHANGED');
     }
-    const snapshot = reportSnapshot(body.draft, { allowPartial: modern });
-    if (modern && !periodKey(snapshot.draft)) fail(422, 'PERIOD_REQUIRED');
-    const result = await transaction(db, async (client) => {
+    const flagOff = env.METER_CONFIG_ENABLED !== 'true';
+    const legacy = flagOff ? reportSnapshot(body.draft, { allowPartial: modern }) : null;
+    if (legacy && modern && !periodKey(legacy.draft)) fail(422, 'PERIOD_REQUIRED');
+    const result = await meterConfigTransaction(db, res, async (client) => {
       await lockUser(client, user, { exclusive: true });
+      const catalog = await loadMeterConfigForWrite(client, env);
+      const config = resolveDraftConfig(catalog, body.draft);
+      const snapshot = legacy ?? reportSnapshot(body.draft, { allowPartial: modern, config });
+      if (modern && !periodKey(snapshot.draft)) fail(422, 'PERIOD_REQUIRED');
       return saveCheckpoint(client, user, body, snapshot);
     });
-    send(res, result.created ? 201 : 200, result);
+    if (result) send(res, result.created ? 201 : 200, result);
   });
 }

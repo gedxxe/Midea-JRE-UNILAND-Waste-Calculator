@@ -5,6 +5,7 @@ import { fail, uuid } from './http.js';
 import { audit } from './auth.js';
 import { readPeriodReferences } from './period-autosaves.js';
 import { gasFormatDowngrade } from '../gas.js';
+import { assertStoredMeterConfigVersion } from './meter-config-store.js';
 
 export async function saveCheckpoint(client, user, body, snapshot) {
   const modern = body.autosaveLayout === 1,
@@ -49,6 +50,7 @@ export async function saveCheckpoint(client, user, body, snapshot) {
       params,
     )
   ).rows[0];
+  assertStoredMeterConfigVersion(body.draft, working?.snapshot?.draft);
   if (gasFormatDowngrade(working?.snapshot?.draft?.gas, body.draft?.gas))
     fail(409, 'DRAFT_FORMAT_CHANGED');
   if (!modern && working) fail(409, 'AUTOSAVE_FORMAT_CHANGED');
@@ -68,6 +70,7 @@ export async function saveCheckpoint(client, user, body, snapshot) {
         [report.id, report.revision],
       )
     ).rows[0];
+    assertStoredMeterConfigVersion(body.draft, previous?.snapshot?.draft);
     if (gasFormatDowngrade(previous?.snapshot?.draft?.gas, body.draft?.gas))
       fail(409, 'DRAFT_FORMAT_CHANGED');
     if (previous && samePeriodContent(previous.snapshot, snapshot))
