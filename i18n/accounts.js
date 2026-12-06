@@ -1,4 +1,25 @@
 export const accountMessages = {
+  meterConfigOpen: ['Meter configuration', '电表配置', 'Konfigurasi meter'],
+  meterConfigReview: [
+    'Meter configuration version {version} applies to this period. Apply it to this editable draft?',
+    '此期间使用电表配置版本 {version}。应用到这份可编辑草稿吗？',
+    'Konfigurasi meter versi {version} berlaku untuk periode ini. Terapkan ke draf ini?',
+  ],
+  meterConfigLoading: [
+    'Meter configuration is unavailable. Reconnect and retry before editing.',
+    '无法加载电表配置。请重新连接后再编辑。',
+    'Konfigurasi meter belum tersedia. Sambungkan kembali sebelum mengubah data.',
+  ],
+  meterConfigRemoved: [
+    'This meter is archived in the applicable configuration. Review the current table before entering data.',
+    '适用配置已归档此电表。请输入数据前查看当前表格。',
+    'Meter ini diarsipkan dalam konfigurasi yang berlaku. Tinjau tabel sebelum mengisi data.',
+  ],
+  error_METER_CONFIG_CHANGED: [
+    'Meter configuration changed. Reload and review your pending readings.',
+    '电表配置已更改。请重新加载并检查待保存的读数。',
+    'Konfigurasi meter berubah. Muat ulang dan periksa pembacaan yang tertunda.',
+  ],
   saveVerified: [
     'Changes saved and verified on the server.',
     '更改已保存，并已核实服务器数据。',

@@ -49,6 +49,7 @@ export const PUBLIC_FILES = [
   'routes.js',
   'ui/navigation.js',
   'schema.js',
+  'ui/meter-config-client.js',
   'meter-layout.js',
   'meter-config.js',
   'meter-config-seed.js',

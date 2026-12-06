@@ -17,6 +17,7 @@ export function createAccounts({
   opened = () => {},
   rendered = () => {},
   authActivity = () => {},
+  meterConfigLookup,
 }) {
   let user = null;
   let available = false;
@@ -110,6 +111,7 @@ export function createAccounts({
       'NOT_CONFIGURED',
       'PERIOD_CHANGED',
       'METER_LAYOUT_CHANGED',
+      'METER_CONFIG_CHANGED',
     ];
     return t('error_' + (known.includes(error.message) ? error.message : 'SERVICE_UNAVAILABLE'));
   }
@@ -433,6 +435,7 @@ export function createAccounts({
               [source.plantKey]: source,
             },
           }),
+          meterConfigLookup,
         )[source.plantKey];
         links[reportLinkKey(draft)] = {
           id: selected.id,

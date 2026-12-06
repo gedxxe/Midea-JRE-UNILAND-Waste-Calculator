@@ -1,5 +1,6 @@
 import { observationLabel } from '../reading-period.js';
-import { PLANT_SCHEMAS, UTILITIES } from '../schema.js';
+import { UTILITIES } from '../schema.js';
+import { activeMeterCoordinates, meterConfigView } from '../meter-config.js';
 import { formatNumber, normalizeName } from '../numbers.js';
 import { formatRowValue } from '../engine.js';
 import { gasCalibration, gasUsageText } from '../gas.js';
@@ -17,12 +18,65 @@ function includedMeterNames(sources) {
     .join(' + ');
 }
 
-export function createMeterTable({ getPlant, current, getReport, changed, rememberUndo, toast }) {
+export function createMeterTable({
+  getPlant,
+  current,
+  getReport,
+  changed,
+  rememberUndo,
+  toast,
+  getConfig,
+  reviewEdit,
+  installDraft,
+}) {
   const coordinates = [];
   const groups = [];
   const inputNodes = [];
   const outputNodes = [];
   const meterUsageNodes = [];
+  const view = (draft = current()) =>
+    meterConfigView(draft.plantKey, getConfig?.(draft), draft.meterConfigVersion ?? 0);
+
+  function applyReadings(edits, paste = false) {
+    const source = view();
+    const review = reviewEdit?.() ?? { draft: current(), changed: false };
+    if (!review) return false;
+    let updates = edits;
+    if (review.changed) {
+      const old = new Map(
+        activeMeterCoordinates(source).map(({ id, ri, mi }) => [`${ri}:${mi}`, id]),
+      );
+      const next = new Map(
+        activeMeterCoordinates(view(review.draft)).map((slot) => [slot.id, slot]),
+      );
+      updates = edits.map(({ ri, mi, ...edit }) => {
+        const slot = next.get(old.get(`${ri}:${mi}`));
+        return slot && { ...edit, ri: slot.ri, mi: slot.mi };
+      });
+      if (updates.some((edit) => !edit)) {
+        toast(t('meterConfigRemoved'));
+        return false;
+      }
+    }
+    if (paste || review.changed) rememberUndo();
+    if (review.changed) {
+      installDraft(review.draft);
+      buildTable();
+    }
+    for (const { ri, mi, side, value } of updates) {
+      current().rows[ri][side][mi] = value;
+      inputNodes[ri][mi][side].value = value;
+    }
+    changed(
+      false,
+      updates.map(({ ri, mi, side }) => ({ ri, mi, side })),
+    );
+    if (review.changed && !paste) {
+      const { ri, mi, side } = updates[0];
+      inputNodes[ri][mi][side].focus({ preventScroll: true });
+    }
+    return true;
+  }
   function buildTable() {
     coordinates.length = 0;
     groups.length = 0;
@@ -30,24 +84,27 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
     outputNodes.length = 0;
     meterUsageNodes.length = 0;
     const fragment = document.createDocumentFragment();
-    PLANT_SCHEMAS[getPlant()].rows.forEach((row, ri) => {
+    view().rows.forEach((row) => {
+      const ri = row.storageIndex;
       const group = node('tbody');
-      groups.push(group);
+      groups[ri] = group;
       inputNodes[ri] = [];
       meterUsageNodes[ri] = [];
-      row.factors.forEach((factor, mi) => {
+      row.factors.forEach((factor, slot) => {
+        const mi = row.slots[slot].storageIndex;
         coordinates.push({ ri, mi });
         const tr = node('tr');
-        tr.classList.toggle('group-end', mi === row.factors.length - 1);
-        tr.classList.toggle('main-row', ri === 0);
+        tr.classList.toggle('group-end', slot === row.factors.length - 1);
+        tr.classList.toggle('main-row', row.isTotal === true);
         tr.dataset.row = ri;
-        if (mi === 0) {
+        if (slot === 0) {
           const equipment = node('td', undefined, 'equipment');
           equipment.rowSpan = row.factors.length;
           equipment.append(
-            node('span', String(ri + 1).padStart(2, '0'), 'equipment-number'),
+            node('span', String(row.no).padStart(2, '0'), 'equipment-number'),
             node('span', row.name),
           );
+          if (row.notes) equipment.append(node('small', row.notes));
           if (row.deductMeters)
             equipment.append(
               node(
@@ -67,7 +124,18 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
             check.checked = current().rows[ri].inactive;
             check.setAttribute('aria-label', `${row.name}: ${t('inactive')}`);
             check.addEventListener('change', () => {
-              current().rows[ri].inactive = check.checked;
+              const review = reviewEdit?.() ?? { draft: current(), changed: false };
+              const target = review && view(review.draft).rows.find(({ id }) => id === row.id);
+              if (!target) {
+                check.checked = current().rows[ri].inactive;
+                return;
+              }
+              if (review.changed) {
+                rememberUndo();
+                installDraft(review.draft);
+              }
+              current().rows[target.storageIndex].inactive = check.checked;
+              if (review.changed) buildTable();
               changed();
             });
             label.append(check, node('span', t('inactive')));
@@ -77,17 +145,17 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
         }
         const ratio = node('td', undefined, 'ratio');
         ratio.append(
-          node('span', row.meterNames?.[mi] || `Meter ${mi + 1}`),
+          node('span', row.slots[slot].label),
           node(
             'strong',
             row.ratioLabel ? `× ${row.ratioLabel}` : factor === 1 ? t('direct') : `× ${factor}`,
           ),
         );
-        if (row.meterReportFrom?.[mi])
+        if (row.meterReportFrom?.[slot])
           ratio.append(
             node(
               'span',
-              t('meterSlotFromHint', { date: row.meterReportFrom[mi].replace('T', ' ') }),
+              t('meterSlotFromHint', { date: row.meterReportFrom[slot].replace('T', ' ') }),
               'meter-start-note',
             ),
           );
@@ -108,11 +176,14 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
           input.dataset.side = side;
           input.setAttribute(
             'aria-label',
-            `${row.name}, meter ${mi + 1}, ${t(side === 'start' ? 'startReading' : 'endReading')}`,
+            `${row.name}, meter ${slot + 1}, ${t(side === 'start' ? 'startReading' : 'endReading')}`,
           );
           input.addEventListener('input', () => {
-            current().rows[ri][side][mi] = input.value;
-            changed(false, [{ ri, mi, side }]);
+            if (
+              input.value !== current().rows[ri][side][mi] &&
+              !applyReadings([{ ri, mi, side, value: input.value }])
+            )
+              input.value = current().rows[ri][side][mi];
           });
           input.addEventListener('paste', handlePaste);
           input.addEventListener('blur', () => setTimeout(filterTable, 0));
@@ -123,7 +194,7 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
             const usage = node('div', undefined, 'meter-usage');
             usage.dataset.meterUsage = `${ri}-${mi}`;
             usage.append(
-              node('span', t(row.netMeter === mi ? 'netMeterUsage' : 'meterUsage')),
+              node('span', t(row.netMeter === slot ? 'netMeterUsage' : 'meterUsage')),
               node('strong', '-'),
             );
             meterUsageNodes[ri][mi] = usage.lastChild;
@@ -131,7 +202,7 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
           }
           tr.append(td);
         }
-        if (mi === 0) {
+        if (slot === 0) {
           const output = node('td', undefined, 'energy');
           output.rowSpan = row.factors.length;
           output.append(node('span', '-'), node('small', row.unit));
@@ -158,16 +229,7 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
     const index = coords.findIndex((item) => item.ri === Number(row) && item.mi === Number(meter));
     try {
       const changes = planTablePaste(text, coords, index, side);
-      rememberUndo();
-      changes.forEach(({ ri, mi, side, value }) => {
-        current().rows[ri][side][mi] = value;
-        inputNodes[ri][mi][side].value = value;
-      });
-      changed(
-        false,
-        changes.map(({ ri, mi, side }) => ({ ri, mi, side })),
-      );
-      toast(t('cellsPasted', { count: changes.length }));
+      if (applyReadings(changes, true)) toast(t('cellsPasted', { count: changes.length }));
     } catch (error) {
       toast(error.message);
     }
@@ -229,9 +291,11 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
   function filterTable() {
     const query = normalizeName($('search-meter').value);
     let visible = 0;
-    PLANT_SCHEMAS[getPlant()].rows.forEach((row, ri) => {
+    view().rows.forEach((row, index) => {
+      const ri = row.storageIndex;
       const needsCheck =
-        getReport().calculatedRows[ri].missing || getReport().issues.some((i) => i.rowIndex === ri);
+        getReport().calculatedRows[index].missing ||
+        getReport().issues.some((i) => i.rowIndex === ri);
       const editing = document.activeElement?.dataset.row === String(ri);
       const hidden =
         !normalizeName(row.name).includes(query) ||
@@ -251,7 +315,9 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
       const input = document.querySelector(`[data-utility="${index}"]`);
       if (input) input.value = gasUsageText(result.kg);
     });
-    report.calculatedRows.forEach((row, ri) => {
+    const schema = view();
+    report.calculatedRows.forEach((row, index) => {
+      const { storageIndex: ri, slots } = schema.rows[index];
       const rowIssues = report.issues.filter((i) => i.rowIndex === ri);
       const output = outputNodes[ri];
       output.firstChild.textContent = formatRowValue(getPlant(), row);
@@ -286,8 +352,9 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
             net: formatRowValue(getPlant(), row),
             unit: row.unit,
           });
-      inputNodes[ri].forEach((pair, mi) => {
-        const meter = row.meters[mi];
+      slots.forEach(({ storageIndex: mi }, slot) => {
+        const pair = inputNodes[ri][mi];
+        const meter = row.meters[slot];
         const value = formatRowValue(getPlant(), {
           totalEnergy: meter?.energy,
           missing: meter?.energy == null,
@@ -311,7 +378,9 @@ export function createMeterTable({ getPlant, current, getReport, changed, rememb
     filter: filterTable,
     update,
     focusIssue(issue) {
-      const input = inputNodes[issue.rowIndex]?.[issue.meterIndex ?? 0]?.start;
+      const inputs = inputNodes[issue.rowIndex];
+      const input = (issue.meterIndex == null ? inputs?.find(Boolean) : inputs?.[issue.meterIndex])
+        ?.start;
       if (input) {
         input.focus();
         input.scrollIntoView({ block: 'center' });

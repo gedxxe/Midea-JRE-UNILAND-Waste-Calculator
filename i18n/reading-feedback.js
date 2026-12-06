@@ -1,5 +1,5 @@
 import { getLanguage } from './index.js';
-import { PLANT_SCHEMAS } from '../schema.js';
+import { meterConfigView } from '../meter-config.js';
 import { formatNumber } from '../numbers.js';
 export const readingMessages = {
   invalidPeriod: [
@@ -146,12 +146,15 @@ export function readingText(key, values = {}) {
   const message = readingMessages[key][['en', 'zh-CN', 'id'].indexOf(getLanguage())];
   return message.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
 }
-export function readingIssueMessage(issue, plant) {
-  const row = PLANT_SCHEMAS[plant]?.rows[issue.rowIndex],
+export function readingIssueMessage(issue, plant, config) {
+  const row = meterConfigView(plant, config).rows.find(
+      ({ storageIndex }) => storageIndex === issue.rowIndex,
+    ),
     name = row ? row.name + ' (' + row.no + ')' : '';
+  const slot = row?.slots.findIndex(({ storageIndex }) => storageIndex === issue.meterIndex) ?? -1;
   const values = {
     name,
-    meter: (issue.meterIndex ?? 0) + 1,
+    meter: slot < 0 ? (issue.meterIndex ?? 0) + 1 : slot + 1,
     line: issue.sourceLine ?? '?',
     factory: issue.factory,
     expected: issue.expected,
@@ -198,12 +201,12 @@ export function readingIssueMessage(issue, plant) {
     return readingText('ratio', {
       ...values,
       input: issue.inputRatio,
-      expected: row.factors[issue.meterIndex],
+      expected: row.factors[slot],
     });
   return issue.message;
 }
-export function importFeedback(parsed, plant) {
-  const lines = parsed.issues.slice(0, 5).map((i) => readingIssueMessage(i, plant));
+export function importFeedback(parsed, plant, config) {
+  const lines = parsed.issues.slice(0, 5).map((i) => readingIssueMessage(i, plant, config));
   if (parsed.issues.length > 5)
     lines.push(readingText('more', { count: parsed.issues.length - 5 }));
   return lines.join('\n');

@@ -1,16 +1,20 @@
 import { createDraft } from './engine.js';
-import { PLANT_SCHEMAS } from './schema.js';
+import { meterConfigView } from './meter-config.js';
 import { beforeMeterReporting, beforeMeterSlotReporting } from './meter-activation.js';
 
-export function exampleDraft(plant) {
-  const draft = createDraft(plant, '2026-09-16', '2026-09-17');
-  draft.rows.forEach((input, ri) => {
-    PLANT_SCHEMAS[plant].rows[ri].factors.forEach((factor, mi) => {
-      if (beforeMeterSlotReporting(PLANT_SCHEMAS[plant].rows[ri], draft, mi)) {
+export function exampleDraft(plant, config) {
+  const draft = createDraft(plant, '2026-09-16', '2026-09-17', config);
+  const { rows } = meterConfigView(plant, config);
+  rows.forEach((row) => {
+    const ri = row.storageIndex;
+    const input = draft.rows[ri];
+    row.factors.forEach((factor, index) => {
+      const mi = row.slots[index].storageIndex;
+      if (beforeMeterSlotReporting(row, draft, index)) {
         input.start[mi] = input.end[mi] = '';
         return;
       }
-      if (beforeMeterReporting(PLANT_SCHEMAS[plant].rows[ri], draft.startDate)) {
+      if (beforeMeterReporting(row, draft.startDate)) {
         input.start[mi] = input.end[mi] = '0';
         return;
       }
@@ -18,26 +22,30 @@ export function exampleDraft(plant) {
       input.end[mi] = String(1000 + ri * 100 + mi * 10 + (factor >= 40 ? 0.5 : 10));
     });
   });
-  if (plant === 'JRE') draft.rows[0].start[0] = '100000';
+  const total = rows.find(({ isTotal }) => isTotal);
+  const primary = total.slots[0].storageIndex;
+  if (plant === 'JRE') draft.rows[total.storageIndex].start[primary] = '100000';
   if (plant === 'JRE') {
-    PLANT_SCHEMAS.JRE.rows.forEach((row, i) => {
+    rows.forEach((row) => {
       if (row.deductMeters) {
-        const mi = row.netMeter ?? 0;
+        const slot = row.netMeter ?? 0;
+        const mi = row.slots[slot].storageIndex;
         const included = row.deductMeters.reduce((sum, { name, meter }) => {
-          const source = PLANT_SCHEMAS.JRE.rows.findIndex((item) => item.name === name);
-          const input = draft.rows[source];
+          const source = rows.find((item) => item.name === name);
+          const input = draft.rows[source.storageIndex];
+          const position = source.slots[meter].storageIndex;
           return (
             sum +
-            (Number(input.end[meter]) - Number(input.start[meter])) *
-              PLANT_SCHEMAS.JRE.rows[source].factors[meter]
+            (Number(input.end[position]) - Number(input.start[position])) * source.factors[meter]
           );
         }, 0);
-        draft.rows[i].end[mi] = String(
-          Number(draft.rows[i].start[mi]) + Math.max(50, included + 10) / row.factors[mi],
+        draft.rows[row.storageIndex].end[mi] = String(
+          Number(draft.rows[row.storageIndex].start[mi]) +
+            Math.max(50, included + 10) / row.factors[slot],
         );
       }
     });
   }
-  draft.rows[0].end[0] = plant === 'JRE' ? '103000' : '1003.78';
+  draft.rows[total.storageIndex].end[primary] = plant === 'JRE' ? '103000' : '1003.78';
   return draft;
 }

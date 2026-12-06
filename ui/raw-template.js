@@ -62,4 +62,11 @@ export function initRawTemplate({ getPlant, toast, getConfig, getPublicConfig, i
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  return {
+    reset() {
+      request++;
+      dialog.close();
+      preview.value = '';
+    },
+  };
 }
