@@ -10,6 +10,8 @@ orca terminal send --terminal <term_handle> --enter
 
 Check first with `orca orchestration worker-list --environment local` that the dispatch ids below are still the open ones; if a worker was closed, start a new worker in the same worktree with `--worktree path:<path>` and the same body plus the original spec from [specs/](specs/).
 
+If a worktree no longer has the uncommitted files (other machine or cleanup), restore them from the safety snapshot branches listed in [../current-state.md](../current-state.md) (`git checkout <wip-branch> -- <files>` on the real branch).
+
 ## S-CORE-B (dispatch `ctx_7bc9b988a467`, worktree `mc-design`, branch `feat/mc-core-b`)
 
 Subject: `Quota reset: finish S-CORE-B`
