@@ -616,7 +616,7 @@ export function calculateDraft(draft, config) {
     draft.plantKey === 'JRE'
       ? [
           'CROSS-CHECK:',
-          `Sub-meter 2-${schema.rows.length}: ${subAreasSumKWh === null ? 'incomplete' : `${subAreasSumKWh.toFixed(2)} kWh`}`,
+          `${schema.version ? 'Sub-meter total' : `Sub-meter 2-${schema.rows.length}`}: ${subAreasSumKWh === null ? 'incomplete' : `${subAreasSumKWh.toFixed(2)} kWh`}`,
           `Main Total: ${totalDirectEnergy === null ? '-' : `${totalDirectEnergy.toFixed(2)} kWh`}`,
           `Gap: ${gapKWh === null ? '-' : `${formatSignedNumber(gapKWh)} kWh`}`,
           `Gap: ${gapPercent === null ? '-' : `${formatSignedNumber(gapPercent)}%`}`,

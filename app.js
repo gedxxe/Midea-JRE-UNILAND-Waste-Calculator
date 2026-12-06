@@ -915,7 +915,9 @@ function renderResults() {
   );
   $('main-unit').textContent = report.totalDirectUnit;
   if (plant === 'JRE') {
-    $('derived-one-label').textContent = 'Sub-meter 2-' + reports.JRE.calculatedRows.length;
+    $('derived-one-label').textContent = current().meterConfigVersion
+      ? t('meterConfigSubMeterTotal')
+      : 'Sub-meter 2-' + reports.JRE.calculatedRows.length;
     $('derived-two-label').textContent = t('gapLabel');
     panelEffects.setText(
       $('derived-one'),

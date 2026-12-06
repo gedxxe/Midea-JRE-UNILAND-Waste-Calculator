@@ -361,7 +361,9 @@ export function createMeterTable({
         });
         meterUsageNodes[ri][mi].textContent = `${value} ${row.unit}`;
         const relevant = rowIssues.filter((i) => i.meterIndex === mi && i.code !== 'EMPTY_READING');
-        for (const input of Object.values(pair)) {
+        for (const [side, input] of Object.entries(pair)) {
+          const value = current().rows[ri][side][mi];
+          if (input !== document.activeElement && input.value !== value) input.value = value;
           input.setAttribute('aria-invalid', String(relevant.length > 0));
           input.title = relevant.map((i) => i.message).join('\n');
         }

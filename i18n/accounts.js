@@ -1,5 +1,6 @@
 export const accountMessages = {
   meterConfigOpen: ['Meter configuration', '电表配置', 'Konfigurasi meter'],
+  meterConfigSubMeterTotal: ['Sub-meter total', '分表合计', 'Total submeter'],
   meterConfigPublicFallback: [
     'Using the built-in template while the published configuration is unavailable.',
     '无法加载已发布的配置，当前使用内置模板。',

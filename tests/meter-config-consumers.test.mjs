@@ -42,6 +42,7 @@ for (const factory of ['JRE', 'UNILAND']) {
     assert.ok(report.success);
     assert.equal(report.calculatedRows[0].id, addedId);
     assert.equal(report.calculatedRows[0].totalEnergy, 80);
+    if (factory === 'JRE') assert.match(report.crossCheckText, /Sub-meter total:/);
     assert.match(report.reportSectionText, new RegExp(`1\\. ${name}: 80(?:\\.00)? kWh`));
     assert.ok(report.reportSectionText.includes(renamed + ':'));
     assert.ok(!report.reportSectionText.includes(originalName + ':'));
