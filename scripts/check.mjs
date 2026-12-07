@@ -105,6 +105,7 @@ for (const file of PUBLIC_FILES) {
 // v0.12.2 adopts the version in force automatically, gates the table while the catalog loads,
 // retries the catalog and times IoT freshness by server receipt.
 // v0.12.3 documents the wider trend window in the shared contract (measured 1,592,626).
-assert.ok(size < 1593500, `Static assets grew to ${size} bytes; review the footprint.`);
+// v0.12.4 waits for the catalog in the signed-in template and graphs (measured 1,593,743).
+assert.ok(size < 1594500, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);
