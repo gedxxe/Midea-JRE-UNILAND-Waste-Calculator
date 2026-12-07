@@ -4,8 +4,8 @@ Last updated: 2026-12-06 evening by the Claude coordinator (v0.12.0-alpha releas
 
 ## Production
 
-- Website production: `0.11.72-alpha` at `6426d99` (verified at `https://midea-jre.vercel.app/build-info.json`).
-- Database: migrations 001-014 applied. 015 not applied.
+- Website production: `0.12.0-alpha` at `a47a006` (verified at `https://midea-jre.vercel.app/build-info.json`). `METER_CONFIG_ENABLED=true` set in Vercel Production on 2026-12-06 with owner approval and redeployed (`dpl_47FQMqm4hGPbwBe4LK86wwwkH7NR`, same commit); the public route reports `enabled: true`, version 0 for both factories and no notes; editor assets serve 200; unauthenticated version reads return 401.
+- Database: migrations 001-015 applied. 015 (meter configuration) applied 2026-12-06 20:28 WIB with owner approval after a fresh encrypted, read-back-verified backup (`.vercel/backups/meter-config-015-before-1796563716505.dpapi`); 16 application tables and existing grants compared unchanged inside the transaction, 15 checksums, idempotence and restricted runtime permissions verified. Private result: `.vercel/meter-config-015-result.json`.
 - Firmware station (installed in the panel box): runs `4.2.0-rc.10`. Firmware `main` is `4.2.0-rc.11` (`a5e37a0`), not flashed yet (no USB access since installation).
 
 ## Codex quota
@@ -20,10 +20,10 @@ All Codex dispatches for this run are finished or stopped (`run_867dd2920de1`). 
 
 Next actions, in order:
 
-1. PR `codex/v0.12.0-alpha` -> `main`; merge only when its Quality gate passes on the exact head; verify `https://midea-jre.vercel.app/build-info.json` shows `0.12.0-alpha`. The feature stays off in production.
-2. Ask the owner for explicit approval of production migration 015 ([../skills/production-migration.md](../skills/production-migration.md)), with a fresh encrypted, read-back-verified backup.
-3. After that, ask separately to set `METER_CONFIG_ENABLED=true` in Vercel production and redeploy.
-4. With the owner, sign in as `power-engineer`, open account menu -> Meter configuration, publish a first small version (effective on or after 2026-12-05 00:00 WIB), and check the reading table, report preview, Excel row, blank templates (no notes before login) and graphs on desktop and mobile.
+1. Done: v0.12.0-alpha merged to main (#159) and live with the flag off.
+2. Done: production migration 015 applied (owner approval 2026-12-06).
+3. Done: `METER_CONFIG_ENABLED=true` in production (owner approval 2026-12-06), verified.
+4. Next, with the owner: sign in as `power-engineer`, open account menu -> Meter configuration, publish a first small version (effective on or after 2026-12-05 00:00 WIB), and check the reading table, report preview, Excel row, blank templates (no notes before login) and graphs on desktop and mobile.
 
 ## Workstream: IoT gas live upload ([iot-gas-live.md](iot-gas-live.md))
 
