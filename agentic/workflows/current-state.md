@@ -4,26 +4,25 @@ Last updated: 2026-12-06 evening by the Claude coordinator (v0.12.0-alpha releas
 
 ## Production
 
-- Website production: `0.11.72-alpha` at `6426d99` (verified at `https://midea-jre.vercel.app/build-info.json`).
-- Database: migrations 001-014 applied. 015 not applied.
-- Firmware station (installed in the panel box): runs `4.2.0-rc.10`. Firmware `main` is `4.2.0-rc.11` (`a5e37a0`), not flashed yet (no USB access since installation).
+- Website production: `0.12.3-alpha` (`8707770`), `METER_CONFIG_ENABLED=true`, migration 015 applied. JRE configuration version 1 published by the owner (effective 2026-12-05 00:00 WIB, Indoor meters Direct). UNILAND still version 0.
+- Firmware `main`: `4.2.0-rc.12` (`5a5d2c4`, gas trend store-and-forward ring in LittleFS, 120 s window, Read now clock offset). The installed station still runs rc.10; flash rc.12 when USB access is available, then run a Wi-Fi outage of at least 20 minutes and confirm the backlog drains (`/api/status` trendQueued, trendResent).
 
 ## Codex quota
 
-The Codex **weekly** limit is exhausted until about 2026-12-10 15:05 WIB. The owner chose to let Claude finish the remaining work itself. Do not start Codex workers before the reset; ask the owner how to proceed after it.
+Codex weekly limit exhausted until about 2026-12-10 15:05 WIB. The Claude coordinator does all work until then.
 
-## Workstream: configurable meters v0.12.0 ([meter-config-v0.12/](meter-config-v0.12/README.md))
+## Open work (2026-12-07)
 
-All slices are merged into the integration branch `codex/v0.12.0-alpha`: #151 design, #150 S-AUTH, #153 S-CORE-A, #154 S-DB, #157 S-DB metadata, #155 editor, #158 S-CORE-B (consumers, server persistence of published versions, editor assets). The version bump to `0.12.0-alpha` is the last commit on that branch.
+| Item                                                                                                 | State                                                                | Next                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Website #164 v0.12.4 (merge in newest version, catalog-aware template/graphs, cached server catalog) | PR open                                                              | Merge when its Quality gate passes on the updated head.                                                                                                                                                                                                                                        |
+| Website #160 docs, #138 prettier bump                                                                | background update-and-merge in progress                              | Verify merged.                                                                                                                                                                                                                                                                                 |
+| Website #139 Playwright 1.65 bump                                                                    | CI fails in `tests/browser/gas-stock.spec.js:265` (raw kg clipboard) | Investigate before merging.                                                                                                                                                                                                                                                                    |
+| Firmware rc.12 hardware acceptance                                                                   | not flashed                                                          | Needs USB access to the panel box.                                                                                                                                                                                                                                                             |
+| TLS keep-alive (firmware)                                                                            | not started                                                          | Needs hardware heap measurement first.                                                                                                                                                                                                                                                         |
+| Robustness backlog                                                                                   | open                                                                 | Notice when adoption hides an archived meter with readings; flag-off path with published versions; replace remaining native confirm dialogs (drafts recovery/conflict) with inline choices; Read now server-side clock tolerance (tried and reverted in v0.12.2, needs a receipt-time design). |
 
-All Codex dispatches for this run are finished or stopped (`run_867dd2920de1`). The `wip/*` snapshot branches are obsolete and can be deleted.
-
-Next actions, in order:
-
-1. PR `codex/v0.12.0-alpha` -> `main`; merge only when its Quality gate passes on the exact head; verify `https://midea-jre.vercel.app/build-info.json` shows `0.12.0-alpha`. The feature stays off in production.
-2. Ask the owner for explicit approval of production migration 015 ([../skills/production-migration.md](../skills/production-migration.md)), with a fresh encrypted, read-back-verified backup.
-3. After that, ask separately to set `METER_CONFIG_ENABLED=true` in Vercel production and redeploy.
-4. With the owner, sign in as `power-engineer`, open account menu -> Meter configuration, publish a first small version (effective on or after 2026-12-05 00:00 WIB), and check the reading table, report preview, Excel row, blank templates (no notes before login) and graphs on desktop and mobile.
+Owner decisions this session: automatic adoption of the version in force (no confirmation), loading gate before the reading table renders, IoT stored slots by device capture time with receipt-time freshness, keep the Outdoor meter 3 blank-as-zero rule as is.
 
 ## Workstream: IoT gas live upload ([iot-gas-live.md](iot-gas-live.md))
 
