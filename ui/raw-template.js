@@ -3,7 +3,15 @@ import { t } from '../i18n/index.js';
 import { $ } from './dom.js';
 import { createLazyGlassSurface, createDialogMotion } from './dialog-motion.js';
 
-export function initRawTemplate({ getPlant, toast, getConfig, getPublicConfig, isSignedIn }) {
+export function initRawTemplate({
+  getPlant,
+  toast,
+  getConfig,
+  getPublicConfig,
+  isSignedIn,
+  configReady = () => true,
+  loadConfig,
+}) {
   const dialog = $('raw-template-dialog');
   const motion = createDialogMotion(dialog, { enter: () => createLazyGlassSurface(dialog) });
   const factory = $('raw-template-plant');
@@ -19,6 +27,16 @@ export function initRawTemplate({ getPlant, toast, getConfig, getPublicConfig, i
     const shift = $('raw-template-kind').value !== 'daily';
     const signedIn = isSignedIn?.() === true;
     status.hidden = true;
+    if (signedIn && !configReady() && loadConfig) {
+      // Never show the built-in layout to a signed-in user while the published catalog loads.
+      preview.value = '';
+      status.textContent = t('meterConfigCatalogLoading');
+      status.hidden = false;
+      void loadConfig().then(() => {
+        if (ticket === request && isSignedIn?.() && configReady()) render();
+      });
+      return;
+    }
     preview.value = formatBlankReadingTemplate(
       plant,
       shift,
