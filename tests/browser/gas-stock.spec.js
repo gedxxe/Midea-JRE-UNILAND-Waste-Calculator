@@ -273,7 +273,10 @@ for (const [mode, collection, start, end, usage] of [
     await card.locator('[data-gas-enable]').check();
     for (const side of ['start', 'end']) {
       await expect(card.locator(`[data-gas-unit="${side}"]`)).toHaveValue('kg');
-      await expect(card.locator(`[data-gas-unit="${side}"] option`).first()).toHaveValue('kg');
+      await expect(card.locator(`[data-gas-unit="${side}"] option`).first()).toHaveJSProperty(
+        'value',
+        'kg',
+      );
     }
     await expect(card.locator('[data-gas-temperature]')).toHaveCount(0);
     await card.locator('[data-gas-point="start"]').fill(start);
