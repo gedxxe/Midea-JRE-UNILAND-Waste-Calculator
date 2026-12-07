@@ -264,6 +264,8 @@ const rawTemplate = initRawTemplate({
   },
   getPublicConfig: (factory) => meterConfig.publicConfig(factory),
   isSignedIn: () => !!accountUser && !accountUser.mustChangePassword,
+  configReady: () => !versionAware() || meterConfig.isReady(),
+  loadConfig: () => meterConfig.refresh({ force: true }),
 });
 function importPeriod(parsed, side, keepPeriod = false) {
   if (isWorkingHours(current())) {
@@ -769,7 +771,10 @@ autosave = createDraftAutosave({
 graphs = createGraphs({
   current,
   getConfig: (factory) => meterConfig.latest(factory),
-  beforeLoad: () => autosave.flushAll(),
+  beforeLoad: async () => {
+    if (versionAware() && !meterConfig.isReady()) await meterConfig.refresh({ force: true });
+    return autosave.flushAll();
+  },
   request: (...args) => accounts.request(...args),
   toast,
   opened: (view) => navigation?.opened(view),

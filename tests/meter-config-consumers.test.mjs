@@ -217,3 +217,17 @@ test('legacy period readers still work as direct map callbacks', () => {
     drafts.map((draft) => restorePeriodDraft(draft)),
   );
 });
+
+test('merging an older edit with a newer stored copy keeps readings in meters added later', () => {
+  const { config, resolver } = positiveMeterConfig('JRE');
+  const seed = createDraft('JRE', '2026-12-06', '2026-12-07');
+  const stored = prepareMeterDraftEdit(structuredClone(seed), resolver).draft;
+  const added = config.document.rows.findIndex(({ id }) => id.startsWith('row:'));
+  stored.rows[added].start[0] = '77.5';
+  const edited = structuredClone(seed);
+  edited.rows[1].end[0] = '12.0';
+  const merged = mergePeriodEdits(stored, seed, edited, resolver.get);
+  assert.equal(merged.meterConfigVersion, 1);
+  assert.equal(merged.rows[added].start[0], '77.5');
+  assert.ok(JSON.stringify(merged.rows).includes('"12.0"'));
+});

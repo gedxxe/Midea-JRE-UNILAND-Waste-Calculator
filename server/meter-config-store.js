@@ -8,6 +8,7 @@ import { canonicalMeterConfig, createMeterConfigResolver } from './meter-config-
 export const factories = ['JRE', 'UNILAND'];
 export const firstMeterConfigBoundary = '2026-12-05T00:00+07:00';
 const builtins = createMeterConfigResolver();
+const catalogCache = new Map();
 
 export const canonicalJSON = canonicalMeterConfig;
 
@@ -52,12 +53,30 @@ export async function loadMeterConfigCatalog(db, env = process.env) {
     factories.map((factory) => [factory, [builtins.get(factory, 0)]]),
   );
   if (!enabled) return { enabled, versions, resolver: builtins };
-  const { rows } = await db.query(
-    `SELECT factory, version, effective_from, document_hash, document
-     FROM meter_app.meter_config_versions ORDER BY factory, version`,
+  // Published versions never change, so their hashes identify the whole catalog. Reuse the
+  // parsed resolver instead of reading and hashing every document on each request.
+  const {
+    rows: [{ fingerprint }],
+  } = await db.query(
+    `SELECT COALESCE(string_agg(factory || ':' || version || ':' || document_hash, ','
+       ORDER BY factory, version), '') AS fingerprint
+     FROM meter_app.meter_config_versions`,
   );
-  const published = rows.map(envelope);
-  const resolver = published.length ? createMeterConfigResolver(published) : builtins;
+  let cached = catalogCache.get(fingerprint);
+  if (!cached) {
+    const { rows } = await db.query(
+      `SELECT factory, version, effective_from, document_hash, document
+       FROM meter_app.meter_config_versions ORDER BY factory, version`,
+    );
+    const published = rows.map(envelope);
+    cached = {
+      published,
+      resolver: published.length ? createMeterConfigResolver(published) : builtins,
+    };
+    catalogCache.clear();
+    catalogCache.set(fingerprint, cached);
+  }
+  const { published, resolver } = cached;
   for (const { factory, version } of published)
     versions[factory].push(resolver.get(factory, version));
   return { enabled, versions, resolver };

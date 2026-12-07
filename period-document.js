@@ -14,12 +14,18 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
     (stored.meterConfigVersion !== edited.meterConfigVersion ||
       seed.meterConfigVersion !== edited.meterConfigVersion)
   ) {
-    const target = meterConfigForDraft(edited, lookup);
-    return mergePeriodEdits(
-      remapMeterDraft(stored, meterConfigForDraft(stored, lookup), target),
-      remapMeterDraft(seed, meterConfigForDraft(seed, lookup), target),
-      edited,
+    // Merge in the newest version among the three copies, so readings in meters added by a
+    // later version are never dropped by converting the stored copy down.
+    const copies = [stored, seed, edited];
+    const newest = copies.reduce((best, draft) =>
+      (draft.meterConfigVersion ?? 0) > (best.meterConfigVersion ?? 0) ? draft : best,
     );
+    const target = meterConfigForDraft(newest, lookup);
+    const toTarget = (draft) =>
+      (draft.meterConfigVersion ?? 0) === target.version
+        ? draft
+        : remapMeterDraft(draft, meterConfigForDraft(draft, lookup), target);
+    return mergePeriodEdits(toTarget(stored), toTarget(seed), toTarget(edited));
   }
   const point = [stored, seed, edited].every(
     (p) => p && typeof p.reading === 'string' && typeof p.temperature === 'string',
