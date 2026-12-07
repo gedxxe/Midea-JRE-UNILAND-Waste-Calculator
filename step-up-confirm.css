@@ -38,6 +38,12 @@
 #meter-config-confirm form {
   margin-top: 1rem;
 }
+#meter-config-confirm form label {
+  display: block;
+}
+#meter-config-confirm form label + label {
+  margin-top: 0.75rem;
+}
 #meter-config-confirm input {
   display: block;
   width: 100%;

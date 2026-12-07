@@ -463,6 +463,20 @@ body:not(.login-page) .button.secondary:hover {
   background: #edf4ff;
   border-color: #a8c3ee;
 }
+/* Irreversible actions (permanent IoT card deletion). */
+body:not(.login-page) .button.secondary.danger {
+  border-color: #e7b9b9;
+  color: var(--danger);
+}
+body:not(.login-page) .button.secondary.danger:hover {
+  background: var(--danger-bg);
+  border-color: #d48b8b;
+}
+body:not(.login-page) .button.primary.danger,
+body:not(.login-page) .button.primary.danger:hover {
+  background-color: var(--danger);
+  box-shadow: 0 3px 10px #9b27271c;
+}
 body:not(.login-page) :is(.button, .workspace-nav > :is(a, button), .header-menu > summary) {
   transition:
     background-color 200ms ease,

@@ -534,6 +534,131 @@ test('admin manages card names, repeatable connection JSON and reversible remova
   expect(state.errors).toEqual([]);
 });
 
+test('removed cards delete permanently only after the typed id and password, and an archived id explains itself', async ({
+  page,
+}, testInfo) => {
+  const state = await setup(page, { role: 'admin' });
+  const requests = [];
+  let devices = [
+    {
+      device_id: 'flow-02',
+      plant: 'JRE',
+      meter_id: 'meterflow-02',
+      meter_profile: 'custom_profile',
+      display_name: 'Building B LPG FLow',
+      active: false,
+      archived_at: '2026-12-03T09:14:40Z',
+      last_received_at: null,
+    },
+  ];
+  let reportWrites = 0;
+  await page.route('**/api/reports', (route) => {
+    if (route.request().method() === 'POST') reportWrites++;
+    return route.fulfill({ json: { reports: [] } });
+  });
+  await page.route('**/api/iot-readings?**', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        devices: devices.filter(
+          (d) =>
+            !d.archived_at || new URL(route.request().url()).searchParams.has('include_archived'),
+        ),
+        readings: [],
+        connection: {
+          schema_version: 1,
+          endpoint: 'https://iot.example.com/api/iot-ingest',
+          card_management_ready: true,
+          purge_ready: true,
+        },
+      },
+    }),
+  );
+  let wrongPassword = true;
+  await page.route('**/api/iot-devices', (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (body.action === 'create' && devices.some((d) => d.device_id === body.device_id))
+      return route.fulfill({ status: 409, json: { error: 'DEVICE_ID_ARCHIVED' } });
+    if (body.action === 'purge' && wrongPassword) {
+      wrongPassword = false;
+      return route.fulfill({ status: 401, json: { error: 'IOT_PURGE_PASSWORD_FAILED' } });
+    }
+    if (body.action === 'purge') {
+      devices = devices.filter((d) => d.device_id !== body.device_id);
+      return route.fulfill({ json: { purged: { device_id: body.device_id, readings: 0 } } });
+    }
+    return route.fulfill({ status: 500, json: { error: 'UNEXPECTED' } });
+  });
+  await page.goto('/iot-power-meter-reading');
+  // Re-using the id of a removed card explains where it is.
+  await page.locator('#iot-add').click();
+  await page.locator('#iot-plant').selectOption('UNILAND');
+  await page.locator('#iot-source-id').fill('flow-02');
+  await page.locator('#iot-meter-id').fill('meterflow-02');
+  await page.locator('#iot-profile').fill('custom_profile');
+  await page.locator('#iot-device-form button[type="submit"]').click();
+  await expect(page.locator('#iot-manage-status')).toContainText('Show removed cards');
+  const card = page.locator('.iot-device-card');
+  await expect(card).toHaveCount(0);
+  await page.locator('#iot-show-archived').check();
+  await expect(card).toContainText('Building B LPG FLow');
+  // Active-only actions are absent; Delete permanently appears beside Restore.
+  await expect(card.locator('[data-iot-action="delete"]')).toHaveCount(0);
+  await card.locator('[data-iot-action="purge"]').click();
+  const confirm = page.locator('#meter-config-confirm');
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('Delete flow-02 permanently');
+  await expect(confirm).toContainText('cannot be undone');
+  const submit = confirm.locator('button[type="submit"]');
+  const typed = confirm.locator('input[type="text"]');
+  const secret = confirm.locator('input[type="password"]');
+  await expect(typed).toBeFocused();
+  await secret.fill('typed only in this test');
+  await expect(submit).toBeDisabled();
+  await typed.fill('FLOW-02');
+  await expect(submit).toBeDisabled();
+  await typed.fill('flow-02');
+  await expect(submit).toBeEnabled();
+  await page.screenshot({ path: '.vercel/iot-purge-' + testInfo.project.name + '.png' });
+  // Cancel sends nothing.
+  await confirm.locator('button[type="button"]').click();
+  await expect(confirm).toHaveCount(0);
+  expect(requests.filter((r) => r.action === 'purge')).toEqual([]);
+  // A wrong password reports the reason and keeps the card.
+  await card.locator('[data-iot-action="purge"]').click();
+  await confirm.locator('input[type="text"]').fill('flow-02');
+  await confirm.locator('input[type="password"]').fill('wrong password');
+  await confirm.locator('button[type="submit"]').click();
+  await expect(page.locator('#iot-manage-status')).toHaveText('Incorrect password.');
+  await expect(card).toHaveCount(1);
+  await card.locator('[data-iot-action="purge"]').click();
+  await confirm.locator('input[type="text"]').fill('flow-02');
+  await confirm.locator('input[type="password"]').fill('typed only in this test');
+  await confirm.locator('button[type="submit"]').click();
+  await expect(page.locator('#iot-manage-status')).toContainText('flow-02 was deleted permanently');
+  await expect(card).toHaveCount(0);
+  expect(requests.filter((r) => r.action === 'purge')).toEqual([
+    {
+      action: 'purge',
+      device_id: 'flow-02',
+      confirm_device_id: 'flow-02',
+      password: 'wrong password',
+    },
+    {
+      action: 'purge',
+      device_id: 'flow-02',
+      confirm_device_id: 'flow-02',
+      password: 'typed only in this test',
+    },
+  ]);
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
+  ).not.toContain('typed only in this test');
+  expect(reportWrites).toBe(0);
+  expect(state.errors).toEqual([]);
+});
+
 test('an open admin editor follows database readiness and keeps real typed name input and firmware IDs', async ({
   page,
 }) => {

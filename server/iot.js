@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { endpoint, appOrigin, checkOrigin, readBody, send, fail, HttpError } from './http.js';
 import { getPool, transaction } from './db.js';
-import { requireUser, limit, lockUser, audit } from './auth.js';
-import { tokenHash, secretToken } from './password.js';
+import { requireUser, limit, lockUser, audit, clientAddress } from './auth.js';
+import { tokenHash, secretToken, verifyPassword } from './password.js';
 import {
   gasEnabled,
   iotGasReady,
@@ -40,6 +40,52 @@ async function cardManagementReady(db) {
     FROM pg_attribute WHERE attrelid='meter_app.iot_devices'::regclass
     AND attname IN ('display_name','archived_at') AND attnum>0 AND NOT attisdropped`)
   ).rows[0].ready;
+}
+// Migration 016 adds the owner-checked purge function. Without it, permanent deletion is
+// unavailable and the archive (Remove) path keeps working.
+async function purgeReady(db) {
+  return (
+    await db.query(`SELECT to_regprocedure('meter_app.iot_purge_device(text,uuid)') IS NOT NULL
+      AND has_function_privilege(current_user,'meter_app.iot_purge_device(text,uuid)','EXECUTE') AS ready`)
+  ).rows[0].ready;
+}
+const PURGE_MAX_FAILURES = 5;
+// Permanent deletion asks for the admin's current password. Only failed attempts consume
+// the budget; the counter and audit commit even when the password is rejected.
+async function verifyPurgePassword(client, user, password, ip, env) {
+  const {
+    rows: [current],
+  } = await client.query(
+    'SELECT password_hash, auth_version FROM meter_app.users WHERE id=$1 FOR SHARE',
+    [user.id],
+  );
+  if (!current || current.auth_version !== user.auth_version) fail(401, 'LOGIN_REQUIRED');
+  await client.query('SAVEPOINT iot_purge_step_up');
+  let locked = false;
+  try {
+    await limit(client, 'iot:purge:user:' + user.id, PURGE_MAX_FAILURES, env);
+    await limit(client, 'iot:purge:ip:' + ip, PURGE_MAX_FAILURES, env);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.code !== 'RATE_LIMITED') throw error;
+    locked = true;
+  }
+  const valid =
+    !locked &&
+    typeof password === 'string' &&
+    password.length > 0 &&
+    password.length <= 512 &&
+    (await verifyPassword(current.password_hash, password));
+  if (locked || valid) await client.query('ROLLBACK TO SAVEPOINT iot_purge_step_up');
+  await client.query('RELEASE SAVEPOINT iot_purge_step_up');
+  await audit(
+    client,
+    user.id,
+    valid ? 'iot.device.purge_step_up_ok' : 'iot.device.purge_step_up_failed',
+    user.id,
+  );
+  if (locked) return new HttpError(429, 'IOT_PURGE_LOCKED');
+  if (!valid) return new HttpError(401, 'IOT_PURGE_PASSWORD_FAILED');
+  return null;
 }
 const publicDevice = `device_id,plant,meter_id,meter_profile,active,
   to_jsonb(iot_devices)->>'display_name' AS display_name,
@@ -286,6 +332,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         ...connection(env),
         manual_refresh_enabled: user.role === 'admin' && manualEnabled(env),
         card_management_ready: user.role === 'admin' && (await cardManagementReady(db)),
+        purge_ready: user.role === 'admin' && (await purgeReady(db)),
         ...(gas
           ? { gas_ready: await iotGasReady(db), trend_ready: await iotGasTrendReady(db) }
           : {}),
@@ -313,9 +360,13 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
         ? ['action', 'device_id', 'plant', 'meter_id', 'meter_profile', 'display_name']
         : body.action === 'update'
           ? ['action', 'device_id', 'display_name']
-          : ['action', 'device_id'];
+          : body.action === 'purge'
+            ? ['action', 'device_id', 'confirm_device_id', 'password']
+            : ['action', 'device_id'];
     if (
-      !['create', 'rotate', 'revoke', 'update', 'delete', 'restore'].includes(body.action) ||
+      !['create', 'rotate', 'revoke', 'update', 'delete', 'restore', 'purge'].includes(
+        body.action,
+      ) ||
       !iotIdentifier(body.device_id) ||
       Object.keys(body).some((key) => !fields.includes(key))
     )
@@ -334,6 +385,10 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       fail(400, 'INVALID_INPUT');
     if (body.action === 'create' && !connection(env).endpoint)
       fail(503, 'IOT_CLOUD_NOT_CONFIGURED');
+    // The typed device id must match exactly; it is a deliberate second confirmation.
+    if (body.action === 'purge' && body.confirm_device_id !== body.device_id)
+      fail(400, 'IOT_PURGE_CONFIRMATION');
+    const ip = clientAddress(req, env);
     const credential = ['create', 'rotate'].includes(body.action) ? secretToken() : null;
     const result = await transaction(db, async (client) => {
       // Serialize this owner's registry changes, including the 100-source quota.
@@ -344,7 +399,44 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       const ready = await cardManagementReady(client);
       if ((['update', 'delete', 'restore'].includes(body.action) || body.display_name) && !ready)
         fail(503, 'IOT_MANAGEMENT_NOT_READY');
+      if (body.action === 'purge') {
+        if (!(await purgeReady(client))) fail(503, 'IOT_PURGE_NOT_READY');
+        const rejected = await verifyPurgePassword(client, user, body.password, ip, env);
+        if (rejected) return { rejected };
+        const target = (
+          await client.query(
+            'SELECT archived_at FROM meter_app.iot_devices WHERE device_id=$1 AND owner_id=$2 FOR UPDATE',
+            [body.device_id, user.id],
+          )
+        ).rows[0];
+        if (!target) fail(404, 'NOT_FOUND');
+        if (!target.archived_at) fail(409, 'DEVICE_NOT_ARCHIVED');
+        const readings = (
+          await client.query('SELECT meter_app.iot_purge_device($1,$2) AS readings', [
+            body.device_id,
+            user.id,
+          ])
+        ).rows[0].readings;
+        await audit(client, user.id, 'iot.device.purge', user.id);
+        return { purged: { device_id: body.device_id, readings } };
+      }
       if (body.action === 'create') {
+        // Name the reason when the id is held by one of this admin's removed cards.
+        const taken = (
+          await client.query(
+            // to_jsonb keeps this read working on schemas before migration 011.
+            `SELECT owner_id, to_jsonb(d)->>'archived_at' AS archived_at
+             FROM meter_app.iot_devices d WHERE device_id=$1`,
+            [body.device_id],
+          )
+        ).rows[0];
+        if (taken)
+          fail(
+            409,
+            taken.owner_id === user.id && taken.archived_at
+              ? 'DEVICE_ID_ARCHIVED'
+              : 'ALREADY_EXISTS',
+          );
         if (isIotGasProfile(body.meter_profile)) {
           if (!gasEnabled(env)) fail(400, 'INVALID_INPUT');
           if (!(await iotGasReady(client))) fail(503, 'IOT_GAS_NOT_READY');
@@ -418,6 +510,8 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       await audit(client, user.id, 'iot.device.' + body.action, user.id);
       return changed.rows[0];
     });
+    if (result.rejected) throw result.rejected;
+    if (result.purged) return send(res, 200, { purged: result.purged });
     send(res, body.action === 'create' ? 201 : 200, {
       device: result,
       connection: connection(env),
