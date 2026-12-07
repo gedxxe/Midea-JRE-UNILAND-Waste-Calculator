@@ -424,6 +424,43 @@ export const catalog = {
   iotRestore: ['Restore card', '恢复卡片', 'Pulihkan card'],
   iotRemoved: ['Removed', '已移除', 'Dihapus'],
   iotShowRemoved: ['Show removed cards', '显示已移除卡片', 'Tampilkan card yang dihapus'],
+  iotPurge: ['Delete permanently', '永久删除', 'Hapus permanen'],
+  iotPurgeTitle: ['Delete {device} permanently', '永久删除 {device}', 'Hapus permanen {device}'],
+  iotPurgeQuestion: [
+    'This deletes the card and every reading it stored. It cannot be undone. Operator reports are not affected, and the device ID can be registered again.',
+    '这会删除此卡片及其保存的全部读数，且无法撤销。操作员报表不受影响，设备ID可重新注册。',
+    'Card ini beserta semua bacaan yang tersimpan akan dihapus dan tidak bisa dikembalikan. Laporan operator tidak terpengaruh, dan ID perangkat bisa didaftarkan lagi.',
+  ],
+  iotPurgeTypeId: [
+    'Type the device ID to confirm',
+    '输入设备ID以确认',
+    'Ketik ID perangkat untuk konfirmasi',
+  ],
+  iotPurged: [
+    '{device} was deleted permanently with {readings} stored readings. The ID can be registered again.',
+    '{device} 已永久删除，共删除 {readings} 条读数。该ID可重新注册。',
+    '{device} dihapus permanen beserta {readings} bacaan. ID ini bisa didaftarkan lagi.',
+  ],
+  iotPurgeNotReady: [
+    'Permanent deletion is not set up on this server yet.',
+    '此服务器尚未启用永久删除。',
+    'Hapus permanen belum disiapkan di server ini.',
+  ],
+  iotPurgeConfirmation: [
+    'The typed device ID does not match.',
+    '输入的设备ID不匹配。',
+    'ID perangkat yang diketik tidak cocok.',
+  ],
+  iotPurgeNotArchived: [
+    'Remove the card first, then delete it permanently.',
+    '请先移除卡片，再永久删除。',
+    'Hapus card dulu, lalu hapus permanen.',
+  ],
+  iotIdArchived: [
+    'This ID belongs to one of your removed cards. Turn on Show removed cards and delete it permanently to use the ID again.',
+    '此ID属于您已移除的卡片。请开启“显示已移除卡片”并永久删除后再使用。',
+    'ID ini milik card Anda yang sudah dihapus. Aktifkan Tampilkan card yang dihapus, lalu hapus permanen agar ID bisa dipakai lagi.',
+  ],
   iotConnectionJson: ['Connection JSON', '连接JSON', 'JSON koneksi'],
   iotNameHelp: [
     'Change the display name without changing firmware IDs or stored readings.',

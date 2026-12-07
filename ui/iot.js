@@ -1,4 +1,5 @@
 import { $, node, svgNode } from './dom.js';
+import { confirmMeterConfigChange } from './step-up-confirm.js';
 import { t, getLanguage } from '../i18n/index.js';
 import { createIotGasView, iotGasMetric } from './iot-gas.js';
 import { panelIcon } from './panel-icons.js';
@@ -23,6 +24,7 @@ export function createIotReading({ request, opened, getUser }) {
     managing = false,
     editingId = null,
     cardReady = false,
+    purgeReady = false,
     provisioning = null,
     cloudEndpoint = null,
     writeController,
@@ -367,6 +369,7 @@ export function createIotReading({ request, opened, getUser }) {
     cloudEndpoint = null;
     editingId = null;
     cardReady = false;
+    purgeReady = false;
     $('iot-show-archived').checked = false;
     $('iot-archived-control').hidden = true;
     $('iot-add').disabled = true;
@@ -433,6 +436,7 @@ export function createIotReading({ request, opened, getUser }) {
       $('iot-management').hidden = !data.enabled || getUser()?.role !== 'admin';
       cloudEndpoint = data.connection?.endpoint || null;
       cardReady = data.connection?.card_management_ready === true;
+      purgeReady = data.connection?.purge_ready === true;
       if (!$('iot-device-form').hidden) editorControls();
       $('iot-archived-control').hidden = getUser()?.role !== 'admin' || !cardReady;
       manualEnabled = !!data.connection?.manual_refresh_enabled;
@@ -655,6 +659,33 @@ export function createIotReading({ request, opened, getUser }) {
               });
               actions.append(button);
             }
+            if (d.archived_at && purgeReady) {
+              const purge = node('button', t('iotPurge'), 'button secondary danger');
+              purge.type = 'button';
+              purge.dataset.iotAction = 'purge';
+              purge.dataset.iotFocus = 'purge';
+              purge.disabled = managing;
+              purge.addEventListener('click', async () => {
+                const epoch = scope;
+                const answer = await confirmMeterConfigChange({
+                  title: t('iotPurgeTitle', { device: d.device_id }),
+                  summaryLines: [
+                    [d.display_name, d.device_id, d.meter_id, d.plant].filter(Boolean).join(' · '),
+                  ],
+                  questionKey: 'iotPurgeQuestion',
+                  submitKey: 'iotPurge',
+                  typedConfirm: { expected: d.device_id, labelKey: 'iotPurgeTypeId' },
+                });
+                if (!answer || epoch !== scope) return;
+                void manage({
+                  action: 'purge',
+                  device_id: d.device_id,
+                  confirm_device_id: answer.typed,
+                  password: answer.password,
+                });
+              });
+              actions.append(purge);
+            }
           }
           if (actions.childElementCount) card.append(actions);
           if (gas) gasView.add(card, d, gasReady);
@@ -784,12 +815,20 @@ export function createIotReading({ request, opened, getUser }) {
           result.device.meter_profile;
         $('iot-credential').hidden = false;
       }
-      $('iot-manage-status').textContent = t('iotDeviceSaved');
+      $('iot-manage-status').textContent = result.purged
+        ? t('iotPurged', { device: result.purged.device_id, readings: result.purged.readings })
+        : t('iotDeviceSaved');
     } catch (error) {
       if (epoch === scope && dialog.open)
         $('iot-manage-status').textContent = t(
           {
             ALREADY_EXISTS: 'iotIdTaken',
+            DEVICE_ID_ARCHIVED: 'iotIdArchived',
+            IOT_PURGE_PASSWORD_FAILED: 'meterConfigStepUpFailed',
+            IOT_PURGE_LOCKED: 'meterConfigStepUpLocked',
+            IOT_PURGE_NOT_READY: 'iotPurgeNotReady',
+            IOT_PURGE_CONFIRMATION: 'iotPurgeConfirmation',
+            DEVICE_NOT_ARCHIVED: 'iotPurgeNotArchived',
             DEVICE_LIMIT_REACHED: 'iotDeviceLimit',
             INVALID_INPUT: 'iotInvalidIds',
             FORBIDDEN: 'iotAdminOnly',

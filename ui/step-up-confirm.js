@@ -14,7 +14,16 @@ function translatedNode(tag, key, className) {
   return element;
 }
 
-export function confirmMeterConfigChange({ title, summaryLines, warning }) {
+// questionKey/submitKey reuse the dialog for other step-up actions. typedConfirm adds a field
+// that must equal typedConfirm.expected exactly before the submit button is enabled.
+export function confirmMeterConfigChange({
+  title,
+  summaryLines,
+  warning,
+  questionKey = 'meterConfigConfirmQuestion',
+  submitKey = 'meterConfigSubmitChange',
+  typedConfirm,
+}) {
   cancelMeterConfigConfirmation();
   const opener = document.activeElement;
   const dialog = node('dialog');
@@ -28,7 +37,7 @@ export function confirmMeterConfigChange({ title, summaryLines, warning }) {
   notice.id = 'meter-config-confirm-warning';
   const warningHeading = node('h3');
   warningHeading.append(panelIcon('triangle-alert'), translatedNode('span', 'meterConfigWarning'));
-  notice.append(warningHeading, translatedNode('p', 'meterConfigConfirmQuestion'));
+  notice.append(warningHeading, translatedNode('p', questionKey));
   if (warning) notice.append(node('p', warning));
   const summary = node('ul');
   summary.append(...summaryLines.map((line) => node('li', line)));
@@ -43,13 +52,29 @@ export function confirmMeterConfigChange({ title, summaryLines, warning }) {
   password.autofocus = true;
   const label = node('label');
   label.append(translatedNode('span', 'currentPassword'), password);
+  let typed = null;
+  const typedLabel = node('label');
+  if (typedConfirm) {
+    typed = node('input');
+    typed.type = 'text';
+    typed.autocomplete = 'off';
+    typed.spellcheck = false;
+    typed.required = true;
+    typedLabel.append(translatedNode('span', typedConfirm.labelKey), typed);
+  }
+  const first = typed ?? password;
   const cancel = translatedNode('button', 'meterConfigCancelChange', 'button secondary');
   cancel.type = 'button';
-  const submit = translatedNode('button', 'meterConfigSubmitChange', 'button primary');
+  const submit = translatedNode(
+    'button',
+    submitKey,
+    typedConfirm ? 'button primary danger' : 'button primary',
+  );
   submit.type = 'submit';
   submit.disabled = true;
   const actions = node('div', undefined, 'meter-config-confirm-actions');
   actions.append(cancel, submit);
+  if (typed) form.append(typedLabel);
   form.append(label, actions);
   dialog.append(heading, notice, summary, form);
 
@@ -59,18 +84,25 @@ export function confirmMeterConfigChange({ title, summaryLines, warning }) {
       if (settled) return;
       settled = true;
       password.value = '';
+      if (typed) typed.value = '';
       dialog.close();
       dialog.remove();
       if (opener?.isConnected) opener.focus({ preventScroll: true });
       resolve(result);
     }
     const dismiss = () => finish(null);
-    password.addEventListener('input', () => {
-      submit.disabled = !password.value;
-    });
+    const ready = () => !!password.value && (!typed || typed.value === typedConfirm.expected);
+    const update = () => {
+      submit.disabled = !ready();
+    };
+    password.addEventListener('input', update);
+    typed?.addEventListener('input', update);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      if (password.value) finish({ password: password.value });
+      if (ready())
+        finish(
+          typed ? { password: password.value, typed: typed.value } : { password: password.value },
+        );
     });
     cancel.addEventListener('click', dismiss);
     dialog.addEventListener('cancel', (event) => {
@@ -81,17 +113,17 @@ export function confirmMeterConfigChange({ title, summaryLines, warning }) {
     dialog.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
       const last = submit.disabled ? cancel : submit;
-      if (event.shiftKey && document.activeElement === password) {
+      if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault();
-        password.focus();
+        first.focus();
       }
     });
     document.body.append(dialog);
     dialog.showModal();
-    password.focus();
+    first.focus();
   });
 }
 

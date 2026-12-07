@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.5-alpha - 2026-12-07
+
+- Removed IoT cards can be deleted permanently. Delete permanently appears on removed cards for their admin and asks for the exact device ID and the current password; the card and all of its stored readings are deleted and the device ID can be registered again. Remove itself stays reversible.
+- Registering an ID that belongs to one of your removed cards now says so and points to Show removed cards, instead of only "already registered".
+- Migration 016 adds the owner-checked purge function. The runtime role gets EXECUTE on it only; it cannot delete registry rows or readings directly. Without the migration the button stays hidden and everything else works as before.
+
 ## v0.12.4-alpha - 2026-12-07
 
 - Merge a period edit with a newer stored copy in the newest configuration version, so readings in meters added by a later version are never dropped.

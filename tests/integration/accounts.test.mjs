@@ -1525,6 +1525,146 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
   }
 });
 
+test('removed IoT cards can be deleted permanently with the password and typed id, freeing the id', async () => {
+  const actor = await login(await seed('admin'));
+  const stranger = await login(await seed('admin'));
+  const source = 'purge_' + randomBytes(8).toString('hex');
+  const keep = source + '_keep';
+  const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].map((ip) =>
+    rateKey('iot:purge:ip:' + ip, env),
+  );
+  const registry = (payload, owner = actor) =>
+    call('/api/iot-devices', { actor: owner, body: payload });
+  const create = (id, owner = actor) =>
+    registry(
+      {
+        action: 'create',
+        device_id: id,
+        plant: 'UNILAND',
+        meter_id: 'meter_' + id.slice(-6),
+        meter_profile: 'custom_profile',
+      },
+      owner,
+    );
+  const purge = (overrides = {}, owner = actor) =>
+    registry(
+      {
+        action: 'purge',
+        device_id: source,
+        confirm_device_id: source,
+        password,
+        ...overrides,
+      },
+      owner,
+    );
+  const reading = (id, n) =>
+    db.query(
+      `INSERT INTO meter_app.iot_readings(device_id,event_id,captured_at,event_type,payload,payload_hash)
+       VALUES ($1,$2,now(),'telemetry',$3,repeat('a',64))`,
+      [id, 'evt_' + n, { readings: { active_energy_kwh: String(n) } }],
+    );
+  const rows = async (table, id) =>
+    (
+      await db.query(
+        `SELECT to_jsonb(t) AS row FROM meter_app.${table} t WHERE device_id=$1 ORDER BY to_jsonb(t)::text`,
+        [id],
+      )
+    ).rows;
+  const audits = async (action) =>
+    (
+      await db.query(
+        'SELECT count(*)::int AS n FROM meter_app.audit_events WHERE actor_id=$1 AND action=$2',
+        [actor.id, action],
+      )
+    ).rows[0].n;
+  try {
+    await db.query('DELETE FROM meter_app.rate_limits WHERE key_hash=ANY($1::text[])', [loopback]);
+    assert.equal((await create(source)).status, 201);
+    assert.equal((await create(keep)).status, 201);
+    for (const n of [1, 2]) await reading(source, n);
+    await reading(keep, 3);
+    await db.query(
+      'INSERT INTO meter_app.iot_refresh_requests(device_id,requested_at) VALUES ($1,now())',
+      [source],
+    );
+    const kept = {
+      readings: await rows('iot_readings', keep),
+      device: await rows('iot_devices', keep),
+    };
+    const readiness = (await call('/api/iot-readings?include_archived=1', { actor })).value;
+    assert.equal(readiness.connection.purge_ready, true);
+    // Active cards must be removed (archived) first; operators and other admins cannot purge.
+    const active = await purge();
+    assert.equal(active.status, 409);
+    assert.equal(active.value.error, 'DEVICE_NOT_ARCHIVED');
+    assert.equal((await registry({ action: 'delete', device_id: source })).status, 200);
+    const archivedCreate = await create(source);
+    assert.equal(archivedCreate.status, 409);
+    assert.equal(archivedCreate.value.error, 'DEVICE_ID_ARCHIVED');
+    const strangerCreate = await create(source, stranger);
+    assert.equal(strangerCreate.status, 409);
+    assert.equal(strangerCreate.value.error, 'ALREADY_EXISTS');
+    assert.equal((await purge({}, operator)).status, 403);
+    assert.equal((await purge({}, stranger)).status, 404);
+    const mismatch = await purge({ confirm_device_id: source.toUpperCase() });
+    assert.equal(mismatch.status, 400);
+    assert.equal(mismatch.value.error, 'IOT_PURGE_CONFIRMATION');
+    assert.equal((await purge({ confirm_device_id: undefined })).status, 400);
+    assert.equal((await purge({ owner_id: stranger.id })).status, 400);
+    const failed = await purge({ password: 'wrong password' });
+    assert.equal(failed.status, 401);
+    assert.equal(failed.value.error, 'IOT_PURGE_PASSWORD_FAILED');
+    assert.equal(await audits('iot.device.purge_step_up_failed'), 1);
+    assert.equal((await rows('iot_readings', source)).length, 2);
+    assert.equal((await rows('iot_devices', source)).length, 1);
+    const purged = await purge();
+    assert.equal(purged.status, 200);
+    assert.deepEqual(purged.value.purged, { device_id: source, readings: 2 });
+    for (const table of ['iot_devices', 'iot_readings', 'iot_refresh_requests'])
+      assert.deepEqual(await rows(table, source), []);
+    assert.equal(await audits('iot.device.purge'), 1);
+    assert.deepEqual(
+      { readings: await rows('iot_readings', keep), device: await rows('iot_devices', keep) },
+      kept,
+    );
+    assert.equal((await purge()).status, 404);
+    // The id is free again, for any admin.
+    assert.equal((await create(source)).status, 201);
+    assert.equal((await registry({ action: 'delete', device_id: source })).status, 200);
+    // Five failed passwords lock further attempts; a locked attempt does not delete.
+    for (let i = 0; i < 4; i++) assert.equal((await purge({ password: 'wrong ' + i })).status, 401);
+    const locked = await purge();
+    assert.equal(locked.status, 429);
+    assert.equal(locked.value.error, 'IOT_PURGE_LOCKED');
+    assert.equal((await rows('iot_devices', source)).length, 1);
+    // The runtime role cannot delete registry rows or readings directly.
+    if (runtime !== db) {
+      await assert.rejects(
+        runtime.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [keep]),
+        (error) => error.code === '42501',
+      );
+      await assert.rejects(
+        runtime.query('DELETE FROM meter_app.iot_devices WHERE device_id=$1', [keep]),
+        (error) => error.code === '42501',
+      );
+      // The function itself refuses an active card even when called directly.
+      await assert.rejects(
+        runtime.query('SELECT meter_app.iot_purge_device($1,$2)', [keep, actor.id]),
+        (error) => error.code === 'P0002',
+      );
+    }
+  } finally {
+    await db.query('DELETE FROM meter_app.rate_limits WHERE key_hash=ANY($1::text[])', [loopback]);
+    await db.query(
+      'DELETE FROM meter_app.iot_readings WHERE device_id IN (SELECT device_id FROM meter_app.iot_devices WHERE owner_id=ANY($1::uuid[]))',
+      [[actor.id, stranger.id]],
+    );
+    await db.query('DELETE FROM meter_app.iot_devices WHERE owner_id=ANY($1::uuid[])', [
+      [actor.id, stranger.id],
+    ]);
+  }
+});
+
 test('pre-011 schema keeps reads and key operations available while metadata writes fail clearly', async () => {
   const actor = await login(await seed('admin'));
   const source = 'staged_' + randomBytes(8).toString('hex');
@@ -2270,6 +2410,7 @@ after(async () => {
           'reads:' + id,
           'graphs:read:' + id,
           'meter-config:step-up:user:' + id,
+          'iot:purge:user:' + id,
         ]),
       ].map((k) => rateKey(k, env));
       await client.query('DELETE FROM meter_app.rate_limits WHERE key_hash=ANY($1::text[])', [
