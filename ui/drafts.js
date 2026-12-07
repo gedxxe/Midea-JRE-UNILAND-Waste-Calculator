@@ -51,6 +51,7 @@ export function createDraftAutosave({
   const replacements = new Set();
   const navigationSeeds = new Map(),
     periodVersions = new Map();
+  let meterRecovery = false;
   let periods = [],
     previous = null,
     periodSequence = null;
@@ -520,12 +521,25 @@ export function createDraftAutosave({
         }
         backup();
         status(dirty ? 'draftPending' : 'draftSynced');
+        meterRecovery = false;
         if (result.recordsChanged) synced();
         return !dirty;
       } catch (error) {
         if (identity !== epoch) return false;
         const configChanged = error.message === 'METER_CONFIG_CHANGED';
-        if (configChanged) onMeterConflict();
+        if (configChanged && !meterRecovery) {
+          meterRecovery = true;
+          void Promise.resolve(onMeterConflict())
+            .then((adopt) => {
+              if (identity !== epoch || typeof adopt !== 'function') return;
+              periods = periods.map((period) => adopt(period) ?? period);
+              conflict = false;
+              dirty = true;
+              backup();
+              schedule(1000);
+            })
+            .catch(() => {});
+        }
         conflict = ['DRAFT_CONFLICT', 'DRAFT_FORMAT_CHANGED', 'METER_CONFIG_CHANGED'].includes(
           error.message,
         );
@@ -902,6 +916,17 @@ export function createDraftAutosave({
     forget,
     render,
     workspace: () => ({ ...read(), pendingPeriods: structuredClone(periods) }),
+    // Remap queued periods to the configuration version in force; returns how many moved.
+    adoptPeriods(adopt) {
+      let count = 0;
+      periods = periods.map((period) => {
+        const next = adopt(period);
+        if (next) count++;
+        return next ?? period;
+      });
+      if (count) backup();
+      return count;
+    },
     async verify() {
       const identity = epoch;
       if (!user || !(await flushAll({ ensureWorkspace: true }))) return false;

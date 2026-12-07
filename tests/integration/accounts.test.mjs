@@ -528,7 +528,7 @@ test('gas trend ingest is independent of watches and hourly history and expires 
     const { time } = (await db.query('SELECT clock_timestamp() AS time')).rows[0];
     const slot = Math.floor(+time / 300000) * 300000 - 300000;
     const sample = gasTrend(source, wireTime(slot));
-    const expired = gasTrend(source, wireTime(slot - 1200000));
+    const expired = gasTrend(source, wireTime(slot - 15 * 24 * 60 * 60 * 1000));
     const disabled = await upload(sample);
     assert.deepEqual([disabled.status, disabled.value], [503, { error: 'IOT_GAS_NOT_READY' }]);
 

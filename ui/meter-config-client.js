@@ -47,7 +47,7 @@ export function createMeterConfigClient({ fetch, identity }) {
       method: body ? 'POST' : 'GET',
       credentials: anonymous ? 'omit' : 'same-origin',
       cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(20000),
       headers,
       ...(body ? { body: JSON.stringify(body) } : {}),
     });

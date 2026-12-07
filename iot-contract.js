@@ -1,5 +1,9 @@
 import { decimalText, scaledReading } from './numbers.js';
 
+// A device RTC that lost power can restart at 2000. Readings before this date are rejected
+// instead of being filed into a wrong slot; the firmware also refuses clocks before 2024.
+export const IOT_EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
+
 export const IOT_SCHEDULE_WIB = [
   '06:00',
   '06:30',
@@ -25,8 +29,11 @@ export const IOT_GAS_WATCH_REQUESTS_PER_WINDOW = 3000;
 export const IOT_GAS_HOUR_MS = 3600000;
 export const IOT_GAS_TREND_SECONDS = 300;
 export const IOT_GAS_TREND_RETENTION_DAYS = 14;
-export const IOT_GAS_TREND_MAX_AGE_SECONDS = 900;
-export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 30;
+// Firmware 4.2.0-rc.12 stores unacknowledged trend points in flash and resends them later,
+// so a late point is accepted for the whole retention period instead of 15 minutes.
+export const IOT_GAS_TREND_MAX_AGE_SECONDS = IOT_GAS_TREND_RETENTION_DAYS * 24 * 60 * 60;
+// The first fresh sample inside the first two minutes of a slot belongs to that slot.
+export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
 export const IOT_GAS_ROLLOVER_NM3 = '100000000';
 export const IOT_GAS_METRICS = {
   standard_volume_nm3: ['iotGasTotal', 'Nm³'],
@@ -177,7 +184,8 @@ export function validateIotEvent(value, now = Date.now()) {
     if (
       !Number.isFinite(ms) ||
       new Date(ms).toISOString() !== text.replace('Z', '.000Z') ||
-      ms > now + 300000
+      ms > now + 300000 ||
+      ms < IOT_EARLIEST_DEVICE_TIME
     )
       return invalid();
     return ms;
@@ -261,7 +269,8 @@ function gasEventTime(value, now) {
   if (
     !Number.isFinite(ms) ||
     new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
-    ms > now + 300000
+    ms > now + 300000 ||
+    ms < IOT_EARLIEST_DEVICE_TIME
   )
     return invalidGasEvent();
   return ms;
