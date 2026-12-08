@@ -1,5 +1,6 @@
 import { periodKey } from './draft-records.js';
 import { createIotReading } from './ui/iot.js';
+import { initPageViews } from './ui/page-views.js';
 import { fitResultsColumn } from './ui/result-layout.js';
 import { createPanelEffects } from './ui/panel-effects.js';
 import { createDateEntry } from './ui/date-entry.js';
@@ -779,6 +780,7 @@ graphs = createGraphs({
   toast,
   opened: (view) => navigation?.opened(view),
 });
+initPageViews();
 navigation = createNavigation({
   getState: () => ({ ready: accounts.isReady(), user: accounts.getUser() }),
   open(view) {

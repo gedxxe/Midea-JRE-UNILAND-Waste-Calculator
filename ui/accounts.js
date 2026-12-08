@@ -1,3 +1,4 @@
+import { openPageView } from './page-views.js';
 import { reportLinkKey, periodKind } from '../reading-period.js';
 import { $, node } from './dom.js';
 import { t } from '../i18n/index.js';
@@ -208,6 +209,12 @@ export function createAccounts({
     document.addEventListener('click', (event) => {
       if (menu.open && !menu.contains(event.target)) menu.open = false;
     });
+    // Moving focus to anything outside (typing in the table, tabbing on) closes the menu, so
+    // an open menu never stays over the page. A null target (file picker, window switch) keeps it.
+    menu.addEventListener('focusout', (event) => {
+      if (menu.open && event.relatedTarget && !menu.contains(event.relatedTarget))
+        menu.open = false;
+    });
     menu.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !menu.open) return;
       event.preventDefault();
@@ -368,7 +375,7 @@ export function createAccounts({
       selected = null;
       $('history-detail').hidden = true;
       $('history-kind').value = periodKind(current());
-      $('history-dialog').showModal();
+      openPageView($('history-dialog'));
       opened('history');
       await history();
     });

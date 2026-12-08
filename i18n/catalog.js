@@ -423,6 +423,7 @@ export const catalog = {
   iotRemove: ['Remove card', '移除卡片', 'Hapus card'],
   iotRestore: ['Restore card', '恢复卡片', 'Pulihkan card'],
   iotRemoved: ['Removed', '已移除', 'Dihapus'],
+  backToDaily: ['Back to Daily report', '返回日报', 'Kembali ke laporan harian'],
   iotShowRemoved: ['Show removed cards', '显示已移除卡片', 'Tampilkan card yang dihapus'],
   iotPurge: ['Delete permanently', '永久删除', 'Hapus permanen'],
   iotPurgeTitle: ['Delete {device} permanently', '永久删除 {device}', 'Hapus permanen {device}'],

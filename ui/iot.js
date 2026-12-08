@@ -1,5 +1,6 @@
 import { $, node, svgNode } from './dom.js';
 import { confirmMeterConfigChange } from './step-up-confirm.js';
+import { openPageView } from './page-views.js';
 import { t, getLanguage } from '../i18n/index.js';
 import { createIotGasView, iotGasMetric } from './iot-gas.js';
 import { panelIcon } from './panel-icons.js';
@@ -896,7 +897,7 @@ export function createIotReading({ request, opened, getUser }) {
     }
   }
   function open() {
-    dialog.showModal();
+    openPageView(dialog);
     $('iot-schedule').textContent = IOT_SCHEDULE_WIB.join(' · ') + ' WIB';
     opened('iot');
     void refresh();

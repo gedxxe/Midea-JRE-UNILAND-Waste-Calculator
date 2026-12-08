@@ -184,13 +184,24 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   await screenshot('daily');
   const box = (selector) => page.locator(selector).first().boundingBox();
   if (info.project.name === 'desktop') {
-    // Brand is centred across both header rows; navigation and tools share a right edge.
-    const [header, brand, nav, tools] = await Promise.all(
-      ['.site-header', '.site-header .brand', '#cloud-actions', '.header-tools'].map(box),
+    // Brand bar above a tab bar; brand, tabs and page title share the left edge and the
+    // utilities and Save share the right edge.
+    const [header, brand, logo, tabs, tools, save, title] = await Promise.all(
+      [
+        '.site-header',
+        '.site-header .brand',
+        '.site-header .brand img',
+        '.shell-tabs',
+        '.header-tools',
+        '#save-report',
+        '.page-heading h1',
+      ].map(box),
     );
     expect(Math.abs(brand.y + brand.height / 2 - (header.y + header.height / 2))).toBeLessThan(4);
-    expect(Math.abs(nav.x + nav.width - (tools.x + tools.width))).toBeLessThan(2);
-    expect(nav.y + nav.height).toBeLessThanOrEqual(tools.y + 1);
+    expect(logo.height).toBeGreaterThanOrEqual(38);
+    expect(Math.abs(tabs.y - (header.y + header.height))).toBeLessThan(2);
+    expect(Math.abs(tools.x + tools.width - (save.x + save.width))).toBeLessThan(2);
+    expect(Math.abs(brand.x - title.x)).toBeLessThan(6);
   }
   if (!baseline) {
     await page.locator('#sync-menu > summary').focus();
@@ -210,11 +221,15 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
     await expect(page.locator('#open-iot')).toHaveAttribute('aria-current', 'page');
   }
   await screenshot('meter-fleet');
-  // The sticky header spans the dialog edge to edge and holds the whole title.
-  const [dialogBox, headerBox, titleBox] = await Promise.all(
-    ['#iot-dialog', '#iot-dialog > header', '#iot-title'].map(box),
+  // Smart Meter Reading is a page of the workspace, not a floating window: it sits in the
+  // document flow under the tab bar and its heading holds the whole title.
+  const [dialogBox, headerBox, titleBox, tabsBox] = await Promise.all(
+    ['#iot-dialog', '#iot-dialog > header', '#iot-title', '.shell-tabs'].map(box),
   );
-  expect(headerBox.x - dialogBox.x).toBeLessThan(3);
+  expect(await page.locator('#iot-dialog').evaluate((el) => getComputedStyle(el).position)).toBe(
+    'static',
+  );
+  expect(dialogBox.y).toBeGreaterThanOrEqual(tabsBox.y + tabsBox.height - 1);
   expect(titleBox.y).toBeGreaterThanOrEqual(headerBox.y);
   expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height);
   const card = page.locator('.iot-group-flow .iot-device-card');
@@ -411,13 +426,21 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   await page.locator('#open-iot').click();
   if (!baseline) await expect(page.getByRole('heading', { name: '智能仪表读数' })).toBeVisible();
   await expect(page.locator('.iot-device-card')).toHaveCount(2);
-  expect(await lightness('#iot-dialog', 'backgroundColor')).toBeGreaterThan(200);
+  // The page is transparent over the light workspace canvas.
+  expect(
+    await page.locator('#iot-dialog').evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).toBe('rgba(0, 0, 0, 0)');
+  expect(await lightness('body', 'backgroundColor')).toBeGreaterThan(200);
   expect(await lightness('.iot-reading', 'color')).toBeLessThan(160);
   await screenshot('meter-fleet-zh-dark-preference');
   await page.locator('[data-close-dialog="iot-dialog"]').click();
   await page.locator('#open-graphs').click();
   await expect(page.locator('#graphs-dialog')).toBeVisible();
-  expect(await lightness('#graphs-dialog', 'backgroundColor')).toBeGreaterThan(200);
+  // Graphs is a page over the light canvas; its chart cards stay white.
+  expect(
+    await page.locator('#graphs-dialog').evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).toBe('rgba(0, 0, 0, 0)');
+  expect(await lightness('.graph-filter-bar', 'backgroundColor')).toBeGreaterThan(200);
   await screenshot('graphs-zh-dark-preference');
   expect(errors).toEqual([]);
 });

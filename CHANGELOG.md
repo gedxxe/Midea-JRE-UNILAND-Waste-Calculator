@@ -2,6 +2,13 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.7-alpha - 2026-12-08
+
+- New workspace shell: a brand bar with a larger logo and title, and a tab bar with Daily report, Smart Meter Reading, Graphs and Historian, a sliding underline for the current page, Quick guide, sync status and Save. The tab bar stays at the top while scrolling on wider screens; on phones the four tabs fit as icon-over-label items.
+- Smart Meter Reading, Graphs and Historian open as full-width pages instead of floating windows. Switch between them directly from the tabs; pages slide in from the direction of the tab order. Escape or Back to Daily report returns to the report where you left it; browser Back goes to the previous page. Motion stops under reduced motion and the motion switch.
+- Header menus (sync status, account) close when focus moves outside them, so an open menu never stays over the page.
+- No change to readings, calculations, reports, saved data or APIs.
+
 ## v0.12.6-alpha - 2026-12-08
 
 - The private firmware header (.h) can be downloaded again from its card, with the same key, so a node can be reflashed at any time. New and replaced keys are stored sealed with a key derived from the server secret; the database alone cannot read them. The download is for the card's admin, for active cards, and is recorded in the audit log. The key is not shown on screen.
