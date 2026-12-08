@@ -925,3 +925,22 @@ test('trend points inside the first two minutes of a slot belong to it', () => {
     /INVALID_IOT_EVENT/,
   );
 });
+
+test('device keys are sealed per device and server secret and match the stored shape', async () => {
+  const { sealIotCredential, openIotCredential } = await import('../server/iot-credential.js');
+  const secret = 's'.repeat(48);
+  const key = 'Ab3_-'.repeat(8) + 'xyz';
+  assert.equal(key.length, 43);
+  const sealed = sealIotCredential(secret, 'flow-02', key);
+  // Same pattern as the migration 017 CHECK constraint.
+  assert.match(sealed, /^v1\.[A-Za-z0-9_-]{80,200}$/);
+  assert.equal(openIotCredential(secret, 'flow-02', sealed), key);
+  assert.notEqual(sealIotCredential(secret, 'flow-02', key), sealed); // random IV
+  assert.equal(openIotCredential(secret, 'flow-03', sealed), null);
+  assert.equal(openIotCredential('t'.repeat(48), 'flow-02', sealed), null);
+  const raw = Buffer.from(sealed.slice(3), 'base64url');
+  raw[raw.length - 1] ^= 1;
+  assert.equal(openIotCredential(secret, 'flow-02', 'v1.' + raw.toString('base64url')), null);
+  for (const bad of [null, undefined, '', 'v1.', 'v2.' + sealed.slice(3), 'v1.!!!', 42])
+    assert.equal(openIotCredential(secret, 'flow-02', bad), null);
+});

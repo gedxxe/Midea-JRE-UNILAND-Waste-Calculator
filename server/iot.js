@@ -3,6 +3,7 @@ import { endpoint, appOrigin, checkOrigin, readBody, send, fail, HttpError } fro
 import { getPool, transaction } from './db.js';
 import { requireUser, limit, lockUser, audit, clientAddress } from './auth.js';
 import { tokenHash, secretToken, verifyPassword } from './password.js';
+import { sealIotCredential, openIotCredential } from './iot-credential.js';
 import {
   gasEnabled,
   iotGasReady,
@@ -47,6 +48,15 @@ async function purgeReady(db) {
   return (
     await db.query(`SELECT to_regprocedure('meter_app.iot_purge_device(text,uuid)') IS NOT NULL
       AND has_function_privilege(current_user,'meter_app.iot_purge_device(text,uuid)','EXECUTE') AS ready`)
+  ).rows[0].ready;
+}
+// Migration 017 stores each new key sealed, so its firmware header can be downloaded again.
+// Without it, create and Replace key keep working and the header is shown once, as before.
+async function credentialStoreReady(db) {
+  return (
+    await db.query(`SELECT count(*)=1 AND bool_and(has_column_privilege(current_user,'meter_app.iot_devices',attname,'UPDATE')) AS ready
+    FROM pg_attribute WHERE attrelid='meter_app.iot_devices'::regclass
+    AND attname='token_sealed' AND attnum>0 AND NOT attisdropped`)
   ).rows[0].ready;
 }
 const PURGE_MAX_FAILURES = 5;
@@ -300,6 +310,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
       await db.query(
         `SELECT d.device_id,d.plant,d.meter_id,d.meter_profile,d.active,d.last_received_at,
          to_jsonb(d)->>'display_name' AS display_name, to_jsonb(d)->>'archived_at' AS archived_at,
+         CASE WHEN d.owner_id=$1 THEN to_jsonb(d)->>'token_sealed' IS NOT NULL END AS credential_stored,
          ${latestField}
          ${refreshFields}
          FROM meter_app.iot_devices d
@@ -333,6 +344,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         manual_refresh_enabled: user.role === 'admin' && manualEnabled(env),
         card_management_ready: user.role === 'admin' && (await cardManagementReady(db)),
         purge_ready: user.role === 'admin' && (await purgeReady(db)),
+        credential_download_ready: user.role === 'admin' && (await credentialStoreReady(db)),
         ...(gas
           ? { gas_ready: await iotGasReady(db), trend_ready: await iotGasTrendReady(db) }
           : {}),
@@ -363,10 +375,18 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
           : body.action === 'purge'
             ? ['action', 'device_id', 'confirm_device_id', 'password']
             : ['action', 'device_id'];
+    // 'credential' returns the stored key of an active card so its header can be rebuilt.
     if (
-      !['create', 'rotate', 'revoke', 'update', 'delete', 'restore', 'purge'].includes(
-        body.action,
-      ) ||
+      ![
+        'create',
+        'rotate',
+        'revoke',
+        'update',
+        'delete',
+        'restore',
+        'purge',
+        'credential',
+      ].includes(body.action) ||
       !iotIdentifier(body.device_id) ||
       Object.keys(body).some((key) => !fields.includes(key))
     )
@@ -461,6 +481,11 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
             ],
           )
         ).rows[0];
+        if (await credentialStoreReady(client))
+          await client.query(
+            'UPDATE meter_app.iot_devices SET token_sealed=$2 WHERE device_id=$1',
+            [body.device_id, sealIotCredential(env.AUTH_SECRET, body.device_id, credential)],
+          );
         if (body.display_name) {
           await client.query(
             'UPDATE meter_app.iot_devices SET display_name=$2 WHERE device_id=$1',
@@ -481,6 +506,26 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       if (body.action === 'restore' && !existing.archived_at) fail(409, 'DEVICE_NOT_ARCHIVED');
       if (existing.archived_at && !['restore', 'delete'].includes(body.action))
         fail(409, 'DEVICE_ARCHIVED');
+      if (body.action === 'credential') {
+        if (!(await credentialStoreReady(client))) fail(503, 'IOT_CREDENTIAL_STORE_NOT_READY');
+        if (!existing.active) fail(409, 'DEVICE_INACTIVE');
+        const stored = openIotCredential(
+          env.AUTH_SECRET,
+          existing.device_id,
+          existing.token_sealed,
+        );
+        // Only the key that uploads actually use: a stale or unreadable copy is refused.
+        if (!stored || tokenHash(stored) !== existing.token_hash)
+          fail(409, 'CREDENTIAL_NOT_STORED');
+        await audit(client, user.id, 'iot.device.credential_download', user.id);
+        const device = (
+          await client.query(
+            `SELECT ${publicDevice} FROM meter_app.iot_devices WHERE device_id=$1 AND owner_id=$2`,
+            [body.device_id, user.id],
+          )
+        ).rows[0];
+        return { ...device, credentialOut: stored };
+      }
       if (['update', 'delete', 'restore'].includes(body.action)) {
         const sql = {
           update: 'display_name=$3',
@@ -496,11 +541,21 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
         await audit(client, user.id, 'iot.device.' + body.action, user.id);
         return changed.rows[0];
       }
+      const sealing = body.action === 'rotate' && (await credentialStoreReady(client));
       const changed =
         body.action === 'rotate'
           ? await client.query(
-              `UPDATE meter_app.iot_devices SET token_hash=$3,active=true,last_received_at=NULL WHERE device_id=$1 AND owner_id=$2 RETURNING ${publicDevice}`,
-              [body.device_id, user.id, tokenHash(credential)],
+              sealing
+                ? `UPDATE meter_app.iot_devices SET token_hash=$3,active=true,last_received_at=NULL,token_sealed=$4 WHERE device_id=$1 AND owner_id=$2 RETURNING ${publicDevice}`
+                : `UPDATE meter_app.iot_devices SET token_hash=$3,active=true,last_received_at=NULL WHERE device_id=$1 AND owner_id=$2 RETURNING ${publicDevice}`,
+              sealing
+                ? [
+                    body.device_id,
+                    user.id,
+                    tokenHash(credential),
+                    sealIotCredential(env.AUTH_SECRET, body.device_id, credential),
+                  ]
+                : [body.device_id, user.id, tokenHash(credential)],
             )
           : await client.query(
               `UPDATE meter_app.iot_devices SET active=false WHERE device_id=$1 AND owner_id=$2 RETURNING ${publicDevice}`,
@@ -512,10 +567,12 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
     });
     if (result.rejected) throw result.rejected;
     if (result.purged) return send(res, 200, { purged: result.purged });
+    const { credentialOut, ...device } = result;
+    const key = credential ?? credentialOut;
     send(res, body.action === 'create' ? 201 : 200, {
-      device: result,
+      device,
       connection: connection(env),
-      ...(credential ? { credential } : {}),
+      ...(key ? { credential: key } : {}),
     });
   });
 }

@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.6-alpha - 2026-12-08
+
+- The private firmware header (.h) can be downloaded again from its card, with the same key, so a node can be reflashed at any time. New and replaced keys are stored sealed with a key derived from the server secret; the database alone cannot read them. The download is for the card's admin, for active cards, and is recorded in the audit log. The key is not shown on screen.
+- Cards created before this release have no stored key. They show a note; use Replace key once when you are ready to reflash, because the old key stops working immediately.
+- Migration 017 adds the sealed key column with an update grant for that column only. Without it, creation and Replace key work as before and the header is shown once.
+
 ## v0.12.5-alpha - 2026-12-07
 
 - Removed IoT cards can be deleted permanently. Delete permanently appears on removed cards for their admin and asks for the exact device ID and the current password; the card and all of its stored readings are deleted and the device ID can be registered again. Remove itself stays reversible.

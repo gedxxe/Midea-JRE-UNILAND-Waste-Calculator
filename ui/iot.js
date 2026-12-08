@@ -25,6 +25,7 @@ export function createIotReading({ request, opened, getUser }) {
     editingId = null,
     cardReady = false,
     purgeReady = false,
+    headerReady = false,
     provisioning = null,
     cloudEndpoint = null,
     writeController,
@@ -370,6 +371,7 @@ export function createIotReading({ request, opened, getUser }) {
     editingId = null;
     cardReady = false;
     purgeReady = false;
+    headerReady = false;
     $('iot-show-archived').checked = false;
     $('iot-archived-control').hidden = true;
     $('iot-add').disabled = true;
@@ -437,6 +439,7 @@ export function createIotReading({ request, opened, getUser }) {
       cloudEndpoint = data.connection?.endpoint || null;
       cardReady = data.connection?.card_management_ready === true;
       purgeReady = data.connection?.purge_ready === true;
+      headerReady = data.connection?.credential_download_ready === true;
       if (!$('iot-device-form').hidden) editorControls();
       $('iot-archived-control').hidden = getUser()?.role !== 'admin' || !cardReady;
       manualEnabled = !!data.connection?.manual_refresh_enabled;
@@ -625,6 +628,18 @@ export function createIotReading({ request, opened, getUser }) {
               ),
             );
             actions.append(connectionButton);
+            // The same private header as on creation, rebuilt from the stored key.
+            if (headerReady && !d.archived_at) {
+              const header = node('button', t('iotDownloadConfig'), 'button secondary');
+              header.type = 'button';
+              header.dataset.iotAction = 'header';
+              header.dataset.iotFocus = 'header';
+              header.disabled = managing || !d.active || !d.credential_stored;
+              header.addEventListener('click', () => void downloadHeader(d));
+              actions.append(header);
+              if (d.active && !d.credential_stored)
+                card.append(node('p', t('iotHeaderNeedsKey'), 'iot-meta'));
+            }
             const editButton = node('button', t('iotEdit'), 'button secondary');
             editButton.type = 'button';
             editButton.dataset.iotAction = 'edit';
@@ -778,6 +793,32 @@ export function createIotReading({ request, opened, getUser }) {
       }
     }
   }
+  async function downloadHeader(d) {
+    if (managing || getUser()?.role !== 'admin' || !dialog.open) return;
+    const epoch = scope;
+    $('iot-manage-status').textContent = t('iotHeaderPreparing');
+    try {
+      const result = await request('/api/iot-devices', {
+        body: { action: 'credential', device_id: d.device_id },
+      });
+      if (epoch !== scope || !dialog.open) return;
+      const header = iotNodeConfig(result.device, result.credential, result.connection?.endpoint);
+      if (!header) throw new Error('IOT_HEADER_FAILED');
+      download(header, 'iot_credentials.local.h', 'text/plain;charset=utf-8');
+      $('iot-manage-status').textContent = t('iotHeaderDownloaded', { device: d.device_id });
+    } catch (error) {
+      if (epoch === scope && dialog.open)
+        $('iot-manage-status').textContent = t(
+          {
+            CREDENTIAL_NOT_STORED: 'iotHeaderNeedsKey',
+            DEVICE_INACTIVE: 'iotHeaderInactive',
+            IOT_CREDENTIAL_STORE_NOT_READY: 'iotHeaderNotReady',
+            RATE_LIMITED: 'iotManageLimited',
+            FORBIDDEN: 'iotAdminOnly',
+          }[error.message] || 'iotManageFailed',
+        );
+    }
+  }
   async function manage(body) {
     if (managing || getUser()?.role !== 'admin' || !dialog.open) return;
     const epoch = scope;
@@ -813,6 +854,9 @@ export function createIotReading({ request, opened, getUser }) {
           result.device.meter_id +
           ' / ' +
           result.device.meter_profile;
+        const help = $('iot-key-help');
+        help.dataset.i18n = headerReady ? 'iotKeyHelpStored' : 'iotKeyHelp';
+        help.textContent = t(help.dataset.i18n);
         $('iot-credential').hidden = false;
       }
       $('iot-manage-status').textContent = result.purged
