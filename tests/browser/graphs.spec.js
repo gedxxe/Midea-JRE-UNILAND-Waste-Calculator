@@ -869,11 +869,13 @@ test('full screen expands the monitoring table, restores filters and exits befor
     await expand.click();
     await expect(expand).toHaveAttribute('aria-pressed', 'true');
     await expect(filters).not.toHaveAttribute('open');
+    // Full window covers the viewport exactly; Graphs is a page view, so allow sub-pixel
+    // layout rounding (seen as 844.00006 px on the Linux runner).
     const bounds = await dialog.boundingBox();
-    expect(bounds.x).toBe(0);
-    expect(bounds.y).toBe(0);
-    expect(bounds.width).toBe(viewport.width);
-    expect(bounds.height).toBe(viewport.height);
+    expect(bounds.x).toBeCloseTo(0, 1);
+    expect(bounds.y).toBeCloseTo(0, 1);
+    expect(bounds.width).toBeCloseTo(viewport.width, 1);
+    expect(bounds.height).toBeCloseTo(viewport.height, 1);
     expect(
       await page.locator('.graph-matrix-scroll').evaluate((el) => el.clientHeight),
     ).toBeGreaterThanOrEqual(230);
