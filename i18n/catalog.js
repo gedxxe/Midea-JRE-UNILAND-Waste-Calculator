@@ -509,6 +509,36 @@ export const catalog = {
     '请将密钥复制到网关的私有配置。密钥无法再次读取，关闭或隐藏页面后会清除。',
     'Salin key ke konfigurasi privat gateway. Key tidak dapat ditampilkan ulang. Menutup atau menyembunyikan halaman akan menghapus tampilannya.',
   ],
+  iotKeyHelpStored: [
+    'Copy this key or download the private header now. The same header can be downloaded again later from the card. Closing or hiding this page clears the key from the screen.',
+    '请复制密钥或立即下载私有头文件。之后也可从卡片再次下载相同的头文件。关闭或隐藏页面会清除屏幕上的密钥。',
+    'Salin key atau unduh header privat sekarang. Header yang sama bisa diunduh lagi nanti dari card. Menutup atau menyembunyikan halaman menghapus key dari layar.',
+  ],
+  iotHeaderPreparing: [
+    'Preparing the firmware header…',
+    '正在准备固件头文件…',
+    'Menyiapkan header firmware…',
+  ],
+  iotHeaderDownloaded: [
+    'Downloaded the firmware header for {device}. Keep it private; it contains the device key.',
+    '已下载 {device} 的固件头文件。请妥善保管，文件包含设备密钥。',
+    'Header firmware untuk {device} sudah diunduh. Simpan secara privat karena berisi key perangkat.',
+  ],
+  iotHeaderNeedsKey: [
+    'This card has no stored key yet. Use Replace key once, when you are ready to reflash the node; after that the header can always be downloaded again.',
+    '此卡片尚未保存密钥。准备重新烧录节点时请执行一次更换密钥，之后即可随时再次下载头文件。',
+    'Card ini belum punya key tersimpan. Gunakan Ganti key sekali saat siap flash ulang node; setelah itu header selalu bisa diunduh lagi.',
+  ],
+  iotHeaderInactive: [
+    'Uploads are disabled for this card. Replace the key to enable it and download a new header.',
+    '此卡片已停用上传。请更换密钥以启用并下载新的头文件。',
+    'Upload card ini dinonaktifkan. Ganti key untuk mengaktifkan dan mengunduh header baru.',
+  ],
+  iotHeaderNotReady: [
+    'Downloading the header again is not set up on this server yet.',
+    '此服务器尚未启用再次下载头文件。',
+    'Unduh ulang header belum disiapkan di server ini.',
+  ],
   iotEndpoint: ['Upload endpoint', '上传地址', 'Endpoint upload'],
   iotCopyKey: ['Copy key', '复制密钥', 'Salin key'],
   iotDownloadConfig: [

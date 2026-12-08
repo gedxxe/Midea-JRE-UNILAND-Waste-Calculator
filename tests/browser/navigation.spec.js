@@ -659,6 +659,79 @@ test('removed cards delete permanently only after the typed id and password, and
   expect(state.errors).toEqual([]);
 });
 
+test('a card downloads the same private firmware header again without showing the key', async ({
+  page,
+}, testInfo) => {
+  const state = await setup(page, { role: 'admin' });
+  const key = 'Q'.repeat(43);
+  const requests = [];
+  const device = (id, stored) => ({
+    device_id: id,
+    plant: 'UNILAND',
+    meter_id: 'meter' + id,
+    meter_profile: 'custom_profile',
+    display_name: id === 'flow-01' ? 'Building A LPG Flow' : 'Old power meter',
+    active: true,
+    archived_at: null,
+    last_received_at: null,
+    credential_stored: stored,
+  });
+  await page.route('**/api/iot-readings?**', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        devices: [device('flow-01', true), device('pm-old', false)],
+        readings: [],
+        connection: {
+          schema_version: 1,
+          endpoint: 'https://iot.example.com/api/iot-ingest',
+          card_management_ready: true,
+          credential_download_ready: true,
+        },
+      },
+    }),
+  );
+  await page.route('**/api/iot-devices', (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    return route.fulfill({
+      json: {
+        device: device(body.device_id, true),
+        credential: key,
+        connection: { schema_version: 1, endpoint: 'https://iot.example.com/api/iot-ingest' },
+      },
+    });
+  });
+  await page.goto('/iot-power-meter-reading');
+  const stored = page.locator('.iot-device-card').filter({ hasText: 'Building A LPG Flow' });
+  const missing = page.locator('.iot-device-card').filter({ hasText: 'Old power meter' });
+  await expect(missing.locator('[data-iot-action="header"]')).toBeDisabled();
+  await expect(missing).toContainText('no stored key yet');
+  const button = stored.locator('[data-iot-action="header"]');
+  await expect(button).toBeEnabled();
+  await expect(stored.locator('[data-iot-action="config"]')).toBeEnabled();
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(file.suggestedFilename()).toBe('iot_credentials.local.h');
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const header = Buffer.concat(chunks).toString('utf8');
+  expect(header).toContain('#define IOT_DEV_DEVICE_ID "flow-01"');
+  expect(header).toContain('#define IOT_DEV_METER_ID "meterflow-01"');
+  expect(header).toContain('#define IOT_DEV_ENDPOINT "https://iot.example.com/api/iot-ingest"');
+  expect(header).toContain('#define IOT_DEV_BEARER "' + key + '"');
+  expect(requests).toEqual([{ action: 'credential', device_id: 'flow-01' }]);
+  await expect(page.locator('#iot-manage-status')).toContainText('flow-01');
+  // The key never appears on screen or in browser storage.
+  await expect(page.locator('#iot-credential')).toBeHidden();
+  await expect(page.locator('#iot-key')).toHaveValue('');
+  expect(await page.locator('body').innerText()).not.toContain(key);
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
+  ).not.toContain(key);
+  await page.screenshot({ path: '.vercel/iot-header-' + testInfo.project.name + '.png' });
+  expect(state.errors).toEqual([]);
+});
+
 test('an open admin editor follows database readiness and keeps real typed name input and firmware IDs', async ({
   page,
 }) => {

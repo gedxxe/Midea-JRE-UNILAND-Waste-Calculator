@@ -13,7 +13,7 @@
 
 ## English
 
-**v0.12.5-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.12.6-alpha** · JRE / UNILAND · made in <3 by gede
 
 Use this alpha reporting tool to record cumulative readings, check consumption and copy the factory report. Ask your administrator for an account. Review the figures before sharing them.
 
@@ -52,7 +52,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ## 简体中文
 
-**v0.12.5-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.12.6-alpha** · JRE / UNILAND · made in <3 by gede
 
 这是用于记录累计读数、核对用量和复制工厂报告的试用工具。请向管理员申请账号，分享前核对数据。
 
@@ -73,7 +73,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ## Indonesia
 
-**v0.12.5-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.12.6-alpha** · JRE / UNILAND · made in <3 by gede
 
 Gunakan alat pelaporan alpha ini untuk mencatat pembacaan kumulatif, memeriksa konsumsi, dan menyalin laporan pabrik. Minta akun kepada admin. Periksa angka sebelum membagikan laporan.
 

@@ -1665,6 +1665,110 @@ test('removed IoT cards can be deleted permanently with the password and typed i
   }
 });
 
+test('the firmware header key can be downloaded again by its owner and always matches uploads', async () => {
+  const actor = await login(await seed('admin'));
+  const stranger = await login(await seed('admin'));
+  const source = 'header_' + randomBytes(8).toString('hex');
+  const other = source + '_other';
+  const registry = (payload, owner = actor) =>
+    call('/api/iot-devices', { actor: owner, body: payload });
+  const create = (id) =>
+    registry({
+      action: 'create',
+      device_id: id,
+      plant: 'UNILAND',
+      meter_id: 'meter_' + id.slice(-6),
+      meter_profile: 'custom_profile',
+    });
+  const header = (owner = actor, id = source) =>
+    registry({ action: 'credential', device_id: id }, owner);
+  const stored = async (id) =>
+    (
+      await db.query(
+        'SELECT token_hash, token_sealed FROM meter_app.iot_devices WHERE device_id=$1',
+        [id],
+      )
+    ).rows[0];
+  const audits = async () =>
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM meter_app.audit_events WHERE actor_id=$1 AND action='iot.device.credential_download'",
+        [actor.id],
+      )
+    ).rows[0].n;
+  try {
+    const created = await create(source);
+    assert.equal(created.status, 201);
+    const first = await header();
+    assert.equal(first.status, 200);
+    assert.equal(first.value.credential, created.value.credential);
+    assert.equal(first.value.device.device_id, source);
+    assert.equal(JSON.stringify(first.value.device).includes('v1.'), false);
+    assert.equal((await stored(source)).token_hash, tokenHash(first.value.credential));
+    assert.equal((await header()).value.credential, created.value.credential);
+    assert.equal(await audits(), 2);
+    // The list shows only a flag to the owner, never the sealed value.
+    const list = (await call('/api/iot-readings?status_only=1', { actor })).value;
+    assert.equal(list.connection.credential_download_ready, true);
+    assert.equal(list.devices.find((d) => d.device_id === source).credential_stored, true);
+    assert.equal(JSON.stringify(list).includes((await stored(source)).token_sealed), false);
+    const operatorView = (await call('/api/iot-readings?status_only=1', { actor: operator })).value;
+    assert.equal(operatorView.connection.credential_download_ready, false);
+    for (const d of operatorView.devices) assert.equal(d.credential_stored, null);
+    assert.equal((await header(operator)).status, 403);
+    assert.equal((await header(stranger)).status, 404);
+    assert.equal(
+      (await registry({ action: 'credential', device_id: source, extra: 1 })).status,
+      400,
+    );
+    // Replace key: the download follows the new key, the old one is gone.
+    const rotated = await registry({ action: 'rotate', device_id: source });
+    assert.equal(rotated.status, 200);
+    assert.notEqual(rotated.value.credential, created.value.credential);
+    assert.equal((await header()).value.credential, rotated.value.credential);
+    // A card created before migration 017 has no stored key.
+    assert.equal((await create(other)).status, 201);
+    await db.query('UPDATE meter_app.iot_devices SET token_sealed=NULL WHERE device_id=$1', [
+      other,
+    ]);
+    const missing = await header(actor, other);
+    assert.equal(missing.status, 409);
+    assert.equal(missing.value.error, 'CREDENTIAL_NOT_STORED');
+    assert.equal(
+      (await call('/api/iot-readings?status_only=1', { actor })).value.devices.find(
+        (d) => d.device_id === other,
+      ).credential_stored,
+      false,
+    );
+    // A sealed value copied from another card does not open (device id is bound).
+    await db.query(
+      'UPDATE meter_app.iot_devices SET token_sealed=(SELECT token_sealed FROM meter_app.iot_devices WHERE device_id=$2) WHERE device_id=$1',
+      [other, source],
+    );
+    assert.equal((await header(actor, other)).value.error, 'CREDENTIAL_NOT_STORED');
+    // A stale copy that no longer matches the upload hash is refused.
+    const stale = await stored(source);
+    await db.query('UPDATE meter_app.iot_devices SET token_hash=$2 WHERE device_id=$1', [
+      source,
+      tokenHash('x'.repeat(43)),
+    ]);
+    assert.equal((await header()).value.error, 'CREDENTIAL_NOT_STORED');
+    await db.query('UPDATE meter_app.iot_devices SET token_hash=$2 WHERE device_id=$1', [
+      source,
+      stale.token_hash,
+    ]);
+    // Disabled and removed cards give no key.
+    assert.equal((await registry({ action: 'revoke', device_id: source })).status, 200);
+    assert.equal((await header()).value.error, 'DEVICE_INACTIVE');
+    assert.equal((await registry({ action: 'delete', device_id: source })).status, 200);
+    assert.equal((await header()).value.error, 'DEVICE_ARCHIVED');
+  } finally {
+    await db.query('DELETE FROM meter_app.iot_devices WHERE owner_id=ANY($1::uuid[])', [
+      [actor.id, stranger.id],
+    ]);
+  }
+});
+
 test('pre-011 schema keeps reads and key operations available while metadata writes fail clearly', async () => {
   const actor = await login(await seed('admin'));
   const source = 'staged_' + randomBytes(8).toString('hex');
