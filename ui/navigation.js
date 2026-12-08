@@ -28,6 +28,23 @@ export function createNavigation({ getState, open }) {
       if (item.id === current) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
     }
+    placeIndicator();
+  }
+  // The active tab underline slides to the current page.
+  function placeIndicator() {
+    const bar = $('cloud-actions');
+    const item = bar.querySelector(':scope > [aria-current="page"]');
+    if (!item || !item.offsetWidth) return;
+    bar.style.setProperty('--indicator-x', item.offsetLeft + 'px');
+    bar.style.setProperty('--indicator-w', item.offsetWidth + 'px');
+    bar.dataset.indicator = 'on';
+    // On narrow screens the tab strip scrolls; keep the current tab fully visible.
+    if (bar.scrollWidth > bar.clientWidth) {
+      const left = item.offsetLeft - 8;
+      const right = item.offsetLeft + item.offsetWidth + 8 - bar.clientWidth;
+      if (bar.scrollLeft > left) bar.scrollLeft = left;
+      else if (bar.scrollLeft < right) bar.scrollLeft = right;
+    }
   }
   function write(method, route, parent = null) {
     history[method + 'State']({ meterNavigation: token, parent }, '', route.path);
@@ -104,7 +121,14 @@ export function createNavigation({ getState, open }) {
       const state = getState();
       if (!canEnter(state)) return sync();
       const parent = routeForPath(history.state?.parent);
-      if (history.state?.meterNavigation === token && allowed(parent, state.user)) history.back();
+      // Closing a page always returns to the report. Step back only when the report is the
+      // entry right behind it; after switching pages, replace this entry with the report.
+      if (
+        history.state?.meterNavigation === token &&
+        parent?.view === 'reading' &&
+        allowed(parent, state.user)
+      )
+        history.back();
       else {
         write('replace', reading);
         sync();
@@ -125,6 +149,16 @@ export function createNavigation({ getState, open }) {
   glide.className = 'nav-glide';
   glide.setAttribute('aria-hidden', 'true');
   nav.prepend(glide);
+  const indicator = document.createElement('span');
+  indicator.className = 'nav-indicator';
+  indicator.setAttribute('aria-hidden', 'true');
+  nav.append(indicator);
+  // Labels change width with the language and the viewport; keep the underline aligned.
+  if (typeof ResizeObserver === 'function') {
+    const resize = new ResizeObserver(placeIndicator);
+    resize.observe(nav);
+    for (const item of nav.querySelectorAll(':scope > :is(a, button)')) resize.observe(item);
+  }
   nav.addEventListener('pointerover', (event) => {
     const item = event.pointerType === 'mouse' && event.target.closest('#cloud-actions > *');
     if (!item || item === glide) return;

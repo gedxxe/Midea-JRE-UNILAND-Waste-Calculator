@@ -48,6 +48,8 @@ export const PUBLIC_FILES = [
   'period-document.js',
   'routes.js',
   'ui/navigation.js',
+  'ui/page-views.js',
+  'shell.css',
   'schema.js',
   'ui/meter-config-client.js',
   'ui/meter-config-editor.js',

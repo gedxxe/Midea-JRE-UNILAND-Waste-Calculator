@@ -1497,3 +1497,85 @@ test('direct monitoring refresh and partial draft recovery stay private after se
   await expect(page.locator('#report-workspace')).toBeHidden();
   expect(state.errors).toEqual([]);
 });
+
+test('menus open as full pages: tabs stay usable, slides follow the tab order, Escape returns to the report', async ({
+  page,
+  isMobile,
+}) => {
+  const state = await setup(page, { role: 'admin' });
+  await page.route('**/api/iot-readings?**', (route) =>
+    route.fulfill({ json: { enabled: true, devices: [], readings: [], connection: {} } }),
+  );
+  // Record each page slide: which element and where it starts.
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    window.slides = [];
+    Element.prototype.animate = function (keyframes, options) {
+      if (this.matches?.('dialog.page-view, main.workspace'))
+        window.slides.push({ id: this.id || 'main', from: keyframes?.[0]?.transform ?? null });
+      return animate.call(this, keyframes, options);
+    };
+  });
+  await page.goto('/app');
+  await expect(page.locator('#report-workspace')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const main = page.locator('main.workspace');
+  const slideFrom = async (id) => {
+    const slide = (await page.evaluate(() => window.slides)).findLast(
+      (item) => '#' + item.id === id,
+    );
+    return slide ? slide.from : null;
+  };
+  // Remember the report position before leaving it.
+  await page.evaluate(() => scrollTo(0, 420));
+  const reportScroll = await page.evaluate(() => scrollY);
+  await page.locator('#open-iot').click();
+  const iot = page.locator('#iot-dialog');
+  await expect(iot).toHaveAttribute('open', '');
+  await expect(page).toHaveURL(/\/iot-power-meter-reading$/);
+  expect(await iot.evaluate((el) => el.matches(':modal'))).toBe(false);
+  await expect(main).toBeHidden();
+  expect(await main.evaluate((el) => el.inert)).toBe(true);
+  expect(await slideFrom('#iot-dialog')).toBe('translateX(56px)');
+  // The tab bar stays usable: switch pages directly, no closing step.
+  await page.locator('#open-history').click();
+  await expect(page.locator('#history-dialog')).toHaveAttribute('open', '');
+  await expect(iot).not.toHaveAttribute('open', '');
+  await expect(page).toHaveURL(/\/app\/history$/);
+  await expect(page.locator('#open-history')).toHaveAttribute('aria-current', 'page');
+  expect(await slideFrom('#history-dialog')).toBe('translateX(56px)');
+  await page.locator('#open-graphs').click();
+  await expect(page.locator('#graphs-dialog')).toHaveAttribute('open', '');
+  await expect(page.locator('#history-dialog')).not.toHaveAttribute('open', '');
+  await expect(page).toHaveURL(/\/app\/monitoring$/);
+  // Graphs is left of Historian, so it slides in from the left.
+  expect(await slideFrom('#graphs-dialog')).toBe('translateX(-56px)');
+  expect(await page.evaluate(() => document.querySelectorAll('dialog[open]').length)).toBe(1);
+  // Escape leaves the page and restores the report where it was.
+  await page.locator('#graph-filters > summary').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#graphs-dialog')).not.toHaveAttribute('open', '');
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(main).toBeVisible();
+  expect(await main.evaluate((el) => el.inert)).toBe(false);
+  // The tab bar is sticky on wide screens, so a tab is clicked without scrolling the report.
+  // Phones scroll back to the tabs first.
+  if (!isMobile) await expect.poll(() => page.evaluate(() => scrollY)).toBe(reportScroll);
+  await expect(page.locator('#open-daily')).toHaveAttribute('aria-current', 'page');
+  expect(await slideFrom('#main')).toBe('translateX(-56px)');
+  // Browser Back returns to the previous page.
+  await page.locator('#open-iot').click();
+  await expect(iot).toHaveAttribute('open', '');
+  await page.goBack();
+  await expect(iot).not.toHaveAttribute('open', '');
+  await expect(main).toBeVisible();
+  // Reduced motion: pages switch without animation.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const slidesBefore = await page.evaluate(() => window.slides.length);
+  await page.locator('#open-graphs').click();
+  await expect(page.locator('#graphs-dialog')).toHaveAttribute('open', '');
+  expect(await page.evaluate(() => window.slides.length)).toBe(slidesBefore);
+  await page.locator('#open-daily').click();
+  await expect(main).toBeVisible();
+  expect(state.errors).toEqual([]);
+});

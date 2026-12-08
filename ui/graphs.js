@@ -1,3 +1,4 @@
+import { openPageView } from './page-views.js';
 import { monthRange, adjacentMonth } from '../graph-month.js';
 import { renderGraphReview } from './graph-review.js';
 import { renderMonthlyTable } from './graph-matrix.js';
@@ -712,7 +713,7 @@ export function createGraphs({
     $('graph-layout-tools').open = false;
     $('graph-filters').open = view !== 'table';
     $('graph-about').open = false;
-    $('graphs-dialog').showModal();
+    openPageView($('graphs-dialog'));
     opened('monitoring');
     void load();
   }

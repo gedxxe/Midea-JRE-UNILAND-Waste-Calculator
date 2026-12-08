@@ -805,7 +805,7 @@ test('monthly view drops delayed data on account changes and keeps period filter
   expect(state.errors).toEqual([]);
 });
 
-test('monthly table remains readable and chains wheel scrolling to its dialog on short screens', async ({
+test('monthly table remains readable and chains wheel scrolling to its page on short screens', async ({
   page,
   isMobile,
 }) => {
@@ -816,7 +816,8 @@ test('monthly table remains readable and chains wheel scrolling to its dialog on
   await page.click('#graph-view-table');
   await expect(page.locator('#graph-filters')).not.toHaveAttribute('open');
   await page.locator('#graph-filters > summary').click();
-  const dialog = page.locator('#graphs-dialog');
+  // Graphs is a page of the workspace: scrolling past the table moves the document.
+  const pageScroll = () => page.evaluate(() => scrollY);
   const scroller = page.locator('.graph-matrix-scroll');
   await expect(scroller).toBeVisible();
   expect(await scroller.evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(230);
@@ -827,17 +828,17 @@ test('monthly table remains readable and chains wheel scrolling to its dialog on
   await scroller.scrollIntoViewIfNeeded();
   const last = scroller.locator('tbody tr[data-metric]').last();
   await expect(last).toBeInViewport();
-  await scroller.hover();
-  const before = await dialog.evaluate((el) => el.scrollTop);
-  await page.mouse.wheel(0, 1400);
-  await expect.poll(() => dialog.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 20);
+  // The table never traps the wheel: scrolling past its boundary reaches the page.
+  expect(await scroller.evaluate((el) => getComputedStyle(el).overscrollBehaviorY)).toBe('auto');
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  expect(await pageScroll()).toBeGreaterThan(20);
   // Returning to the table's upper boundary also returns to the parent controls.
   await scroller.evaluate((el) => {
     el.scrollTop = 0;
   });
   await scroller.hover();
   await page.mouse.wheel(0, -4000);
-  await expect.poll(() => dialog.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect.poll(pageScroll).toBe(0);
 });
 
 test('full screen expands the monitoring table, restores filters and exits before closing', async ({
@@ -868,11 +869,13 @@ test('full screen expands the monitoring table, restores filters and exits befor
     await expand.click();
     await expect(expand).toHaveAttribute('aria-pressed', 'true');
     await expect(filters).not.toHaveAttribute('open');
+    // Full window covers the viewport exactly; Graphs is a page view, so allow sub-pixel
+    // layout rounding (seen as 844.00006 px on the Linux runner).
     const bounds = await dialog.boundingBox();
-    expect(bounds.x).toBe(0);
-    expect(bounds.y).toBe(0);
-    expect(bounds.width).toBe(viewport.width);
-    expect(bounds.height).toBe(viewport.height);
+    expect(bounds.x).toBeCloseTo(0, 1);
+    expect(bounds.y).toBeCloseTo(0, 1);
+    expect(bounds.width).toBeCloseTo(viewport.width, 1);
+    expect(bounds.height).toBeCloseTo(viewport.height, 1);
     expect(
       await page.locator('.graph-matrix-scroll').evaluate((el) => el.clientHeight),
     ).toBeGreaterThanOrEqual(230);
