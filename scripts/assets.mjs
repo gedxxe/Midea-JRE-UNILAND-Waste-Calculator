@@ -57,6 +57,7 @@ export const PUBLIC_FILES = [
   'i18n/meter-config.js',
   'meter-layout.js',
   'meter-config.js',
+  'meter-config-columns.js',
   'meter-config-seed.js',
   'meter-activation.js',
   'meter-checks.js',

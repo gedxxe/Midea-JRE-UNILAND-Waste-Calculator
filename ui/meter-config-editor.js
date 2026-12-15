@@ -1,4 +1,11 @@
 import { meterConfigText } from '../i18n/meter-config.js';
+import {
+  assignColumnLetter,
+  columnLetter,
+  columnNumber,
+  normalizeColumnInput,
+  setStartColumn,
+} from '../meter-config-columns.js';
 import { canonicalMeterConfig, validateMeterConfig } from '../meter-config.js';
 import { normalizeName } from '../numbers.js';
 import { node } from './dom.js';
@@ -53,18 +60,6 @@ function normalizedRatio(raw) {
 }
 
 const nowWIB = () => `${new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16)}+07:00`;
-
-function letterAt(start, offset) {
-  let value = [...start].reduce((result, letter) => result * 26 + letter.charCodeAt(0) - 64, 0);
-  value += offset;
-  let letters = '';
-  while (value > 0) {
-    value--;
-    letters = String.fromCharCode(65 + (value % 26)) + letters;
-    value = Math.floor(value / 26);
-  }
-  return letters;
-}
 
 // Keep independent server edits on reload. An overlapping edit leaves the original draft intact.
 function mergeDraft(base, draft, latest) {
@@ -1265,7 +1260,8 @@ export function mountMeterConfigEditor({
     if (!column) return t('empty');
     if (column.kind === 'equipment')
       return document.rows.find(({ id }) => id === column.ref)?.name ?? t('equipment');
-    if (column.kind === 'blank' || column.kind === 'separator') return t(column.kind);
+    if (column.kind === 'blank') return column.name || t('blank');
+    if (column.kind === 'separator') return t('separator');
     const original = document.excel.columns.find(({ ref }) => ref && ref === column.ref);
     return (
       column.name ??
@@ -1276,21 +1272,57 @@ export function mountMeterConfigEditor({
     );
   }
 
+  function columnInput(value, focusKey, save) {
+    const input = node('input', undefined, 'mc-column-letter');
+    const error = node('p', '', 'mc-error mc-column-error');
+    error.id = `mc-${focusKey}-error`;
+    error.setAttribute('aria-live', 'polite');
+    input.dataset.mcFocus = focusKey;
+    input.autocomplete = 'off';
+    input.autocapitalize = 'characters';
+    input.spellcheck = false;
+    input.setAttribute('aria-describedby', error.id);
+    input.defaultValue = value;
+    const restore = () => {
+      input.value = input.defaultValue;
+      input.removeAttribute('aria-invalid');
+      error.textContent = '';
+    };
+    const commit = () => {
+      if (!input.isConnected || !stillAuthorized()) return;
+      if (input.value === input.defaultValue) {
+        restore();
+        return;
+      }
+      const result = save(input.value);
+      if (!result.ok) {
+        input.setAttribute('aria-invalid', 'true');
+        error.textContent = t(
+          result.code === 'EXCEL_TOO_MANY_COLUMNS' ? 'columnLimit' : 'columnInvalid',
+        );
+      } else if (input.isConnected) restore();
+    };
+    input.addEventListener('blur', commit);
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing || !['Escape', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') restore();
+      else commit();
+    });
+    return { input, error, restore };
+  }
+
   function excelPanel(state) {
     const section = node('section', undefined, 'mc-panel');
     section.setAttribute('aria-label', t('excel'));
     const top = node('div', undefined, 'mc-section-head');
     const { excel } = state.candidate;
     const columns = excel.columns;
-    const addressKey = ['column', 'address'].find((key) =>
-      columns.some((column) => Object.hasOwn(column, key)),
-    );
-    const start = excel.startColumn ?? columns[0]?.[addressKey] ?? 'E';
-    const address = (index) => letterAt(start, index);
+    const start = columnNumber(excel.startColumn);
+    const address = (index) => columnLetter(start + index);
     function setColumns(next) {
-      excel.columns = next.map((column, i) =>
-        addressKey ? { ...column, [addressKey]: address(i) } : column,
-      );
+      excel.columns = next.map((column, i) => ({ ...column, column: address(i) }));
     }
     function changeColumn(item, replacement) {
       const index = [...items.children].indexOf(item);
@@ -1301,12 +1333,9 @@ export function mountMeterConfigEditor({
       changed(state, `excel-${Math.min(index, next.length - 1)}`);
     }
     function insert(kind) {
-      setColumns([...columns, { kind }]);
-      changed(state, `excel-${columns.length}`);
-      focus(`excel-${columns.length}`);
-      body
-        .querySelector(`[data-mc-focus="excel-${columns.length}"]`)
-        ?.scrollIntoView({ block: 'nearest' });
+      const index = excel.columns.length;
+      setColumns([...excel.columns, { kind }]);
+      changed(state, `excel-${index}`);
     }
     const appendBlank = button('insertBlank', () => insert('blank'), {
       icon: 'plus',
@@ -1315,14 +1344,35 @@ export function mountMeterConfigEditor({
     const appendSeparator = button('insertSeparator', () => insert('separator'), {
       focus: 'insert-separator',
     });
-    appendBlank.disabled = appendSeparator.disabled = columns.length >= 128;
+    appendBlank.disabled = appendSeparator.disabled =
+      columns.length >= 128 || columns.at(-1).column === 'XFD';
     top.append(appendBlank, appendSeparator);
     const preview = node('div', undefined, 'mc-preview');
-    preview.append(text('strong', 'preview'));
+    const previewHead = node('div', undefined, 'mc-section-head');
+    previewHead.append(text('strong', 'preview'));
+    const startField = columnInput(excel.startColumn, 'excel-start', (value) => {
+      const result = setStartColumn(excel, value);
+      if (result.ok && result.change !== 'none') {
+        state.candidate.excel = result.excel;
+        changed(state, 'excel-start');
+        if (!state.conflict)
+          status('columnStartChanged', false, { column: result.excel.startColumn });
+      }
+      return result;
+    });
+    field(previewHead, 'startColumn', startField.input).classList.add('mc-start-column');
     const letters = node('div', undefined, 'mc-letters');
-    letters.append(...columns.map((_, index) => node('span', address(index))));
-    preview.append(letters);
+    for (const { column } of columns) {
+      const chip = button('column', () => focus(`excel-letter-${column}`, true), {
+        label: t('column', { column }),
+        values: { column },
+      });
+      chip.textContent = column;
+      letters.append(chip);
+    }
+    preview.append(previewHead, startField.error, letters);
     const items = node('div', undefined, 'mc-list mc-columns');
+    const letterFields = new Map();
     const rowNames = active(state.candidate.rows);
     columns.forEach((column, index) => {
       const item = node('div', undefined, 'mc-column');
@@ -1330,7 +1380,46 @@ export function mountMeterConfigEditor({
       const letter = address(index);
       const drag = handle(t('column', { column: letter }));
       drag.dataset.mcFocus = `excel-${index}`;
-      item.append(drag, node('strong', letter, 'mc-column-letter'));
+      const name = columnSource(column, state.candidate);
+      const letterField = columnInput(letter, `excel-letter-${letter}`, (value) => {
+        const index = Number(item.dataset.mcItem);
+        const result = assignColumnLetter(excel, index, value);
+        if (!result.ok || result.change === 'none') return result;
+        const target = normalizeColumnInput(value);
+        const previousTarget = excel.columns[columnNumber(target) - start];
+        const nextColumns = result.excel.columns;
+        const removed = !nextColumns.some(({ column }) => column === target);
+        const focused = removed
+          ? nextColumns[Math.min(index, nextColumns.length - 1)].column
+          : target;
+        state.candidate.excel = result.excel;
+        changed(state, `excel-letter-${focused}`);
+        if (!state.conflict) {
+          if (removed) status('columnEdgeRemoved');
+          else if (result.change === 'swapped')
+            status('columnSwapped', false, {
+              name,
+              other: columnSource(previousTarget, state.candidate),
+            });
+          else status('columnMoved', false, { name, column: target });
+        }
+        return result;
+      });
+      const updateLetter = (letter) => {
+        const key = `excel-letter-${letter}`;
+        letterField.input.defaultValue = letter;
+        letterField.input.dataset.mcFocus = key;
+        letterField.input.setAttribute(
+          'aria-label',
+          t('columnLetterFor', { name, column: letter }),
+        );
+        letterField.error.id = `mc-${key}-error`;
+        letterField.input.setAttribute('aria-describedby', letterField.error.id);
+        letterField.restore();
+      };
+      letterFields.set(item, updateLetter);
+      updateLetter(letter);
+      item.append(drag, letterField.input);
       if (column.kind === 'equipment' || column.kind === 'blank') {
         const select = node('select');
         const selected = state.candidate.rows.find(({ id }) => id === column.ref);
@@ -1366,7 +1455,7 @@ export function mountMeterConfigEditor({
       }
       const remove = button('remove', () => changeColumn(item, null));
       remove.disabled = columns.length <= 1;
-      item.append(remove);
+      item.append(remove, letterField.error);
       items.append(item);
     });
     installReorder(items, (ordered) => {
@@ -1374,7 +1463,7 @@ export function mountMeterConfigEditor({
       [...ordered].forEach((item, index) => {
         const letter = address(index);
         item.dataset.mcItem = String(index);
-        item.querySelector('.mc-column-letter').textContent = letter;
+        letterFields.get(item)(letter);
         const drag = item.querySelector('.mc-handle');
         drag.dataset.mcHandle = t('column', { column: letter });
         drag.dataset.mcFocus = `excel-${index}`;
@@ -1423,6 +1512,7 @@ export function mountMeterConfigEditor({
       )
         return;
       control.focus({ preventScroll: true });
+      if (!group.isConnected) return;
       beginMove(control, group, commit, event);
       group.setPointerCapture(event.pointerId);
     });
@@ -1705,12 +1795,31 @@ export function mountMeterConfigEditor({
       );
       lines.push(`${row?.name ?? oldRow?.name ?? change.rowId} · ${description}`);
     }
-    for (const { column, from, to } of validation.diff?.excel ?? []) {
+    const excelChanges = new Map(
+      (validation.diff?.excel ?? []).map((change) => [change.column, change]),
+    );
+    const oldColumns = new Map(previous.excel.columns.map((column) => [column.column, column]));
+    for (const next of candidate.excel.columns) {
+      const { column } = next;
+      const prior = oldColumns.get(column);
+      // The server diff compares kind and reference. A named blank can change within the same kind.
+      if (
+        next.kind === 'blank' &&
+        prior?.kind === 'blank' &&
+        (next.name || '') !== (prior.name || '')
+      )
+        excelChanges.set(column, { column, from: prior, to: next });
+    }
+    const newColumns = new Map(candidate.excel.columns.map((column) => [column.column, column]));
+    const orderedExcelChanges = [...excelChanges.values()].sort(
+      (a, b) => columnNumber(a.column) - columnNumber(b.column),
+    );
+    for (const { column, from, to } of orderedExcelChanges) {
       lines.push(
         t('excelLine', {
           column,
-          old: columnSource(from, previous),
-          next: columnSource(to, candidate),
+          old: columnSource(oldColumns.get(column) ?? from, previous),
+          next: columnSource(newColumns.get(column) ?? to, candidate),
         }),
       );
     }

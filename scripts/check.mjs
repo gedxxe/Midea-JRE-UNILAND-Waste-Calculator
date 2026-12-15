@@ -109,6 +109,7 @@ for (const file of PUBLIC_FILES) {
 // v0.12.5 adds Delete permanently for removed IoT cards in three languages (measured 1,599,161).
 // v0.12.6 adds the re-downloadable firmware header in three languages (measured 1,603,317).
 // v0.12.7 adds the workspace shell: shell.css, page views and the tab bar (measured 1,625,570).
-assert.ok(size < 1626500, `Static assets grew to ${size} bytes; review the footprint.`);
+// v0.12.8 adds Excel letter editing, column address helpers and translations.
+assert.ok(size < 1635000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

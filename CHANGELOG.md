@@ -2,6 +2,11 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.8-alpha - 2026-12-15
+
+- Edit a column letter in Meter configuration to move its source or swap it with another source. Empty cells fill gaps and keep the copied row aligned. Change Start column to shift the whole mapping, or select a letter chip to go to its row.
+- Review the changed Excel positions before publishing. The mapping takes effect for periods starting at or after the published effective time.
+
 ## v0.12.7-alpha - 2026-12-08
 
 - New workspace shell: a brand bar with a larger logo and title, and a tab bar with Daily report, Smart Meter Reading, Graphs and Historian, a sliding underline for the current page, Quick guide, sync status and Save. The tab bar stays at the top while scrolling on wider screens; on phones the four tabs fit as icon-over-label items.
