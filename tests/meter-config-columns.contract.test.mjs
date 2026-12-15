@@ -118,15 +118,26 @@ for (const { factory, start, end, length, separator } of seedLayouts) {
   });
 }
 
-test('JRE equipment moves onto an interior blank and the old position becomes empty', () => {
+test('JRE equipment swaps positions with a named helium blank', () => {
   const seed = seedExcel('JRE');
-  assert.equal(at(seed, 'AW').kind, 'blank');
-  const excel = accepted('JRE', assign(seed, 'K', ' aw '), 'moved');
+  const helium = at(seed, 'AW');
+  assert.equal(helium.kind, 'blank');
+  assert.equal(helium.name, 'Helium Indoor');
+  const excel = accepted('JRE', assign(seed, 'K', ' aw '), 'swapped');
   assert.equal(excel.startColumn, 'E');
   assert.equal(excel.columns.length, 49);
   assert.deepEqual(at(excel, 'AW'), { ...at(seed, 'K'), column: 'AW' });
-  assertBlanks(excel, ['K']);
+  assert.deepEqual(at(excel, 'K'), { ...helium, column: 'K' });
   for (const letter of ['AX', 'AY', 'AZ']) assert.deepEqual(at(excel, letter), at(seed, letter));
+});
+
+test('moving onto an unnamed interior blank vacates the source and reports a move', () => {
+  const seed = seedExcel('JRE');
+  const extended = accepted('JRE', assign(seed, 'K', 'BC'), 'moved');
+  const excel = accepted('JRE', assign(freezeExcel(extended), 'L', 'K'), 'moved');
+  assert.deepEqual(at(excel, 'K'), { ...at(seed, 'L'), column: 'K' });
+  assertBlanks(excel, ['L', 'BB']);
+  assert.deepEqual(at(excel, 'BC'), { ...at(seed, 'K'), column: 'BC' });
 });
 
 for (const [factory, from, to, targetKind] of [
@@ -204,6 +215,31 @@ test('moving a column trims pre-existing unnamed blanks at both edges', () => {
   const excel = accepted('JRE', assign(padded, 'K', 'L'), 'swapped');
   assert.equal(excel.startColumn, 'E');
   assert.equal(excel.columns.at(-1).column, 'BA');
+});
+
+test('an unnamed blank moved past the edge is trimmed without removing interior positions', () => {
+  const seed = seedExcel('JRE');
+  const extended = accepted('JRE', assign(seed, 'K', 'BC'), 'moved');
+  const excel = accepted('JRE', assign(freezeExcel(extended), 'K', 'BE'), 'moved');
+  assert.equal(excel.columns.at(-1).column, 'BC');
+  assert.equal(excel.columns.length, extended.columns.length);
+  assertBlanks(excel, ['K', 'BB']);
+  assert.deepEqual(at(excel, 'BC'), at(extended, 'BC'));
+});
+
+test('trimming an all-blank layout keeps one blank at the requested letter', () => {
+  const before = freezeExcel({
+    startColumn: 'E',
+    columns: [
+      { column: 'E', kind: 'blank' },
+      { column: 'F', kind: 'blank' },
+    ],
+  });
+  validateLayout('JRE', before);
+  const excel = accepted('JRE', assign(before, 'E', 'H'), 'moved');
+  assert.equal(excel.startColumn, 'H');
+  assert.equal(excel.columns.length, 1);
+  assertBlanks(excel, ['H']);
 });
 
 test('the 128-column limit applies after trimming the vacated edge', () => {
