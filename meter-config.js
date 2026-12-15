@@ -671,7 +671,7 @@ function validateRows(rows, documents, reject, warn) {
     if (!meterIds.has(id)) reject('METER_REMOVED', 'document.rows', id);
 }
 
-function columnNumber(column) {
+export function columnNumber(column) {
   if (typeof column !== 'string' || !/^[A-Z]{1,3}$/.test(column)) return NaN;
   const position = [...column].reduce((number, char) => number * 26 + char.charCodeAt(0) - 64, 0);
   return position <= 16384 ? position : NaN;

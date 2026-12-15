@@ -616,24 +616,46 @@
   gap: 8px;
 }
 
-.mc-letters span {
-  min-width: 24px;
-  padding: 3px 5px;
-  border-radius: 4px;
-  text-align: center;
+.mc-editor .mc-letters button {
+  min-width: 30px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border-radius: 6px;
   background: var(--soft, #edf3ff);
   font-size: 0.8125rem;
 }
 
+.mc-editor input.mc-column-letter {
+  width: 100%;
+  padding: 3px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.mc-editor .mc-start-column {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-editor .mc-start-column input {
+  width: 44px;
+}
+
+.mc-column .mc-column-error {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+
 .mc-column {
   display: grid;
-  grid-template-columns: auto 2em minmax(0, 1fr) auto;
+  grid-template-columns: auto 44px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
 }
 
 .mc-column:has(.mc-special-source) {
-  grid-template-columns: auto 2em minmax(0, 1fr) auto auto;
+  grid-template-columns: auto 44px minmax(0, 1fr) auto auto;
 }
 
 .mc-special-source {
@@ -771,8 +793,13 @@
     grid-row: 4;
   }
 
+  .mc-editor .mc-letters button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .mc-column:has(.mc-special-source) {
-    grid-template-columns: auto 2em minmax(0, 1fr);
+    grid-template-columns: auto 44px minmax(0, 1fr);
   }
 
   .mc-column > button:not(.mc-handle) {
@@ -781,7 +808,7 @@
   }
 
   .mc-column:has(select) {
-    grid-template-columns: auto 2em minmax(0, 1fr);
+    grid-template-columns: auto 44px minmax(0, 1fr);
   }
 
   .mc-card {
