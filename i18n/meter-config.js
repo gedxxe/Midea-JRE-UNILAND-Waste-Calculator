@@ -118,6 +118,42 @@ const messages = {
   ],
   excel: ['Excel column mapping', 'Excel 列映射', 'Pemetaan kolom Excel'],
   preview: ['Column letters', '列字母', 'Huruf kolom'],
+  startColumn: ['Start column', '起始列', 'Kolom awal'],
+  columnLetterFor: [
+    'Excel column for {name} ({column})',
+    '{name} 的 Excel 列（{column}）',
+    'Kolom Excel untuk {name} ({column})',
+  ],
+  columnInvalid: [
+    'Enter a column from A to XFD. The full range must fit.',
+    '请输入 A 到 XFD 之间的列字母，确保整个范围不超出 XFD。',
+    'Masukkan kolom dari A sampai XFD. Seluruh rentang harus muat.',
+  ],
+  columnLimit: [
+    'The mapping can span up to 128 columns.',
+    '映射范围最多可包含 128 列。',
+    'Pemetaan dapat mencakup hingga 128 kolom.',
+  ],
+  columnMoved: [
+    '{name} moved to {column}.',
+    '已将 {name} 移至 {column} 列。',
+    '{name} dipindahkan ke kolom {column}.',
+  ],
+  columnSwapped: [
+    '{name} and {other} swapped.',
+    '已交换 {name} 和 {other} 的列。',
+    'Kolom {name} dan {other} ditukar.',
+  ],
+  columnEdgeRemoved: [
+    'Blank column removed at the edge.',
+    '已移除边缘的空白列。',
+    'Kolom kosong di tepi dihapus.',
+  ],
+  columnStartChanged: [
+    'Start column changed to {column}.',
+    '起始列已改为 {column}。',
+    'Kolom awal diubah ke {column}.',
+  ],
   source: ['Source for {column}', '{column} 列来源', 'Sumber untuk {column}'],
   column: ['Column {column}', '{column} 列', 'Kolom {column}'],
   blank: ['Blank', '空白', 'Kosong'],

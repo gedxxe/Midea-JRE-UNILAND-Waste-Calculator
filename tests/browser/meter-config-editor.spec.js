@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { buildBuiltinMeterConfig } from '../../meter-config.js';
+import { reportPeriods } from '../fixtures/report-periods.mjs';
+import { modernWorkspace } from './fixtures.js';
 
 const catalog = JSON.parse(
   await readFile(new URL('../fixtures/meter-config-editor-catalog.json', import.meta.url), 'utf8'),
@@ -47,6 +49,7 @@ test.beforeEach(async ({ page, baseURL }, info) => {
     'i18n/meter-config.js',
     'meter-config-editor.css',
     'meter-config.js',
+    'meter-config-columns.js',
     'meter-config-seed.js',
   ]) {
     await page.route(new URL(file, baseURL).href, (route) =>
@@ -108,7 +111,10 @@ test.beforeEach(async ({ page, baseURL }, info) => {
         window.editorCalls.push(['confirm', options]);
         return confirmMeterConfigChange(options);
       },
-      onPublished: ({ config }) => window.editorCalls.push(['published', config.version]),
+      onPublished: ({ config }) => {
+        window.publishedConfig = config;
+        window.editorCalls.push(['published', config.version]);
+      },
     });
     document.getElementById('edit').addEventListener('click', () => window.editorApi.open('JRE'));
   }, catalog);
@@ -359,8 +365,206 @@ test('moves a locked Excel column, inserts a blank, and only assigns compatible 
   await expect(editor(page).locator('.mc-column').first()).toContainText('Water');
   await expect(editor(page).getByLabel('Source for F')).toHaveValue('JRE:r1');
   await editor(page).getByRole('button', { name: 'Insert blank' }).click();
-  await expect(editor(page).locator('.mc-letters span')).toHaveText(['E', 'F', 'G', 'H']);
+  await expect(editor(page).locator('.mc-letters button')).toHaveText(['E', 'F', 'G', 'H']);
+  await expect(editor(page).locator('.mc-column').first()).toContainText('Water');
   await expect(editor(page).getByLabel('Source for H')).toHaveValue('');
+});
+
+for (const [kind, label] of [
+  ['blank', 'Blank'],
+  ['separator', 'Separator'],
+]) {
+  test(`commits a pending Excel letter edit and inserts a ${kind} on one activation`, async ({
+    page,
+  }, info) => {
+    await openBuiltin(page);
+    const dialog = editor(page);
+    await dialog.getByRole('button', { name: 'Excel column mapping' }).click();
+    const chips = dialog.locator('.mc-letters button');
+    await dialog.getByRole('textbox', { name: 'Excel column for T1 (E)' }).fill('H');
+    const button = dialog.getByRole('button', { name: `Insert ${kind}` });
+    if (info.project.name === 'mobile') await button.tap();
+    else await button.click();
+    await expect(dialog.getByRole('textbox', { name: 'Excel column for T1 (H)' })).toHaveValue('H');
+    await expect(dialog.getByRole('textbox', { name: 'Excel column for T4 (E)' })).toHaveValue('E');
+    await expect(chips).toHaveCount(50);
+    await expect(chips.last()).toHaveText('BB');
+    await expect(
+      dialog.getByRole('textbox', { name: `Excel column for ${label} (BB)` }),
+    ).toHaveValue('BB');
+  });
+}
+
+test('Excel row actions still apply to their source when a pending letter is swapped', async ({
+  page,
+}, info) => {
+  await openBuiltin(page);
+  const dialog = editor(page);
+  await dialog.getByRole('button', { name: 'Excel column mapping' }).click();
+  const letter = (name) => dialog.getByRole('textbox', { name: `Excel column for ${name}` });
+  const action = (name, action) =>
+    dialog
+      .locator('.mc-column')
+      .filter({ has: page.getByRole('textbox', { name: `Excel column for ${name}` }) })
+      .getByRole('button', { name: action });
+  const activate = async (button) => {
+    if (info.project.name === 'mobile') await button.tap();
+    else await button.click();
+  };
+  await letter('T1 (E)').fill('H');
+  await activate(action('T4 (H)', 'Set blank'));
+  await expect(letter('T1 (H)')).toHaveValue('H');
+  await expect(letter('Blank (E)')).toHaveValue('E');
+  await letter('T1 (H)').fill('F');
+  await activate(action('T2 (F)', 'Remove column'));
+  await expect(letter('T1 (F)')).toHaveValue('F');
+  await expect(dialog.getByRole('textbox', { name: /^Excel column for T2 / })).toHaveCount(0);
+});
+
+test('starts an Excel pointer drag after committing a pending letter', async ({ page }, info) => {
+  await openBuiltin(page);
+  const dialog = editor(page);
+  await dialog.getByRole('button', { name: 'Excel column mapping' }).click();
+  await dialog.getByRole('textbox', { name: 'Excel column for T1 (E)' }).fill('H');
+  const handle = dialog.getByRole('button', { name: 'Reorder Column F' });
+  await handle.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await handle.boundingBox();
+  const point = { x: x + width / 2, y: y + height / 2 };
+  const touch = info.project.name === 'mobile' ? await page.context().newCDPSession(page) : null;
+  if (touch)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  else {
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+  }
+  await expect(dialog.getByRole('textbox', { name: 'Excel column for T1 (H)' })).toHaveValue('H');
+  await expect(handle).toHaveAttribute('aria-pressed', 'true');
+  if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  else await page.mouse.up();
+  await expect(handle).not.toHaveAttribute('aria-pressed', 'true');
+});
+
+test('edits Excel letters, reviews the changed positions, and copies the published row', async ({
+  page,
+  context,
+}, info) => {
+  await openBuiltin(page);
+  const dialog = editor(page);
+  await dialog.getByRole('button', { name: 'Excel column mapping' }).click();
+  const chips = dialog.locator('.mc-letters button');
+  const letter = (name) => dialog.getByRole('textbox', { name: `Excel column for ${name}` });
+  const status = dialog.locator('.mc-feedback');
+  const start = dialog.getByLabel('Start column');
+
+  await letter('T1 (E)').fill(' b ');
+  await letter('T1 (E)').press('Enter');
+  await expect(letter('T1 (B)')).toBeFocused();
+  await expect(status).toHaveText('T1 moved to B.');
+  await expect(start).toHaveValue('B');
+  await expect(dialog.getByLabel('Source for C')).toHaveValue('');
+  await expect(dialog.getByLabel('Source for D')).toHaveValue('');
+  await expect(dialog.getByLabel('Source for E')).toHaveValue('');
+
+  await letter('T2 (F)').fill('G');
+  await letter('T2 (F)').blur();
+  await expect(status).toHaveText('T2 and T3 swapped.');
+  await expect(letter('T2 (G)')).toBeFocused();
+  await expect(letter('T3 (F)')).toHaveValue('F');
+  await letter('T2 (G)').fill('XFE');
+  await letter('T2 (G)').press('Enter');
+  await expect(letter('T2 (G)')).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.getByText('Enter a column from A to XFD.', { exact: false })).toBeVisible();
+  await expect(chips.nth(5)).toHaveText('G');
+  await letter('T2 (G)').press('Escape');
+  await expect(letter('T2 (G)')).toHaveValue('G');
+  await expect(letter('T2 (G)')).not.toHaveAttribute('aria-invalid', 'true');
+
+  await letter('Helium Indoor (AW)').fill('AX');
+  await letter('Helium Indoor (AW)').press('Enter');
+  await expect(status).toHaveText('Helium Indoor and Helium Outdoor swapped.');
+
+  await start.fill('D');
+  await start.press('Enter');
+  await expect(start).toHaveValue('D');
+  await expect(status).toHaveText('Start column changed to D.');
+  await expect(chips.first()).toHaveText('D');
+  await dialog.getByRole('button', { name: 'Column I', exact: true }).click();
+  await expect(letter('T2 (I)')).toBeFocused();
+  if (info.project.name === 'mobile') {
+    for (const control of [start, chips.first(), letter('T2 (I)')]) {
+      const { width, height } = await control.boundingBox();
+      expect(width).toBeGreaterThanOrEqual(44);
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  await dialog.getByLabel('Effective date').fill('2026-12-12');
+  await dialog.getByLabel('Effective time (WIB)').fill('08:00');
+  await dialog.getByLabel('Reason').fill('Match the workbook columns');
+  await dialog.getByRole('button', { name: 'Review and submit' }).click();
+  const review = page.getByRole('dialog', { name: 'Review JRE meter changes' });
+  await expect(review).toContainText('Excel D: None → T1');
+  await expect(review).toContainText('Excel E: T1 → Blank');
+  await expect(review).toContainText('Excel H: T4 → T3');
+  await expect(review).toContainText('Excel I: Sub-meter minus main meter → T2');
+  await expect(review).toContainText('Excel AZ: Helium Window → Helium Indoor');
+  await submitReview(review);
+  await expect(dialog).toContainText('Version 1 published.');
+  const published = await page.evaluate(() => window.publishedConfig);
+  expect(published.document.excel.startColumn).toBe('D');
+
+  const [draft] = reportPeriods('JRE', '2026-12-12');
+  draft.additionalReadings = [10, 20, 30, 40].map((delta) => ({
+    start: '100',
+    end: String(100 + delta),
+  }));
+  const workspace = modernWorkspace({
+    version: 4,
+    drafts: { JRE: draft, UNILAND: reportPeriods('UNILAND', '2026-12-12')[0] },
+  });
+  await page.route('**/api/auth', (route) =>
+    route.fulfill({
+      json: {
+        available: true,
+        user: {
+          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+          username: 'excel-operator',
+          role: 'operator',
+          mustChangePassword: false,
+          canEditMeterConfig: false,
+        },
+      },
+    }),
+  );
+  await page.route('**/api/time', (route) => route.fulfill({ status: 503, json: {} }));
+  await page.route('**/api/drafts', (route) =>
+    route.fulfill({
+      json: { version: 1, workspace: route.request().postDataJSON()?.workspace ?? workspace },
+    }),
+  );
+  await page.route('**/api/drafts?**', (route) =>
+    route.fulfill({ json: { draft: null, version: 0 } }),
+  );
+  await page.route('**/api/users?**', (route) => {
+    const factory = new URL(route.request().url()).searchParams.get('factory');
+    const index = { enabled: true, catalog: 'edited-columns', heads: { JRE: 1, UNILAND: 0 } };
+    const versions =
+      factory === 'JRE' ? [...builtin.versions.JRE, published] : builtin.versions.UNILAND;
+    return route.fulfill({
+      json: factory ? { ...index, factory, versions, nextAfter: null } : index,
+    });
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/app');
+  await page.selectOption('#report-view', 'worksheet');
+  await expect(page.locator('#report-preview')).toHaveValue(/^D: T1/);
+  await page.locator('#copy-report').click();
+  const clipboard = () =>
+    page.evaluate(async () => (await navigator.clipboard.readText()).split('\t'));
+  await expect
+    .poll(async () => (await clipboard()).slice(0, 7))
+    .toEqual(['10', '', '', '', '30', '20', '40']);
+  expect(await clipboard()).toHaveLength(52);
 });
 
 test('validates, shows the real warning and diff, and publishes the reviewed payload', async ({
