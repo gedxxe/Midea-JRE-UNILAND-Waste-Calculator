@@ -3,6 +3,15 @@ import { endpoint, appOrigin, checkOrigin, readBody, send, fail, HttpError } fro
 import { getPool, transaction } from './db.js';
 import { requireUser, limit, lockUser, audit, clientAddress } from './auth.js';
 import { tokenHash, secretToken, verifyPassword } from './password.js';
+import {
+  gatewayEnabled,
+  gatewayReady,
+  listGateways,
+  publicDeviceTransport,
+  readLoraCredential,
+  transportFields,
+  transportJoins,
+} from './iot-gateway-data.js';
 import { sealIotCredential, openIotCredential } from './iot-credential.js';
 import {
   gasEnabled,
@@ -141,121 +150,147 @@ export function iotIngestHandler(database = getPool, env = process.env) {
         )
       ).rows[0];
       if (budget.hits > 120) return { status: 429, error: 'RATE_LIMITED' };
-      const gas = isIotGasProfile(device.meter_profile);
-      if (gas && !gasEnabled(env)) return { status: 503, error: 'IOT_GAS_NOT_READY' };
-      let payload;
+      if (isIotGasProfile(device.meter_profile) && !gasEnabled(env))
+        return { status: 503, error: 'IOT_GAS_NOT_READY' };
+      let value;
       try {
-        const value = await readBody(req, 16384);
-        payload =
-          value?.event_type === 'heartbeat'
-            ? validateIotHeartbeat(value)
-            : gas
-              ? validateIotGasEvent(value)
-              : validateIotEvent(value);
+        value = await readBody(req, 16384);
       } catch (error) {
-        return {
-          status: error instanceof HttpError ? error.status : 400,
-          error: error instanceof HttpError ? error.code : 'INVALID_IOT_EVENT',
-        };
+        if (!(error instanceof HttpError)) throw error;
+        return { status: error.status, error: error.code };
       }
-      if (
-        payload.device_id !== id ||
-        payload.meter_id !== device.meter_id ||
-        payload.meter_profile !== device.meter_profile
-      )
-        return { status: 403, error: 'DEVICE_BINDING_MISMATCH' };
-      const touch = async () =>
-        (
-          await client.query(
-            'UPDATE meter_app.iot_devices SET last_received_at=now() WHERE device_id=$1 RETURNING last_received_at',
-            [id],
-          )
-        ).rows[0].last_received_at;
-      if (payload.event_type === 'trend') {
-        const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-        const receipt = await recordIotGasTrend(client, payload, hash);
-        if (receipt.status === 200 || receipt.status === 201) await touch();
-        return receipt;
-      }
-      if (gas && !(await iotGasReady(client))) return { status: 503, error: 'IOT_GAS_NOT_READY' };
-      if (gas && payload.event_type === 'heartbeat') {
-        const deadline = await iotGasDeadline(client, id);
-        return {
-          status: 200,
-          event_type: 'heartbeat',
-          device_id: id,
-          server_time: await touch(),
-          heartbeat_interval_seconds: IOT_GAS_HEARTBEAT_SECONDS,
-          ...(deadline
-            ? { live_until_utc: deadline, live_interval_seconds: IOT_GAS_LIVE_SECONDS }
-            : {}),
-        };
-      }
-      if (gas && payload.event_type === 'live') {
-        await saveIotGasLive(client, payload);
-        await touch();
-        return {
-          status: 200,
-          event_type: 'live',
-          device_id: id,
-          live_until_utc: await iotGasDeadline(client, id),
-          live_interval_seconds: IOT_GAS_LIVE_SECONDS,
-        };
-      }
-      if (payload.event_type === 'heartbeat') {
-        const requested = manualEnabled(env)
-          ? (
-              await client.query(
-                `SELECT floor(extract(epoch FROM requested_at))::bigint AS refresh_after_utc
-                 FROM meter_app.iot_refresh_requests
-                 WHERE device_id=$1 AND requested_at>clock_timestamp()-interval '120 seconds'
-                 AND (completed_at IS NULL OR completed_at<requested_at)`,
-                [id],
-              )
-            ).rows[0]
-          : null;
-        return {
-          status: 200,
-          event_type: 'heartbeat',
-          device_id: id,
-          server_time: await touch(),
-          heartbeat_interval_seconds: IOT_HEARTBEAT_INTERVAL_SECONDS,
-          ...(requested ? { refresh_after_utc: Number(requested.refresh_after_utc) } : {}),
-        };
-      }
-      const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-      const previous = (
-        await client.query(
-          'SELECT payload_hash FROM meter_app.iot_readings WHERE device_id=$1 AND event_id=$2',
-          [id, payload.event_id],
-        )
-      ).rows[0];
-      if (previous) {
-        if (previous.payload_hash !== hash) return { status: 409, error: 'EVENT_CONFLICT' };
-        await touch();
-        return { status: 200, event_id: payload.event_id, duplicate: true };
-      }
-      await client.query(
-        'INSERT INTO meter_app.iot_readings(device_id,event_id,captured_at,event_type,payload,payload_hash) VALUES($1,$2,$3,$4,$5,$6)',
-        [id, payload.event_id, payload.captured_at, payload.event_type, payload, hash],
-      );
-      if (manualEnabled(env) && payload.event_type === 'telemetry')
-        await client.query(
-          `UPDATE meter_app.iot_refresh_requests SET completed_at=clock_timestamp()
-           WHERE device_id=$1 AND requested_at<$2::timestamptz
-           AND $2::timestamptz<=clock_timestamp()
-           AND requested_at>clock_timestamp()-interval '120 seconds'
-           AND (completed_at IS NULL OR completed_at<requested_at)`,
-          [id, payload.captured_at],
-        );
-      await touch();
-      return { status: 201, event_id: payload.event_id, duplicate: false };
+      return acceptIotEvent(client, device, value, env, {
+        wifiTracking: await gatewayReady(client, env),
+      });
     });
     if (result.status === 429) res.setHeader('Retry-After', '60');
     const { status, ...body } = result;
     send(res, status, body);
   });
 }
+// Both transports hold the same device row lock, so retries share validation and deduplication.
+export async function acceptIotEvent(client, device, value, env, { gatewayId, wifiTracking } = {}) {
+  const id = device.device_id;
+  const gas = isIotGasProfile(device.meter_profile);
+  if (gas && !gasEnabled(env)) return { status: 503, error: 'IOT_GAS_NOT_READY' };
+  let payload;
+  try {
+    payload =
+      value?.event_type === 'heartbeat'
+        ? validateIotHeartbeat(value)
+        : gas
+          ? validateIotGasEvent(value)
+          : validateIotEvent(value);
+  } catch (error) {
+    return {
+      status: error instanceof HttpError ? error.status : 400,
+      error: error instanceof HttpError ? error.code : 'INVALID_IOT_EVENT',
+    };
+  }
+  if (
+    payload.device_id !== id ||
+    payload.meter_id !== device.meter_id ||
+    payload.meter_profile !== device.meter_profile
+  )
+    return { status: 403, error: 'DEVICE_BINDING_MISMATCH' };
+  const transportUpdate = gatewayId
+    ? ",last_transport='lora',last_gateway_id=$2,last_lora_at=statement_timestamp()"
+    : wifiTracking
+      ? ",last_transport='wifi',last_wifi_at=statement_timestamp()"
+      : '';
+  // Use the write time after acquiring the device lock for ordered transport receipts.
+  const receiptTime = transportUpdate ? 'statement_timestamp()' : 'now()';
+  const touch = async () =>
+    (
+      await client.query(
+        'UPDATE meter_app.iot_devices SET last_received_at=' +
+          receiptTime +
+          transportUpdate +
+          ' WHERE device_id=$1 RETURNING last_received_at',
+        gatewayId ? [id, gatewayId] : [id],
+      )
+    ).rows[0].last_received_at;
+  if (payload.event_type === 'trend') {
+    const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const receipt = await recordIotGasTrend(client, payload, hash);
+    if (receipt.status === 200 || receipt.status === 201) await touch();
+    return receipt;
+  }
+  if (gas && !(await iotGasReady(client))) return { status: 503, error: 'IOT_GAS_NOT_READY' };
+  if (gas && payload.event_type === 'heartbeat') {
+    const deadline = await iotGasDeadline(client, id);
+    return {
+      status: 200,
+      event_type: 'heartbeat',
+      device_id: id,
+      server_time: await touch(),
+      heartbeat_interval_seconds: IOT_GAS_HEARTBEAT_SECONDS,
+      ...(deadline
+        ? { live_until_utc: deadline, live_interval_seconds: IOT_GAS_LIVE_SECONDS }
+        : {}),
+    };
+  }
+  if (gas && payload.event_type === 'live') {
+    await saveIotGasLive(client, payload);
+    await touch();
+    return {
+      status: 200,
+      event_type: 'live',
+      device_id: id,
+      live_until_utc: await iotGasDeadline(client, id),
+      live_interval_seconds: IOT_GAS_LIVE_SECONDS,
+    };
+  }
+  if (payload.event_type === 'heartbeat') {
+    const requested = manualEnabled(env)
+      ? (
+          await client.query(
+            `SELECT floor(extract(epoch FROM requested_at))::bigint AS refresh_after_utc
+             FROM meter_app.iot_refresh_requests
+             WHERE device_id=$1 AND requested_at>clock_timestamp()-interval '120 seconds'
+             AND (completed_at IS NULL OR completed_at<requested_at)`,
+            [id],
+          )
+        ).rows[0]
+      : null;
+    return {
+      status: 200,
+      event_type: 'heartbeat',
+      device_id: id,
+      server_time: await touch(),
+      heartbeat_interval_seconds: IOT_HEARTBEAT_INTERVAL_SECONDS,
+      ...(requested ? { refresh_after_utc: Number(requested.refresh_after_utc) } : {}),
+    };
+  }
+  const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  const previous = (
+    await client.query(
+      'SELECT payload_hash FROM meter_app.iot_readings WHERE device_id=$1 AND event_id=$2',
+      [id, payload.event_id],
+    )
+  ).rows[0];
+  if (previous) {
+    if (previous.payload_hash !== hash) return { status: 409, error: 'EVENT_CONFLICT' };
+    await touch();
+    return { status: 200, event_id: payload.event_id, duplicate: true };
+  }
+  await client.query(
+    'INSERT INTO meter_app.iot_readings(device_id,event_id,captured_at,event_type,payload,payload_hash) VALUES($1,$2,$3,$4,$5,$6)',
+    [id, payload.event_id, payload.captured_at, payload.event_type, payload, hash],
+  );
+  if (manualEnabled(env) && payload.event_type === 'telemetry')
+    await client.query(
+      `UPDATE meter_app.iot_refresh_requests SET completed_at=clock_timestamp()
+       WHERE device_id=$1 AND requested_at<$2::timestamptz
+       AND $2::timestamptz<=clock_timestamp()
+       AND requested_at>clock_timestamp()-interval '120 seconds'
+       AND (completed_at IS NULL OR completed_at<requested_at)`,
+      [id, payload.captured_at],
+    );
+  await touch();
+  return { status: 201, event_id: payload.event_id, duplicate: false };
+}
+
 export function iotReadingsHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
     if (req.method !== 'GET') {
@@ -284,6 +319,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
     // Operators can monitor the admin fleet, but never manage its sources or commands.
     // Keep legacy personal sources and all non-IoT account data owner-scoped.
     const gas = gasEnabled(env);
+    const gateways = await gatewayReady(db, env);
     const id = params.get('device_id'),
       kind = params.get('event_type');
     if ((id && !iotIdentifier(id)) || (kind && !['telemetry', 'checkpoint'].includes(kind)))
@@ -311,9 +347,11 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         `SELECT d.device_id,d.plant,d.meter_id,d.meter_profile,d.active,d.last_received_at,
          to_jsonb(d)->>'display_name' AS display_name, to_jsonb(d)->>'archived_at' AS archived_at,
          CASE WHEN d.owner_id=$1 THEN to_jsonb(d)->>'token_sealed' IS NOT NULL END AS credential_stored,
+         ${gateways ? transportFields + ',' : ''}
          ${latestField}
          ${refreshFields}
          FROM meter_app.iot_devices d
+         ${gateways ? transportJoins : ''}
          ${refreshJoin}
          ${latestJoin} WHERE ${visibleIotSource} AND ($3::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
          AND ($4::boolean OR d.meter_profile<>ALL($5::text[])) ORDER BY d.device_id LIMIT 100`,
@@ -338,9 +376,11 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         connection_status: iotPresence(device, new Date(serverTime).getTime()),
       })),
       readings,
+      ...(gateways ? { gateways: await listGateways(db, user, includeArchived) } : {}),
       server_time: serverTime,
       connection: {
         ...connection(env),
+        ...(gateways ? { gateway_ready: true } : {}),
         manual_refresh_enabled: user.role === 'admin' && manualEnabled(env),
         card_management_ready: user.role === 'admin' && (await cardManagementReady(db)),
         purge_ready: user.role === 'admin' && (await purgeReady(db)),
@@ -375,6 +415,14 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
           : body.action === 'purge'
             ? ['action', 'device_id', 'confirm_device_id', 'password']
             : ['action', 'device_id'];
+    const gateways = await gatewayReady(db, env);
+    if ((body.location !== undefined || body.action === 'lora_credential') && !gateways)
+      fail(
+        gatewayEnabled(env) ? 503 : 400,
+        gatewayEnabled(env) ? 'IOT_GATEWAY_NOT_CONFIGURED' : 'INVALID_INPUT',
+      );
+    if (gateways && ['create', 'update'].includes(body.action)) fields.push('location');
+    if (body.location !== undefined && !validIotName(body.location)) fail(400, 'INVALID_INPUT');
     // 'credential' returns the stored key of an active card so its header can be rebuilt.
     if (
       ![
@@ -386,13 +434,15 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
         'restore',
         'purge',
         'credential',
+        'lora_credential',
       ].includes(body.action) ||
       !iotIdentifier(body.device_id) ||
       Object.keys(body).some((key) => !fields.includes(key))
     )
       fail(400, 'INVALID_INPUT');
     if (
-      (body.action === 'update' || body.display_name !== undefined) &&
+      ((body.action === 'update' && body.location === undefined) ||
+        body.display_name !== undefined) &&
       !validIotName(body.display_name)
     )
       fail(400, 'INVALID_INPUT');
@@ -493,6 +543,11 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
           );
           device.display_name = body.display_name;
         }
+        if (gateways && body.location !== undefined)
+          await client.query('UPDATE meter_app.iot_devices SET location=$2 WHERE device_id=$1', [
+            body.device_id,
+            body.location,
+          ]);
         await audit(client, user.id, 'iot.device.create', user.id);
         return device;
       }
@@ -506,6 +561,13 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       if (body.action === 'restore' && !existing.archived_at) fail(409, 'DEVICE_NOT_ARCHIVED');
       if (existing.archived_at && !['restore', 'delete'].includes(body.action))
         fail(409, 'DEVICE_ARCHIVED');
+      if (body.action === 'lora_credential') {
+        if (!existing.active) fail(409, 'DEVICE_INACTIVE');
+        const stored = await readLoraCredential(client, env.AUTH_SECRET, existing.device_id);
+        if (!stored) fail(409, 'CREDENTIAL_NOT_STORED');
+        await audit(client, user.id, 'iot.device.lora_credential_download', user.id);
+        return { loraOut: stored };
+      }
       if (body.action === 'credential') {
         if (!(await credentialStoreReady(client))) fail(503, 'IOT_CREDENTIAL_STORE_NOT_READY');
         if (!existing.active) fail(409, 'DEVICE_INACTIVE');
@@ -528,12 +590,17 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
       }
       if (['update', 'delete', 'restore'].includes(body.action)) {
         const sql = {
-          update: 'display_name=$3',
+          update: gateways
+            ? 'display_name=COALESCE($3,display_name),location=COALESCE($4,location)'
+            : 'display_name=$3',
           delete: 'active=false,archived_at=COALESCE(archived_at,now())',
           restore: 'active=false,archived_at=NULL',
         }[body.action];
         const values = [body.device_id, user.id];
-        if (body.action === 'update') values.push(body.display_name);
+        if (body.action === 'update') {
+          values.push(body.display_name ?? null);
+          if (gateways) values.push(body.location ?? null);
+        }
         const changed = await client.query(
           `UPDATE meter_app.iot_devices SET ${sql} WHERE device_id=$1 AND owner_id=$2 RETURNING ${publicDevice}`,
           values,
@@ -567,7 +634,9 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
     });
     if (result.rejected) throw result.rejected;
     if (result.purged) return send(res, 200, { purged: result.purged });
+    if (result.loraOut) return send(res, 200, { lora_credential: result.loraOut });
     const { credentialOut, ...device } = result;
+    if (gateways) Object.assign(device, await publicDeviceTransport(db, body.device_id, user.id));
     const key = credential ?? credentialOut;
     send(res, body.action === 'create' ? 201 : 200, {
       device,

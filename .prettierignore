@@ -8,3 +8,6 @@ package-lock.json
 
 .env*
 *.local.txt
+
+# Shared verbatim with the Gateway and Client repositories.
+docs/iot/WEBSITE_CONTRACT_V0_2_0.md

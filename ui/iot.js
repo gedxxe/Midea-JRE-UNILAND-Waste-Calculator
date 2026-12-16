@@ -27,6 +27,8 @@ export function createIotReading({ request, opened, getUser }) {
     cardReady = false,
     purgeReady = false,
     headerReady = false,
+    gatewayReady = false,
+    editingGateway = null,
     provisioning = null,
     cloudEndpoint = null,
     writeController,
@@ -330,12 +332,17 @@ export function createIotReading({ request, opened, getUser }) {
     $('iot-plant').disabled = managing || !!editingId;
     for (const id of ['iot-source-id', 'iot-meter-id', 'iot-profile']) $(id).readOnly = !!editingId;
     $('iot-display-name').disabled = managing || !cardReady;
+    for (const field of $('iot-gateway-form').querySelectorAll('input,button'))
+      field.disabled = managing;
+    $('iot-add-gateway').disabled = managing || !gatewayReady || !cloudEndpoint;
   }
   function edit(device = null) {
     clearCredential();
     editingId = device?.device_id || null;
     $('iot-device-form').reset();
+    $('iot-gateway-form').hidden = true;
     $('iot-display-name').value = device?.display_name || '';
+    $('iot-location').value = device?.location || '';
     if (device)
       for (const [id, key] of [
         ['iot-source-id', 'device_id'],
@@ -373,6 +380,11 @@ export function createIotReading({ request, opened, getUser }) {
     cardReady = false;
     purgeReady = false;
     headerReady = false;
+    gatewayReady = false;
+    editingGateway = null;
+    $('iot-add-gateway').hidden = true;
+    $('iot-gateway-form').hidden = true;
+    $('iot-gateway-form').reset();
     $('iot-show-archived').checked = false;
     $('iot-archived-control').hidden = true;
     $('iot-add').disabled = true;
@@ -441,7 +453,11 @@ export function createIotReading({ request, opened, getUser }) {
       cardReady = data.connection?.card_management_ready === true;
       purgeReady = data.connection?.purge_ready === true;
       headerReady = data.connection?.credential_download_ready === true;
-      if (!$('iot-device-form').hidden) editorControls();
+      gatewayReady = data.connection?.gateway_ready === true;
+      $('iot-add-gateway').hidden = !gatewayReady;
+      $('iot-location-label').hidden = !gatewayReady;
+      if (!gatewayReady) $('iot-gateway-form').hidden = true;
+      editorControls();
       $('iot-archived-control').hidden = getUser()?.role !== 'admin' || !cardReady;
       manualEnabled = !!data.connection?.manual_refresh_enabled;
       const gasReady = data.connection?.gas_ready === true;
@@ -483,7 +499,7 @@ export function createIotReading({ request, opened, getUser }) {
         readNotice ||
         (!data.enabled
           ? 'iotNotConfigured'
-          : !data.devices.length
+          : !data.devices.length && !data.gateways?.length
             ? 'iotNoDevices'
             : !data.readings.length && $('iot-kind').value
               ? 'iotNoMatches'
@@ -547,7 +563,26 @@ export function createIotReading({ request, opened, getUser }) {
               'iot-meta',
             ),
           );
+          if (d.location) name.append(node('p', d.location, 'iot-meta'));
           chips.append(badge);
+          if (gatewayReady && d.last_transport) {
+            const label =
+              d.last_transport === 'wifi'
+                ? 'iotWifi'
+                : d.last_gateway_id === d.lora_gateway_id && d.lora_node_id
+                  ? 'iotLoraViaNode'
+                  : 'iotLoraVia';
+            chips.append(
+              node(
+                'span',
+                t(label, {
+                  gateway: d.gateway_display_name || d.last_gateway_id,
+                  node: d.lora_node_id,
+                }),
+                'iot-presence',
+              ),
+            );
+          }
           if (d.archived_at) chips.append(node('span', t('iotRemoved'), 'iot-presence'));
           heading.append(name, chips);
           card.append(heading);
@@ -580,6 +615,12 @@ export function createIotReading({ request, opened, getUser }) {
             contact,
             node('p', [d.device_id, d.meter_id + ' / ' + d.meter_profile].join(' · '), 'iot-meta'),
           );
+          for (const [key, value] of [
+            ['iotLastWifi', d.last_wifi_at],
+            ['iotLastLora', d.last_lora_at],
+          ]) {
+            if (value) details.append(node('p', t(key, { time: date(value) }), 'iot-meta'));
+          }
           if (timestamp)
             details.append(node('p', t('iotCaptured') + ': ' + date(timestamp), 'iot-meta'));
           if (gas && d.latest_reading?.readings?.standard_volume_nm3 !== undefined)
@@ -640,6 +681,14 @@ export function createIotReading({ request, opened, getUser }) {
               actions.append(header);
               if (d.active && !d.credential_stored)
                 card.append(node('p', t('iotHeaderNeedsKey'), 'iot-meta'));
+            }
+            if (gatewayReady && d.lora_node_id && d.active && !d.archived_at) {
+              const lora = actionButton(
+                'iotDownloadLora',
+                () => void manage({ action: 'lora_credential', device_id: d.device_id }),
+              );
+              lora.dataset.iotFocus = 'lora';
+              actions.append(lora);
             }
             const editButton = node('button', t('iotEdit'), 'button secondary');
             editButton.type = 'button';
@@ -712,6 +761,7 @@ export function createIotReading({ request, opened, getUser }) {
           count.textContent = String(list.childElementCount);
           host.append(section);
         }
+        if (gatewayReady && data.gateways?.length) host.append(renderGateways(data.gateways, date));
         gasView.mounted();
         const wrap = node('div', null, 'iot-scroll'),
           table = node('table', null, 'iot-table');
@@ -794,6 +844,138 @@ export function createIotReading({ request, opened, getUser }) {
       }
     }
   }
+  function actionButton(key, action, disabled = false) {
+    const button = node('button', t(key), 'button secondary');
+    button.type = 'button';
+    button.disabled = managing || disabled;
+    button.addEventListener('click', action);
+    return button;
+  }
+  function editGateway(gateway = null) {
+    clearCredential();
+    editingGateway = gateway?.gateway_id || null;
+    $('iot-device-form').hidden = true;
+    $('iot-gateway-form').reset();
+    $('iot-gateway-id').value = editingGateway || '';
+    $('iot-gateway-id').readOnly = !!editingGateway;
+    $('iot-gateway-name').value = gateway?.display_name || '';
+    $('iot-gateway-location').value = gateway?.location || '';
+    $('iot-gateway-submit').dataset.i18n = editingGateway ? 'iotGatewaySave' : 'iotGatewayCreate';
+    $('iot-gateway-submit').textContent = t($('iot-gateway-submit').dataset.i18n);
+    editorControls();
+    $('iot-gateway-form').hidden = false;
+    $(editingGateway ? 'iot-gateway-name' : 'iot-gateway-id').focus();
+  }
+  function renderGateways(gateways, date) {
+    const section = node('section', null, 'iot-group');
+    const title = node('h3', t('iotGateways'));
+    title.id = 'iot-group-gateways';
+    section.setAttribute('aria-labelledby', title.id);
+    title.append(node('span', String(gateways.length), 'iot-group-count'));
+    const list = node('div', null, 'iot-devices');
+    section.append(title, list);
+    const admin = getUser()?.role === 'admin';
+    for (const gateway of gateways) {
+      const id = gateway.gateway_id;
+      const card = node('section', null, 'iot-device-card');
+      card.dataset.iotGateway = id;
+      const heading = node('div', null, 'iot-card-heading');
+      const name = node('div');
+      name.append(
+        node('h3', gateway.display_name || id),
+        node('p', [id, gateway.location].filter(Boolean).join(' · '), 'iot-meta'),
+      );
+      const state = gateway.archived_at ? 'iotRemoved' : gateway.active ? null : 'iotDisable';
+      heading.append(name);
+      if (state)
+        heading.append(
+          node('span', t(state === 'iotDisable' ? 'iotDisabled' : state), 'iot-presence'),
+        );
+      card.append(heading);
+      if (gateway.last_seen_at)
+        card.append(
+          node('p', t('iotGatewaySeen', { time: date(gateway.last_seen_at) }), 'iot-meta'),
+        );
+      const nodes = node('ul', null, 'iot-gateway-nodes');
+      for (const binding of gateway.nodes || []) {
+        const item = node('li');
+        const fingerprint =
+          binding.reported_fingerprint === null
+            ? 'iotFingerprintUnknown'
+            : binding.reported_fingerprint === binding.device_fingerprint
+              ? 'iotFingerprintMatch'
+              : 'iotFingerprintMismatch';
+        item.append(
+          node(
+            'strong',
+            t('iotGatewayNode', {
+              node: binding.lora_node_id,
+              name: binding.display_name || binding.device_id,
+            }),
+          ),
+          node('p', [binding.device_id, binding.location].filter(Boolean).join(' · '), 'iot-meta'),
+          node(
+            'p',
+            [
+              t(fingerprint),
+              binding.rssi != null && 'RSSI ' + binding.rssi + ' dBm',
+              binding.snr != null && 'SNR ' + binding.snr + ' dB',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            'iot-meta',
+          ),
+        );
+        if (binding.seen_at)
+          item.append(node('p', t('iotGatewaySeen', { time: date(binding.seen_at) }), 'iot-meta'));
+        if (admin)
+          item.append(
+            actionButton('iotGatewayUnbind', () => {
+              if (window.confirm(t('iotGatewayUnbindConfirm')))
+                void manage({
+                  action: 'unbind',
+                  gateway_id: id,
+                  lora_node_id: binding.lora_node_id,
+                });
+            }),
+          );
+        nodes.append(item);
+      }
+      card.append(nodes.childElementCount ? nodes : node('p', t('iotNoGatewayNodes'), 'iot-meta'));
+      if (admin) {
+        const actions = node('div', null, 'iot-actions');
+        if (!gateway.archived_at)
+          actions.append(
+            actionButton(
+              'iotGatewayDownload',
+              () => void manage({ action: 'credential', gateway_id: id }),
+              !gateway.active,
+            ),
+            actionButton('iotEdit', () => editGateway(gateway)),
+          );
+        const lifecycle = gateway.archived_at
+          ? [['restore', 'iotRestore', 'iotRestoreConfirm']]
+          : [
+              ['rotate', 'iotRotate', 'iotRotateConfirm'],
+              ['revoke', 'iotDisable', 'iotDisableConfirm'],
+              ['delete', 'iotRemove', 'iotRemoveConfirm'],
+            ];
+        for (const [action, key, prompt] of lifecycle)
+          actions.append(
+            actionButton(
+              key,
+              () => {
+                if (window.confirm(t(prompt))) void manage({ action, gateway_id: id });
+              },
+              action === 'revoke' && !gateway.active,
+            ),
+          );
+        card.append(actions);
+      }
+      list.append(card);
+    }
+    return section;
+  }
   async function downloadHeader(d) {
     if (managing || getUser()?.role !== 'admin' || !dialog.open) return;
     const epoch = scope;
@@ -836,11 +1018,24 @@ export function createIotReading({ request, opened, getUser }) {
       button.disabled = true;
     $('iot-manage-status').textContent = t('iotSaving');
     try {
-      const result = await request('/api/iot-devices', { body, signal: writeController.signal });
+      const result = await request(body.gateway_id ? '/api/iot-gateways' : '/api/iot-devices', {
+        body,
+        signal: writeController.signal,
+      });
       if (epoch !== scope || !dialog.open) return;
       $('iot-device-form').hidden = true;
       editingId = null;
-      if (result.credential) {
+      $('iot-gateway-form').hidden = true;
+      editingGateway = null;
+      if (result.lora_credential)
+        download(result.lora_credential, 'client-lora.csv', 'text/plain;charset=utf-8');
+      if (result.gateway_credentials)
+        download(
+          JSON.stringify(result.gateway_credentials),
+          'gateway_credentials.json',
+          'application/json;charset=utf-8',
+        );
+      if (result.credential && !body.gateway_id) {
         $('iot-key').value = result.credential;
         $('iot-endpoint').value = result.connection?.endpoint || '';
         provisioning = result.device;
@@ -862,12 +1057,21 @@ export function createIotReading({ request, opened, getUser }) {
       }
       $('iot-manage-status').textContent = result.purged
         ? t('iotPurged', { device: result.purged.device_id, readings: result.purged.readings })
-        : t('iotDeviceSaved');
+        : t(
+            result.lora_credential || result.gateway_credentials
+              ? 'iotCredentialDownloaded'
+              : body.gateway_id
+                ? 'iotGatewaySaved'
+                : 'iotDeviceSaved',
+          );
     } catch (error) {
       if (epoch === scope && dialog.open)
         $('iot-manage-status').textContent = t(
           {
             ALREADY_EXISTS: 'iotIdTaken',
+            CREDENTIAL_NOT_STORED: 'iotHeaderNeedsKey',
+            DEVICE_INACTIVE: 'iotHeaderInactive',
+
             DEVICE_ID_ARCHIVED: 'iotIdArchived',
             IOT_PURGE_PASSWORD_FAILED: 'meterConfigStepUpFailed',
             IOT_PURGE_LOCKED: 'meterConfigStepUpLocked',
@@ -906,18 +1110,43 @@ export function createIotReading({ request, opened, getUser }) {
   $('iot-add').addEventListener('click', () => {
     edit();
   });
+  $('iot-add-gateway').addEventListener('click', () => editGateway());
+  $('iot-gateway-cancel').addEventListener('click', () => {
+    $('iot-gateway-form').hidden = true;
+  });
+  $('iot-gateway-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const display_name = $('iot-gateway-name').value.trim();
+    const location = $('iot-gateway-location').value.trim();
+    if (!validIotName(display_name) || !validIotName(location)) {
+      $('iot-manage-status').textContent = t('iotNameInvalid');
+      return;
+    }
+    void manage({
+      action: editingGateway ? 'update' : 'create',
+      gateway_id: $('iot-gateway-id').value,
+      display_name,
+      location,
+    });
+  });
   $('iot-cancel').addEventListener('click', () => {
     $('iot-device-form').hidden = true;
   });
   $('iot-device-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const name = $('iot-display-name').value.trim();
-    if (!validIotName(name)) {
+    const location = $('iot-location').value.trim();
+    if (!validIotName(name) || (gatewayReady && !validIotName(location))) {
       $('iot-manage-status').textContent = t('iotNameInvalid');
       return;
     }
     if (editingId) {
-      void manage({ action: 'update', device_id: editingId, display_name: name });
+      void manage({
+        action: 'update',
+        device_id: editingId,
+        display_name: name,
+        ...(gatewayReady ? { location } : {}),
+      });
       return;
     }
     void manage({
@@ -927,6 +1156,7 @@ export function createIotReading({ request, opened, getUser }) {
       meter_id: $('iot-meter-id').value,
       meter_profile: $('iot-profile').value,
       ...(name ? { display_name: name } : {}),
+      ...(gatewayReady ? { location } : {}),
     });
   });
   $('iot-key-dismiss').addEventListener('click', clearCredential);

@@ -6,6 +6,7 @@ import {
   iotRefreshHandler,
 } from '../../server/iot.js';
 import { iotWatchHandler } from '../../server/iot-gas.js';
+import { iotGatewayHandler, iotGatewaysHandler } from '../../server/iot-gateway.js';
 import { gasCheckpoint, gasHeartbeat, gasLive, gasTrend } from '../fixtures/iot-gas.mjs';
 import { tokenHash } from '../../server/password.js';
 import { gasCalibration, GAS_TABLE_VERSION, JRE_GAS_INPUT_VERSION } from '../../gas.js';
@@ -2289,6 +2290,8 @@ test('working drafts replace partial entries without report revisions and reject
 });
 let server, origin, admin, operator, other, reportId;
 const routes = {
+  '/api/iot-gateway': iotGatewayHandler(() => runtime, env),
+  '/api/iot-gateways': iotGatewaysHandler(() => runtime, env),
   '/api/iot-refresh': iotRefreshHandler(() => runtime, env),
   '/api/iot-watch': iotWatchHandler(() => runtime, env),
   '/api/iot-devices': iotDevicesHandler(() => runtime, env),
@@ -4192,3 +4195,279 @@ test('working graph reads resolve nested dates from owner-scoped raw readings wi
   }
   assert.deepEqual(await read(), before);
 });
+
+test('Gateway administration, device actions, shared transport dedup and operator visibility', async (t) => {
+  const owner = await login(await seed('admin'));
+  const stranger = await login(await seed('admin'));
+  const viewer = await login(await seed());
+  const gatewayId = 'gateway-' + randomUUID();
+  const secondId = 'gateway-' + randomUUID();
+  const id = 'meter-' + randomUUID();
+  const foreignId = 'meter-' + randomUUID();
+  const deviceBody = (device_id) => ({
+    action: 'create',
+    device_id,
+    plant: 'JRE',
+    meter_id: 'test-meter',
+    meter_profile: 'schneider-pm5560',
+    display_name: 'Test card',
+    location: 'Pump room',
+  });
+  const manage = (action, fields = {}, actor = owner, headers) =>
+    call('/api/iot-gateways', {
+      actor,
+      headers,
+      body: { action, gateway_id: gatewayId, ...fields },
+    });
+  const card = (body, actor = owner) => call('/api/iot-devices', { actor, body });
+  const sync = {
+    action: 'sync',
+    firmware: '0.2.0',
+    network_id: 73,
+    region: 'AS923',
+    frequency_khz: 923000,
+    nodes: [],
+  };
+  const forward = (body, key, gateway = gatewayId, headers = {}) =>
+    call('/api/iot-gateway', {
+      body,
+      headers: { 'X-Gateway-Id': gateway, Authorization: 'Bearer ' + key, ...headers },
+    });
+
+  assert.equal((await forward(sync, 'x'.repeat(43))).value.error, 'IOT_GATEWAY_NOT_CONFIGURED');
+  env.IOT_GATEWAY_ENABLED = '1';
+  try {
+    let bearer, secondBearer, deviceKey;
+    await t.test('admin CRUD, shared IDs, origin and sealed Gateway key downloads', async () => {
+      assert.equal((await manage('create', {}, viewer)).status, 403);
+      assert.equal(
+        (await manage('create', {}, owner, { Origin: 'https://other.example' })).status,
+        403,
+      );
+      const created = await manage('create', {
+        display_name: 'Test Gateway',
+        location: 'Utility room',
+      });
+      assert.equal(created.status, 201, JSON.stringify({ error: created.value.error }));
+      bearer = created.value.credential;
+      assert.match(bearer, /^[A-Za-z0-9_-]{43}$/);
+      assert.deepEqual(created.value.gateway_credentials, {
+        schema: 1,
+        endpoint: 'https://iot.example.com/api/iot-gateway',
+        gateway_id: gatewayId,
+        bearer,
+      });
+      assert.equal((await manage('credential', {}, stranger)).status, 404);
+      const got = await manage('credential');
+      assert.deepEqual(got.value.gateway_credentials, created.value.gateway_credentials);
+      assert.equal(got.value.credential, undefined);
+      const stored = await db.query(
+        'SELECT token_hash,token_sealed FROM meter_app.iot_gateways WHERE gateway_id=$1',
+        [gatewayId],
+      );
+      assert.equal(stored.rows[0].token_hash, tokenHash(bearer));
+      assert.notEqual(stored.rows[0].token_sealed, bearer);
+      assert.equal((await card(deviceBody(gatewayId))).status, 409);
+      const device = await card(deviceBody(id));
+      assert.equal(device.status, 201);
+      assert.equal(device.value.device.location, 'Pump room');
+      deviceKey = device.value.credential;
+      assert.equal((await card(deviceBody(foreignId), stranger)).status, 201);
+      assert.equal((await manage('create', { gateway_id: id })).status, 409);
+      secondBearer = (await manage('create', { gateway_id: secondId })).value.credential;
+      const updated = await manage('update', { location: 'Workshop' });
+      assert.equal(updated.value.gateway.location, 'Workshop');
+      assert.equal(updated.value.gateway.display_name, 'Test Gateway');
+      const moved = await card({ action: 'update', device_id: id, location: '' });
+      assert.equal(moved.value.device.location, '');
+      assert.equal(moved.value.device.display_name, 'Test card');
+    });
+
+    await t.test(
+      'gateway auth, sync bounds, bind conflicts and restricted LoRa download',
+      async () => {
+        assert.equal((await forward(sync, 'x'.repeat(43))).value.error, 'GATEWAY_UNAUTHORIZED');
+        assert.equal(
+          (await forward(sync, bearer, gatewayId, { 'Content-Type': 'text/plain' })).status,
+          415,
+        );
+        assert.equal(
+          (await forward({ action: 'sync', firmware: 'x'.repeat(16400) }, bearer)).status,
+          413,
+        );
+        assert.equal((await forward({ ...sync, nodes: [{}] }, bearer)).status, 400);
+        const first = await forward(sync, bearer);
+        assert.equal(first.status, 200);
+        assert.equal(first.value.poll_interval_s, 60);
+        assert.deepEqual(
+          first.value.candidates.map((item) => item.device_id),
+          [id],
+        );
+        const loraFile = 'test-only,LoRa file contents\r\n';
+        const pair = { action: 'bind', lora_node_id: 2, device_id: id, lora_credential: loraFile };
+        assert.equal((await forward({ ...pair, lora_node_id: 1 }, bearer)).status, 400);
+        assert.equal((await forward({ ...pair, device_id: foreignId }, bearer)).status, 403);
+        assert.equal((await forward({ ...pair, device_id: 'missing' }, bearer)).status, 404);
+        const bound = await forward(pair, bearer);
+        assert.equal(bound.status, 201);
+        assert.deepEqual(bound.value.binding, {
+          gateway_id: gatewayId,
+          lora_node_id: 2,
+          device_id: id,
+        });
+        assert.equal((await forward(pair, bearer)).value.error, 'NODE_TAKEN');
+        assert.equal((await forward(pair, secondBearer, secondId)).value.error, 'DEVICE_BOUND');
+        assert.notEqual(
+          (
+            await db.query(
+              'SELECT lora_credential FROM meter_app.iot_gateway_bindings WHERE device_id=$1',
+              [id],
+            )
+          ).rows[0].lora_credential,
+          loraFile,
+        );
+        const download = { action: 'lora_credential', device_id: id };
+        assert.deepEqual((await card(download)).value, { lora_credential: loraFile });
+        assert.equal((await card(download, viewer)).status, 403);
+        assert.equal((await card(download, stranger)).status, 404);
+        const node = {
+          lora_node_id: 2,
+          seen_age_s: 4,
+          rssi: -90,
+          snr: 6.5,
+          status_flags: 0,
+          device_fingerprint: '01234567',
+        };
+        const report = await forward({ ...sync, nodes: [node] }, bearer);
+        assert.deepEqual(report.value.candidates, []);
+        assert.match(report.value.bindings[0].device_fingerprint, /^[0-9a-f]{8}$/);
+        const shared = (await call('/api/iot-readings?status_only=1', { actor: viewer })).value;
+        const shown = shared.gateways.find((item) => item.gateway_id === gatewayId);
+        assert.equal(shown.nodes[0].rssi, -90);
+        assert.equal(shown.nodes[0].snr, 6.5);
+        assert.equal(gotAge(shown.last_seen_at, shown.nodes[0].seen_at), 4000);
+        assert.equal(shown.nodes[0].reported_fingerprint, node.device_fingerprint);
+        assert.equal(shown.nodes[0].lora_credential, undefined);
+        assert.equal(shown.token_hash, undefined);
+      },
+    );
+
+    await t.test(
+      'event dedup, transport receipt times, rate limits, unbind and archive lifecycle',
+      async () => {
+        const event = {
+          schema_version: 1,
+          event_id: 'shared-event',
+          device_id: id,
+          meter_id: 'test-meter',
+          meter_profile: 'schneider-pm5560',
+          event_type: 'telemetry',
+          captured_at: '2026-11-02T01:00:00Z',
+          quality: 'valid',
+          readings: { active_energy_kwh: '123' },
+        };
+        const wifi = () =>
+          call('/api/iot-ingest', {
+            body: event,
+            headers: { 'X-Device-Id': id, Authorization: 'Bearer ' + deviceKey },
+          });
+        const lora = (payload = event, node = 2) =>
+          forward({ action: 'ingest', lora_node_id: node, event: payload }, bearer);
+        assert.equal((await lora(event, 3)).status, 403);
+        assert.equal((await lora({ ...event, meter_id: 'wrong-meter' })).status, 403);
+        const direct = await wifi();
+        assert.equal(direct.status, 201, JSON.stringify(direct.value));
+        const duplicate = await lora();
+        assert.equal(duplicate.status, 200);
+        assert.deepEqual(duplicate.value, { event_id: event.event_id, duplicate: true });
+        assert.equal(
+          (await lora({ ...event, readings: { active_energy_kwh: '124' } })).status,
+          409,
+        );
+        assert.equal(
+          (
+            await db.query(
+              'SELECT count(*)::int AS n FROM meter_app.iot_readings WHERE device_id=$1 AND event_id=$2',
+              [id, event.event_id],
+            )
+          ).rows[0].n,
+          1,
+        );
+        const snapshot = () =>
+          db
+            .query(
+              'SELECT last_transport,last_gateway_id,last_wifi_at,last_lora_at FROM meter_app.iot_devices WHERE device_id=$1',
+              [id],
+            )
+            .then((result) => result.rows[0]);
+        const state = await snapshot();
+        assert.equal(state.last_transport, 'lora');
+        assert.equal(state.last_gateway_id, gatewayId);
+        assert.ok(state.last_wifi_at instanceof Date && state.last_lora_at instanceof Date);
+        assert.equal((await wifi()).status, 200);
+        assert.equal((await snapshot()).last_transport, 'wifi');
+        assert.equal((await lora({ ...event, event_id: 'lora-first' })).status, 201);
+        const projected = (
+          await call('/api/iot-readings?status_only=1', { actor: owner })
+        ).value.devices.find((item) => item.device_id === id);
+        assert.equal(projected.lora_node_id, 2);
+        assert.equal(projected.gateway_display_name, 'Test Gateway');
+
+        await db.query(
+          'UPDATE meter_app.iot_gateways SET hits=599,window_start=now() WHERE gateway_id=$1',
+          [gatewayId],
+        );
+        assert.equal((await forward(sync, bearer)).status, 200);
+        assert.equal((await forward(sync, bearer)).status, 429);
+        assert.equal((await forward(sync, secondBearer, secondId)).status, 200);
+        await db.query(
+          "UPDATE meter_app.iot_gateways SET window_start=now()-interval '1 minute' WHERE gateway_id=$1",
+          [gatewayId],
+        );
+        assert.equal((await forward({ action: 'unbind', lora_node_id: 2 }, bearer)).status, 200);
+        assert.equal((await lora()).status, 403);
+        assert.equal((await card({ action: 'lora_credential', device_id: id })).status, 409);
+        assert.equal(
+          (
+            await forward(
+              { action: 'bind', lora_node_id: 2, device_id: id, lora_credential: 'fixture' },
+              bearer,
+            )
+          ).status,
+          201,
+        );
+        assert.equal((await manage('unbind', { lora_node_id: 2 })).status, 200);
+        assert.equal((await lora()).status, 403);
+        assert.equal((await manage('revoke')).status, 200);
+        assert.equal((await forward(sync, bearer)).status, 401);
+        assert.equal((await manage('credential')).status, 409);
+        const rotated = await manage('rotate');
+        assert.equal(rotated.status, 200);
+        assert.notEqual(rotated.value.credential, bearer);
+        assert.equal((await forward(sync, bearer)).status, 401);
+        bearer = rotated.value.credential;
+        assert.equal((await forward(sync, bearer)).status, 200);
+        assert.equal((await manage('delete')).status, 200);
+        assert.equal((await forward(sync, bearer)).status, 401);
+        assert.equal((await manage('restore')).value.gateway.active, false);
+        assert.equal((await forward(sync, bearer)).status, 401);
+        await db.query('UPDATE meter_app.rate_limits SET hits=40 WHERE key_hash=$1', [
+          rateKey('admin:' + owner.id, env),
+        ]);
+        assert.equal((await manage('rotate')).status, 429);
+      },
+    );
+  } finally {
+    delete env.IOT_GATEWAY_ENABLED;
+    await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [id]);
+    await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1::text[])', [
+      [id, foreignId],
+    ]);
+    await db.query('DELETE FROM meter_app.iot_gateways WHERE gateway_id=ANY($1::text[])', [
+      [gatewayId, secondId],
+    ]);
+  }
+});
+function gotAge(now, then) {
+  return Date.parse(now) - Date.parse(then);
+}

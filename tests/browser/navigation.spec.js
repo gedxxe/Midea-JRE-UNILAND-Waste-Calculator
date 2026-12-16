@@ -1579,3 +1579,106 @@ test('menus open as full pages: tabs stay usable, slides follow the tab order, E
   await expect(main).toBeVisible();
   expect(state.errors).toEqual([]);
 });
+
+for (const role of ['admin', 'operator']) {
+  test('Gateway and transport cards respect ' + role + ' access', async ({ page }) => {
+    await setup(page, { role });
+    const now = '2026-12-16T04:00:00Z';
+    const meter = {
+      device_id: 'paired-source',
+      meter_id: 'main',
+      meter_profile: 'acrel-pz72',
+      plant: 'JRE',
+      active: true,
+      display_name: 'Pump meter',
+      location: 'Pump room',
+      last_transport: 'lora',
+      last_gateway_id: 'test-gw',
+      lora_gateway_id: 'test-gw',
+      gateway_display_name: 'Utility Gateway',
+      lora_node_id: 2,
+      last_lora_at: now,
+      last_wifi_at: now,
+    };
+    const gateway = {
+      gateway_id: 'test-gw',
+      display_name: 'Utility Gateway',
+      location: 'Electrical room',
+      active: true,
+      last_seen_at: now,
+      nodes: [
+        {
+          ...meter,
+          rssi: -95,
+          snr: 5.25,
+          device_fingerprint: '12345678',
+          reported_fingerprint: '87654321',
+          seen_at: now,
+        },
+      ],
+    };
+    const writes = [];
+    await page.route('**/api/iot-readings?**', (route) =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          server_time: now,
+          devices: [meter],
+          gateways: [gateway],
+          readings: [],
+          connection: {
+            gateway_ready: true,
+            card_management_ready: true,
+            endpoint: 'https://example.com/api/iot-ingest',
+          },
+        },
+      }),
+    );
+    await page.route('**/api/iot-gateways', (route) => {
+      writes.push(route.request().postDataJSON());
+      gateway.location = 'Panel room';
+      return route.fulfill({ json: { gateway } });
+    });
+    await page.route('**/api/iot-devices', (route) => {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { lora_credential: 'synthetic radio file' } });
+    });
+
+    await page.goto('/iot-power-meter-reading');
+    const source = page.locator('[data-iot-device="paired-source"]');
+    await expect(source).toContainText('Pump room');
+    await expect(source).toContainText('LoRa via Utility Gateway, node 2');
+    await source.getByText('Device details', { exact: true }).click();
+    await expect(source.getByText(/Last Wi-Fi/)).toBeVisible();
+    await expect(source.getByText(/Last LoRa/)).toBeVisible();
+    const card = page.locator('[data-iot-gateway="test-gw"]');
+    await expect(card).toContainText('Electrical room');
+    await expect(card).toContainText('Node 2 · Pump meter');
+    await expect(card).toContainText('RSSI -95 dBm · SNR 5.25 dB');
+    await expect(card).toContainText('Fingerprint mismatch');
+
+    if (role === 'admin') {
+      await card.getByRole('button', { name: 'Edit', exact: false }).click();
+      await page.locator('#iot-gateway-location').fill('Panel room');
+      await page.getByRole('button', { name: 'Save Gateway', exact: true }).click();
+      await expect(card).toContainText('Panel room');
+      const download = page.waitForEvent('download');
+      await source.getByRole('button', { name: 'Download LoRa file' }).click();
+      expect((await download).suggestedFilename()).toBe('client-lora.csv');
+      expect(writes).toEqual([
+        {
+          action: 'update',
+          gateway_id: 'test-gw',
+          display_name: 'Utility Gateway',
+          location: 'Panel room',
+        },
+        { action: 'lora_credential', device_id: 'paired-source' },
+      ]);
+    } else {
+      await expect(page.getByRole('button', { name: 'Add Gateway' })).toBeHidden();
+      await expect(card.getByRole('button')).toHaveCount(0);
+      await expect(source.getByRole('button', { name: 'Download LoRa file' })).toHaveCount(0);
+      expect(writes).toEqual([]);
+    }
+  });
+}

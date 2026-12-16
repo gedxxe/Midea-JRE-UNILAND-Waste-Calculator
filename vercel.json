@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "codex/v0.13.0-alpha": false
+    }
+  },
   "framework": null,
   "buildCommand": "npm run security:build && npm run check && npm test && npm run build",
   "outputDirectory": "dist",
@@ -34,6 +39,9 @@
     "api/iot-devices.js": {
       "maxDuration": 30
     },
+    "api/iot-gateway.js": {
+      "maxDuration": 30
+    },
     "api/iot-watch.js": {
       "maxDuration": 30
     }
@@ -63,6 +71,10 @@
   ],
   "installCommand": "npm ci",
   "rewrites": [
+    {
+      "source": "/api/iot-gateways",
+      "destination": "/api/iot-gateway?gateway_admin=1"
+    },
     {
       "source": "/app",
       "destination": "/index.html"

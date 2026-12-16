@@ -9,9 +9,14 @@ test('only fixed application paths resolve; rewrites never swallow API or privat
     route.path,
     route.path + '/',
   ]);
-  const rewrites = JSON.parse(fs.readFileSync('vercel.json', 'utf8')).rewrites;
-  assert.deepEqual(rewrites.map((rule) => rule.source).sort(), expected.sort());
-  assert.ok(rewrites.every((rule) => rule.destination === '/index.html'));
+  const config = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
+  const pages = config.rewrites.filter((rule) => rule.destination === '/index.html');
+  assert.deepEqual(pages.map((rule) => rule.source).sort(), expected.sort());
+  assert.deepEqual(
+    config.rewrites.filter((rule) => rule.destination !== '/index.html'),
+    [{ source: '/api/iot-gateways', destination: '/api/iot-gateway?gateway_admin=1' }],
+  );
+  assert.ok(Object.keys(config.functions).length <= 12);
   for (const route of APP_ROUTES) {
     assert.equal(routeForPath(route.path), route);
     if (route.path !== '/') assert.equal(routeForPath(route.path + '/'), route);
