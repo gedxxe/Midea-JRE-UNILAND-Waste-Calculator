@@ -5,19 +5,47 @@ const integer = (value, min, max) => Number.isInteger(value) && value >= min && 
 const decimal = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 export const nodeId = (value) => integer(value, 2, 128);
 const text = (value) => validIotName(value) && value.length > 0;
-const exactFields = (value, keys) =>
+const exactFields = (value, required, optional = []) =>
   value &&
   typeof value === 'object' &&
   !Array.isArray(value) &&
-  Object.keys(value).length === keys.length &&
-  keys.every((key) => Object.hasOwn(value, key));
+  required.every((key) => Object.hasOwn(value, key)) &&
+  Object.keys(value).every((key) => required.includes(key) || optional.includes(key));
+const u32 = (value) => integer(value, 0, 0xffffffff);
+const diagnosticText = (value, max) =>
+  value === null || (typeof value === 'string' && value.isWellFormed() && [...value].length <= max);
+const diagnosticValidators = {
+  rejected_records: u32,
+  last_rejected_event_id: (value) => diagnosticText(value, 64),
+  last_rejected_code: (value) => diagnosticText(value, 32),
+  quarantined_records: u32,
+  lost_records: u32,
+  candidates_unavailable: (value) => typeof value === 'boolean',
+};
+const nodeCounterFields = ['quota_not_admitted', 'quarantined_records'];
+const validDiagnostics = (value) =>
+  exactFields(value, [], Object.keys(diagnosticValidators)) &&
+  Object.entries(value).every(([key, field]) => diagnosticValidators[key](field));
+
+export const hasSyncDiagnostics = (body) =>
+  body.action === 'sync' &&
+  (Object.hasOwn(body, 'diagnostics') ||
+    (Array.isArray(body.nodes) &&
+      body.nodes.some(
+        (node) => node && nodeCounterFields.some((key) => Object.hasOwn(node, key)),
+      )));
 
 export function validateGatewayAction(body) {
   const action = body.action;
   let valid = false;
   if (action === 'sync') {
     valid =
-      exactFields(body, ['action', 'firmware', 'network_id', 'region', 'frequency_khz', 'nodes']) &&
+      exactFields(
+        body,
+        ['action', 'firmware', 'network_id', 'region', 'frequency_khz', 'nodes'],
+        ['diagnostics'],
+      ) &&
+      (!Object.hasOwn(body, 'diagnostics') || validDiagnostics(body.diagnostics)) &&
       text(body.firmware) &&
       integer(body.network_id, 0, 0xffff) &&
       text(body.region) &&
@@ -27,14 +55,12 @@ export function validateGatewayAction(body) {
       new Set(body.nodes.map((node) => node?.lora_node_id)).size === body.nodes.length &&
       body.nodes.every(
         (node) =>
-          exactFields(node, [
-            'lora_node_id',
-            'seen_age_s',
-            'rssi',
-            'snr',
-            'status_flags',
-            'device_fingerprint',
-          ]) &&
+          exactFields(
+            node,
+            ['lora_node_id', 'seen_age_s', 'rssi', 'snr', 'status_flags', 'device_fingerprint'],
+            nodeCounterFields,
+          ) &&
+          nodeCounterFields.every((key) => !Object.hasOwn(node, key) || u32(node[key])) &&
           nodeId(node.lora_node_id) &&
           integer(node.seen_age_s, 0, 0xffffffff) &&
           decimal(node.rssi, -32768, 32767) &&

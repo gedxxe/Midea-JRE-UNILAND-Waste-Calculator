@@ -111,6 +111,7 @@ for (const file of PUBLIC_FILES) {
 // v0.12.7 adds the workspace shell: shell.css, page views and the tab bar (measured 1,625,570).
 // v0.12.8 adds Excel letter editing, including combining a pending edit with a pointer action.
 // v0.13.0 adds Gateway cards, pairing details and transport status in all three languages.
-assert.ok(size < 1653000, `Static assets grew to ${size} bytes; review the footprint.`);
+// v0.13.0 sync diagnostics adds the admin card's counters and translated labels.
+assert.ok(size < 1654000, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

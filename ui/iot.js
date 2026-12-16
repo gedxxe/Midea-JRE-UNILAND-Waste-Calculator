@@ -942,6 +942,35 @@ export function createIotReading({ request, opened, getUser }) {
       }
       card.append(nodes.childElementCount ? nodes : node('p', t('iotNoGatewayNodes'), 'iot-meta'));
       if (admin) {
+        const labels = {
+          rejected_records: 'iotRejected',
+          last_rejected_event_id: 'iotRejectedId',
+          last_rejected_code: 'iotRejectedCode',
+          quarantined_records: 'iotQuarantined',
+          lost_records: 'iotLost',
+          quota_not_admitted: 'iotQuotaRefusals',
+        };
+        const fields = (data) =>
+          Object.entries(labels)
+            .filter(([key]) => data[key] != null)
+            .map(([key, label]) => t(label) + ' · ' + data[key]);
+        const diagnostics = gateway.diagnostics || {};
+        const lines = fields(diagnostics);
+        const unavailable = diagnostics.candidates_unavailable;
+        if (unavailable != null)
+          lines.push(t(unavailable ? 'iotCandidatesDown' : 'iotCandidatesUp'));
+        for (const counters of gateway.node_diagnostics || [])
+          lines.push(
+            t('iotGatewayNode', {
+              node: counters.lora_node_id,
+              name: fields(counters).join(' · '),
+            }),
+          );
+        if (lines.length) {
+          const details = node('ul', null, 'iot-gateway-nodes');
+          details.append(...lines.map((line) => node('li', line)));
+          card.append(node('h4', t('iotSyncDiagnostics')), details);
+        }
         const actions = node('div', null, 'iot-actions');
         if (!gateway.archived_at)
           actions.append(

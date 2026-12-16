@@ -125,6 +125,49 @@ test('an open meter panel repaints the last accepted transport on status refresh
   expect(statusPolls).toBe(2);
 });
 
+test('an admin Gateway card shows reported diagnostics, including zero and unbound nodes', async ({
+  page,
+}) => {
+  await setup(page, { role: 'admin' });
+  await page.route('**/api/iot-readings?**', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        server_time: '2026-12-16T01:00:02Z',
+        connection: { gateway_ready: true },
+        devices: [],
+        readings: [],
+        gateways: [
+          {
+            gateway_id: 'gateway_test',
+            active: true,
+            nodes: [],
+            diagnostics: {
+              rejected_records: 0,
+              last_rejected_code: null,
+              last_rejected_event_id: 'test_event',
+              lost_records: 3,
+              candidates_unavailable: true,
+            },
+            node_diagnostics: [{ lora_node_id: 2, quota_not_admitted: 4, quarantined_records: 1 }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('[data-iot-gateway="gateway_test"]');
+  await expect(card.getByRole('heading', { name: 'Sync diagnostics' })).toBeVisible();
+  await expect(card.getByText('Rejected · 0')).toBeVisible();
+  await expect(card.getByText('Last rejected event ID · test_event')).toBeVisible();
+  await expect(card.getByText('Last rejection code')).toHaveCount(0);
+  await expect(card.getByText('Lost · 3')).toBeVisible();
+  await expect(card.getByText('Card candidates unavailable')).toBeVisible();
+  const node = card.getByRole('listitem').filter({ hasText: 'Node 2' });
+  await expect(node).toContainText('Quota refusals · 4');
+  await expect(node).toContainText('Quarantined · 1');
+});
+
 test('Smart Meter Reading never fetches private telemetry before login', async ({ page }) => {
   await setup(page, { signedIn: false });
   let reads = 0;

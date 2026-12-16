@@ -5,7 +5,7 @@ import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } fro
 import { acceptIotEvent } from './iot.js';
 import { openIotCredential, sealIotCredential } from './iot-credential.js';
 import { deviceFingerprint, gatewayReady, loraCredentialContext } from './iot-gateway-data.js';
-import { nodeId, validateGatewayAction } from './iot-gateway-validation.js';
+import { hasSyncDiagnostics, nodeId, validateGatewayAction } from './iot-gateway-validation.js';
 import { secretToken, tokenHash } from './password.js';
 import { iotCloudEndpoint, iotIdentifier, validIotName } from '../iot-contract.js';
 
@@ -44,11 +44,29 @@ async function requireGatewayFeature(db, env) {
 }
 
 async function sync(client, gateway, body) {
+  // Counters can arrive before a card is bound, so keep the Gateway's complete report.
+  const nodeDiagnostics = body.nodes
+    .map(({ lora_node_id, quota_not_admitted, quarantined_records }) => ({
+      lora_node_id,
+      quota_not_admitted,
+      quarantined_records,
+    }))
+    .filter(
+      (node) => node.quota_not_admitted !== undefined || node.quarantined_records !== undefined,
+    );
   const {
     rows: [current],
   } = await client.query(
-    'UPDATE meter_app.iot_gateways SET last_seen_at=clock_timestamp(),firmware=$2,network_id=$3,region=$4,frequency_khz=$5 WHERE gateway_id=$1 RETURNING last_seen_at',
-    [gateway.gateway_id, body.firmware, body.network_id, body.region, body.frequency_khz],
+    'UPDATE meter_app.iot_gateways SET last_seen_at=clock_timestamp(),firmware=$2,network_id=$3,region=$4,frequency_khz=$5,diagnostics=$6,node_diagnostics=$7 WHERE gateway_id=$1 RETURNING last_seen_at',
+    [
+      gateway.gateway_id,
+      body.firmware,
+      body.network_id,
+      body.region,
+      body.frequency_khz,
+      body.diagnostics === undefined ? null : JSON.stringify(body.diagnostics),
+      JSON.stringify(nodeDiagnostics),
+    ],
   );
   await client.query(
     'UPDATE meter_app.iot_gateway_bindings b SET seen_at=$2::timestamptz-make_interval(secs=>n.seen_age_s),rssi=n.rssi,snr=n.snr,status_flags=n.status_flags,reported_fingerprint=n.device_fingerprint FROM jsonb_to_recordset($3::jsonb) AS n(lora_node_id int,seen_age_s double precision,rssi real,snr real,status_flags int,device_fingerprint text) WHERE b.gateway_id=$1 AND b.lora_node_id=n.lora_node_id',
@@ -167,7 +185,9 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
         return await gatewayAction(
           client,
           gateway,
-          validateGatewayAction(await readBody(req, 16384)),
+          validateGatewayAction(
+            await readBody(req, 32768, (body) => (hasSyncDiagnostics(body) ? 32768 : 16384)),
+          ),
           env,
         );
       } catch (error) {

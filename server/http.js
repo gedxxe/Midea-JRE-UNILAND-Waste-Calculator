@@ -28,7 +28,7 @@ export function checkOrigin(req, origin) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || ''))
     fail(415, 'JSON_REQUIRED');
 }
-export async function readBody(req, max = 65536) {
+export async function readBody(req, max = 65536, limitForBody) {
   if (Number(req.headers['content-length']) > max) fail(413, 'BODY_TOO_LARGE');
   let raw;
   if (req.body !== undefined) {
@@ -44,13 +44,19 @@ export async function readBody(req, max = 65536) {
     raw = Buffer.concat(parts).toString('utf8');
   }
   if (Buffer.byteLength(raw) > max) fail(413, 'BODY_TOO_LARGE');
+  let body;
   try {
-    const body = JSON.parse(raw);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'INVALID_INPUT');
-    return body;
+    body = JSON.parse(raw);
   } catch {
     fail(400, 'INVALID_INPUT');
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'INVALID_INPUT');
+  if (limitForBody) {
+    const limit = limitForBody(body);
+    if (Number(req.headers['content-length']) > limit || Buffer.byteLength(raw) > limit)
+      fail(413, 'BODY_TOO_LARGE');
+  }
+  return body;
 }
 export function send(res, status, body) {
   res.statusCode = status;

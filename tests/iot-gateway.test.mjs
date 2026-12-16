@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   deviceFingerprint,
   gatewayReady,
+  listGateways,
   loraCredentialContext,
 } from '../server/iot-gateway-data.js';
 import { validateGatewayAction } from '../server/iot-gateway-validation.js';
@@ -290,4 +291,114 @@ test('sync limits and orders candidates while bind also checks eligible cards ou
   const response = await request(gateway, { ...pair, device_id: 'older_card' });
   assert.equal(response.status, 201);
   assert.equal(JSON.parse(response.bytes).binding.device_id, 'older_card');
+});
+
+const diagnostics = {
+  rejected_records: 0,
+  last_rejected_event_id: '界'.repeat(64),
+  last_rejected_code: null,
+  quarantined_records: 0xffffffff,
+  lost_records: 1,
+  candidates_unavailable: false,
+};
+const nodeCounters = { quota_not_admitted: 0xffffffff, quarantined_records: 0 };
+
+test('sync diagnostics accept complete, partial, empty and missing reports', () => {
+  for (const body of [
+    sync,
+    { ...sync, diagnostics: {} },
+    { ...sync, diagnostics: { last_rejected_event_id: null, last_rejected_code: 'X'.repeat(32) } },
+    { ...sync, nodes: [{ ...reported, quota_not_admitted: 1 }] },
+    { ...sync, diagnostics, nodes: [{ ...reported, ...nodeCounters }] },
+  ]) {
+    assert.equal(validateGatewayAction(body), body);
+  }
+});
+
+test('sync diagnostics reject unknown keys and invalid lengths, types and ranges', () => {
+  for (const bad of [
+    null,
+    [],
+    0,
+    { extra: 1 },
+    { rejected_records: -1 },
+    { rejected_records: 1.5 },
+    { quarantined_records: 0x100000000 },
+    { lost_records: '1' },
+    { last_rejected_event_id: '界'.repeat(65) },
+    { last_rejected_event_id: 42 },
+    { last_rejected_code: 'X'.repeat(33) },
+    { candidates_unavailable: 0 },
+  ]) {
+    invalid({ ...sync, diagnostics: bad });
+  }
+  for (const bad of [
+    { extra: 0 },
+    { quota_not_admitted: -1 },
+    { quota_not_admitted: '2' },
+    { quarantined_records: null },
+    { quarantined_records: 0x100000000 },
+  ]) {
+    invalid({ ...sync, nodes: [{ ...reported, ...bad }] });
+  }
+  invalid({ ...sync, extra: 1 });
+  invalid({ ...pair, diagnostics });
+});
+
+test('sync saves bounded diagnostics for the full roster and accepts a later report without them', async () => {
+  const { database } = ingestDatabase();
+  const query = database.query.bind(database);
+  const saved = [];
+  database.query = async (sql, params) => {
+    if (sql.includes('RETURNING last_seen_at')) {
+      saved.push([params[5] && JSON.parse(params[5]), JSON.parse(params[6])]);
+      return { rows: [{ last_seen_at: time }] };
+    }
+    return query(sql, params);
+  };
+  const gateway = iotGatewayHandler(() => database, env);
+  const nodes = Array.from({ length: 127 }, (_, i) => ({
+    ...reported,
+    lora_node_id: 2 + i,
+    seen_age_s: 0xffffffff,
+    rssi: -123.12345,
+    snr: -4.2,
+    status_flags: 255,
+    device_fingerprint: '7c98d70e',
+    ...nodeCounters,
+  }));
+  const fullSync = { ...sync, diagnostics, nodes };
+  assert.ok(Buffer.byteLength(JSON.stringify(fullSync)) > 16384);
+  assert.equal((await request(gateway, fullSync)).status, 200);
+  assert.equal((await request(gateway, sync)).status, 200);
+  assert.deepEqual(saved, [
+    [diagnostics, nodes.map(({ lora_node_id }) => ({ lora_node_id, ...nodeCounters }))],
+    [null, []],
+  ]);
+  const oversizedIngest = relay({ ...power, extra: 'x'.repeat(16400) });
+  assert.equal((await request(gateway, oversizedIngest)).status, 413);
+  assert.equal((await request(gateway, { ...sync, firmware: 'x'.repeat(16400) })).status, 413);
+});
+
+test('Gateway card projections include sync diagnostics for admins only', async () => {
+  const node_diagnostics = [{ lora_node_id: 2, ...nodeCounters }];
+  for (const role of ['admin', 'operator']) {
+    const database = {
+      async query(sql) {
+        if (!sql.includes('FROM meter_app.iot_gateways')) return { rows: [] };
+        assert.equal(sql.includes('diagnostics,node_diagnostics'), role === 'admin');
+        return {
+          rows: [
+            {
+              gateway_id: 'gateway_test',
+              ...(role === 'admin' ? { diagnostics, node_diagnostics } : {}),
+            },
+          ],
+        };
+      },
+    };
+    const [card] = await listGateways(database, { role, id: 'user_test' }, false);
+    assert.deepEqual(card.diagnostics, role === 'admin' ? diagnostics : undefined);
+    assert.deepEqual(card.node_diagnostics, role === 'admin' ? node_diagnostics : undefined);
+  }
 });

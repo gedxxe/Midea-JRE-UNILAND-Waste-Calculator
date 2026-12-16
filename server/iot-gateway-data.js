@@ -50,6 +50,7 @@ export async function listGateways(db, user, includeArchived) {
   const { rows: gateways } = await db.query(
     `SELECT gateway_id,display_name,location,active,
     archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz
+    ${user.role === 'admin' ? ',diagnostics,node_diagnostics' : ''}
     FROM meter_app.iot_gateways g WHERE ((g.owner_id=$1 AND ($3 OR g.archived_at IS NULL))
       OR ($2 AND g.active AND g.archived_at IS NULL AND EXISTS (
         SELECT 1 FROM meter_app.users u WHERE u.id=g.owner_id AND u.active AND u.role='admin'

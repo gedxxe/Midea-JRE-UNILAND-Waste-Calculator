@@ -95,7 +95,7 @@ Heartbeat is an authenticated `event_type: "heartbeat"` with schema version and 
 
 Ingest accepts up to 16 KiB and 120 authenticated attempts per minute per source. Event identity is device ID plus event ID. Identical canonical retries return 200, new accepted events return 201 and changed payloads reusing an ID return 409. Keep original payloads through retry and reboot. Only SHA-256 hashes of bearer keys are stored.
 
-## Gateway rollout and migration 018
+## Gateway rollout and migrations 018–019
 
 Stage the website with IOT_GATEWAY_ENABLED unset or set to 0. Confirm that Wi-Fi cards still ingest and
 display data in that configuration. Check that migration 017 is in place and rehearse migration 018
@@ -110,7 +110,7 @@ service window, plan an online migration before activating the feature. A lock t
 transaction and rolls back the migration. Check for conflicting activity before retrying through
 the runner, which tracks applied names and checksums.
 
-After commit, keep the flag off while verifying migration state and the Wi-Fi path. Enable the
+Apply additive migration 019 for sync diagnostics through the same runner before Gateway activation. After both migrations commit, keep the flag off while verifying migration state and the Wi-Fi path. Enable the
 flag only after approval and explicit Gateway and Client verification. To roll back after commit,
 turn the flag off and revert the website release if needed. Retain the additive schema and its
 ID-reservation trigger. Any removal of Gateway state requires a separate data-preservation decision.
