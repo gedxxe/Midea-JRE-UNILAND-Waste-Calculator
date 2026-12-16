@@ -94,3 +94,23 @@ Firmware should upload from a separate bounded task/queue, never block Modbus/RT
 Heartbeat is an authenticated `event_type: "heartbeat"` with schema version and the same device/meter/profile fields. Power heartbeat normally runs every 60 seconds, even without a meter sample. Normal live telemetry runs at most once per 600 seconds after acceptance. The authenticated heartbeat ACK can include `refresh_after_utc` for a power Read now request. Keep heartbeat receipts distinct from durable event acknowledgments.
 
 Ingest accepts up to 16 KiB and 120 authenticated attempts per minute per source. Event identity is device ID plus event ID. Identical canonical retries return 200, new accepted events return 201 and changed payloads reusing an ID return 409. Keep original payloads through retry and reboot. Only SHA-256 hashes of bearer keys are stored.
+
+## Gateway rollout and migration 018
+
+Stage the website with IOT_GATEWAY_ENABLED unset or set to 0. Confirm that Wi-Fi cards still ingest and
+display data in that configuration. Check that migration 017 is in place and rehearse migration 018
+on a populated synthetic registry. Measure the time spent holding the device-registry lock and
+check Wi-Fi ingest latency during the rehearsal before scheduling the production change.
+
+Apply the numbered migrations through the standard runner in a low-traffic window. Migration 018
+uses a five-second PostgreSQL `lock_timeout` for lock acquisition. Once acquired, the device
+registry lock can remain held through unique-index creation, the shared ID backfill and commit.
+During that interval, Wi-Fi ingest and card queries can queue. If the rehearsal exceeds the
+service window, plan an online migration before activating the feature. A lock timeout aborts the
+transaction and rolls back the migration. Check for conflicting activity before retrying through
+the runner, which tracks applied names and checksums.
+
+After commit, keep the flag off while verifying migration state and the Wi-Fi path. Enable the
+flag only after approval and explicit Gateway and Client verification. To roll back after commit,
+turn the flag off and revert the website release if needed. Retain the additive schema and its
+ID-reservation trigger. Any removal of Gateway state requires a separate data-preservation decision.

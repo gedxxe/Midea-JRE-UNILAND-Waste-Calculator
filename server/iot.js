@@ -24,6 +24,7 @@ import {
 } from './iot-gas.js';
 import {
   validateIotEvent,
+  IOT_MAX_FUTURE_MS,
   validateIotGasEvent,
   validateIotHeartbeat,
   iotIdentifier,
@@ -173,14 +174,17 @@ export async function acceptIotEvent(client, device, value, env, { gatewayId, wi
   const id = device.device_id;
   const gas = isIotGasProfile(device.meter_profile);
   if (gas && !gasEnabled(env)) return { status: 503, error: 'IOT_GAS_NOT_READY' };
+  const now = Date.now();
+  // Validate all fields before classifying a Gateway event as early.
+  const validationTime = gatewayId ? Infinity : now;
   let payload;
   try {
     payload =
       value?.event_type === 'heartbeat'
         ? validateIotHeartbeat(value)
         : gas
-          ? validateIotGasEvent(value)
-          : validateIotEvent(value);
+          ? validateIotGasEvent(value, validationTime)
+          : validateIotEvent(value, validationTime);
   } catch (error) {
     return {
       status: error instanceof HttpError ? error.status : 400,
@@ -193,6 +197,9 @@ export async function acceptIotEvent(client, device, value, env, { gatewayId, wi
     payload.meter_profile !== device.meter_profile
   )
     return { status: 403, error: 'DEVICE_BINDING_MISMATCH' };
+  // Event validators require scheduled_at and started_at to precede captured_at.
+  if (gatewayId && Date.parse(payload.captured_at) > now + IOT_MAX_FUTURE_MS)
+    return { status: 425, error: 'IOT_EVENT_TOO_EARLY' };
   const transportUpdate = gatewayId
     ? ",last_transport='lora',last_gateway_id=$2,last_lora_at=statement_timestamp()"
     : wifiTracking

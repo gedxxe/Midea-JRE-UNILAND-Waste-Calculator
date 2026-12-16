@@ -72,6 +72,7 @@ export function createIotReading({ request, opened, getUser }) {
     for (const {
       device,
       badge,
+      transport,
       contact,
       date,
       capture,
@@ -89,6 +90,19 @@ export function createIotReading({ request, opened, getUser }) {
           unknown: 'iotUnknown',
         }[status],
       );
+      transport.hidden = !gatewayReady || !device.last_transport;
+      if (!transport.hidden) {
+        const gateway = device.last_gateway_id;
+        const hasNode = gateway && gateway === device.lora_gateway_id && device.lora_node_id;
+        const label =
+          device.last_transport === 'wifi' ? 'iotWifi' : hasNode ? 'iotLoraViaNode' : 'iotLoraVia';
+        transport.textContent = t('iotLastTransport', {
+          transport: t(label, {
+            gateway: device.gateway_display_name || gateway,
+            node: device.lora_node_id,
+          }),
+        });
+      }
       if (contact)
         contact.textContent = !device.active
           ? t('iotRevoked')
@@ -534,6 +548,8 @@ export function createIotReading({ request, opened, getUser }) {
           const name = node('div');
           const chips = node('div', null, 'iot-chips');
           const badge = node('span', null, 'iot-presence');
+          const transport = node('span', null, 'iot-presence');
+          transport.hidden = true;
           const contact = node('p', null, 'iot-meta');
           const timestamp = d.latest_reading?.captured_at;
           const capture = timestamp && node('time', date(timestamp), 'iot-meta');
@@ -546,6 +562,7 @@ export function createIotReading({ request, opened, getUser }) {
           presenceBadges.push({
             device: d,
             badge,
+            transport,
             contact,
             date,
             capture,
@@ -564,25 +581,7 @@ export function createIotReading({ request, opened, getUser }) {
             ),
           );
           if (d.location) name.append(node('p', d.location, 'iot-meta'));
-          chips.append(badge);
-          if (gatewayReady && d.last_transport) {
-            const label =
-              d.last_transport === 'wifi'
-                ? 'iotWifi'
-                : d.last_gateway_id === d.lora_gateway_id && d.lora_node_id
-                  ? 'iotLoraViaNode'
-                  : 'iotLoraVia';
-            chips.append(
-              node(
-                'span',
-                t(label, {
-                  gateway: d.gateway_display_name || d.last_gateway_id,
-                  node: d.lora_node_id,
-                }),
-                'iot-presence',
-              ),
-            );
-          }
+          chips.append(badge, transport);
           if (d.archived_at) chips.append(node('span', t('iotRemoved'), 'iot-presence'));
           heading.append(name, chips);
           card.append(heading);

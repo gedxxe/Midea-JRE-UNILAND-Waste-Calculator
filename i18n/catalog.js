@@ -432,6 +432,11 @@ export const catalog = {
     '凭据文件已下载。',
     'Berkas kredensial diunduh.',
   ],
+  iotLastTransport: [
+    'Last accepted transport · {transport}',
+    '上次接收数据的传输方式 · {transport}',
+    'Jalur penerimaan terakhir · {transport}',
+  ],
   iotWifi: ['Wi-Fi', 'Wi-Fi', 'Wi-Fi'],
   iotLoraViaNode: [
     'LoRa via {gateway}, node {node}',

@@ -78,6 +78,53 @@ test('manual meter read has compact pending feedback and cannot be spammed from 
   await expect(page.locator('#iot-data')).toHaveText('');
 });
 
+test('an open meter panel repaints the last accepted transport on status refresh', async ({
+  page,
+}) => {
+  await setup(page);
+  const time = '2026-12-16T01:00:02Z';
+  await page.clock.install({ time: new Date(time) });
+  let statusPolls = 0;
+  await page.route('**/api/iot-readings?**', (route) => {
+    const statusOnly = new URL(route.request().url()).searchParams.has('status_only');
+    if (statusOnly) statusPolls++;
+    return route.fulfill({
+      json: {
+        enabled: true,
+        server_time: time,
+        connection: { gateway_ready: true },
+        devices: [
+          {
+            device_id: 'transport-card',
+            plant: 'JRE',
+            meter_id: 'meter-1',
+            meter_profile: 'fort',
+            active: true,
+            last_received_at: time,
+            last_transport: statusOnly && statusPolls === 1 ? 'lora' : 'wifi',
+            last_gateway_id: statusOnly ? 'gateway_test' : null,
+            lora_gateway_id: 'gateway_test',
+            lora_node_id: 2,
+            gateway_display_name: 'Test Gateway',
+          },
+        ],
+        readings: [],
+      },
+    });
+  });
+  await page.goto('/iot-power-meter-reading');
+  const dialog = page.locator('#iot-dialog');
+  await expect(dialog.getByText('Last accepted transport · Wi-Fi')).toBeVisible();
+  await page.locator('#iot-auto').check();
+  await page.clock.fastForward(61000);
+  await expect(
+    dialog.getByText('Last accepted transport · LoRa via Test Gateway, node 2'),
+  ).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(dialog.getByText('Last accepted transport · Wi-Fi')).toBeVisible();
+  expect(statusPolls).toBe(2);
+});
+
 test('Smart Meter Reading never fetches private telemetry before login', async ({ page }) => {
   await setup(page, { signedIn: false });
   let reads = 0;

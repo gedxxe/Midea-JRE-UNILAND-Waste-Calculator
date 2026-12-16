@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { audit, limit, lockUser, requireUser } from './auth.js';
 import { getPool, transaction } from './db.js';
 import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } from './http.js';
@@ -18,6 +19,12 @@ const unbind = (client, gateway, node) =>
     gateway.owner_id,
   ]);
 const bearerContext = (id) => 'gateway:' + id;
+const CANDIDATE_LIMIT = 16;
+
+function bearerMatches(bearer, digest) {
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return false;
+  return timingSafeEqual(Buffer.from(tokenHash(bearer), 'hex'), Buffer.from(digest, 'hex'));
+}
 
 function post(req, res) {
   if (req.method !== 'POST') {
@@ -56,8 +63,8 @@ async function sync(client, gateway, body) {
   const { rows: candidates } = await client.query(
     'SELECT ' +
       cardFields +
-      ' FROM meter_app.iot_devices d WHERE d.owner_id=$1 AND d.active AND d.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM meter_app.iot_gateway_bindings b WHERE b.device_id=d.device_id) ORDER BY d.device_id',
-    [gateway.owner_id],
+      ',count(*) OVER () > $2 AS truncated FROM meter_app.iot_devices d WHERE d.owner_id=$1 AND d.active AND d.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM meter_app.iot_gateway_bindings b WHERE b.device_id=d.device_id) ORDER BY d.created_at DESC, d.device_id LIMIT $2',
+    [gateway.owner_id, CANDIDATE_LIMIT],
   );
   return {
     status: 200,
@@ -67,7 +74,8 @@ async function sync(client, gateway, body) {
       ...item,
       device_fingerprint: deviceFingerprint(item.device_id),
     })),
-    candidates,
+    candidates: candidates.map(({ truncated, ...card }) => card),
+    candidates_truncated: candidates[0]?.truncated ?? false,
   };
 }
 
@@ -142,10 +150,10 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
       const {
         rows: [gateway],
       } = await client.query(
-        "SELECT g.gateway_id,g.owner_id FROM meter_app.iot_gateways g JOIN meter_app.users u ON u.id=g.owner_id WHERE g.gateway_id=$1 AND g.token_hash=$2 AND g.active AND g.archived_at IS NULL AND u.active AND u.role='admin' FOR UPDATE OF g FOR SHARE OF u",
-        [id, tokenHash(auth.slice(7))],
+        "SELECT g.gateway_id,g.owner_id,g.token_hash FROM meter_app.iot_gateways g JOIN meter_app.users u ON u.id=g.owner_id WHERE g.gateway_id=$1 AND g.active AND g.archived_at IS NULL AND u.active AND u.role='admin' FOR UPDATE OF g FOR SHARE OF u",
+        [id],
       );
-      if (!gateway) fail(401, 'GATEWAY_UNAUTHORIZED');
+      if (!bearerMatches(auth.slice(7), gateway?.token_hash)) fail(401, 'GATEWAY_UNAUTHORIZED');
       const {
         rows: [budget],
       } = await client.query(
@@ -168,7 +176,7 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
       }
     });
     const { status, ...body } = result;
-    if (status === 429) res.setHeader('Retry-After', '60');
+    if (status === 425 || status === 429) res.setHeader('Retry-After', '60');
     send(res, status, body);
   });
 }
@@ -267,7 +275,7 @@ export function iotGatewaysHandler(database = getPool, env = process.env) {
         }
         if (!current.active) fail(409, 'DEVICE_INACTIVE');
         const key = openIotCredential(env.AUTH_SECRET, bearerContext(id), token_sealed);
-        if (!key || tokenHash(key) !== token_hash) fail(409, 'CREDENTIAL_NOT_STORED');
+        if (!key || !bearerMatches(key, token_hash)) fail(409, 'CREDENTIAL_NOT_STORED');
         await audit(client, user.id, 'iot.gateway.credential_download', user.id);
         return { gateway, key };
       }
