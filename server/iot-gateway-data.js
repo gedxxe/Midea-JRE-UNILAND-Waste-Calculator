@@ -5,8 +5,21 @@ export const gatewayEnabled = (env) => env.IOT_GATEWAY_ENABLED === '1';
 
 export async function gatewayReady(db, env) {
   if (!gatewayEnabled(env)) return false;
-  return (await db.query("SELECT to_regclass('meter_app.iot_gateways') IS NOT NULL AS ready"))
-    .rows[0].ready;
+  const {
+    rows: [schema],
+  } = await db.query(`
+    SELECT to_regclass('meter_app.iot_gateways') IS NOT NULL
+      AND to_regclass('meter_app.iot_gateway_bindings') IS NOT NULL
+      AND to_regclass('meter_app.iot_source_identifiers') IS NOT NULL
+      AND to_regprocedure('meter_app.iot_unbind_gateway_node(text,integer,uuid)') IS NOT NULL
+      AND (SELECT count(*) = 5 FROM pg_catalog.pg_attribute
+        WHERE attrelid = to_regclass('meter_app.iot_devices') AND NOT attisdropped
+          AND attname IN ('location','last_transport','last_gateway_id','last_lora_at','last_wifi_at'))
+      AND (SELECT count(*) = 2 FROM pg_catalog.pg_attribute
+        WHERE attrelid = to_regclass('meter_app.iot_gateways') AND NOT attisdropped
+          AND attname IN ('diagnostics','node_diagnostics')) AS ready
+  `);
+  return schema.ready;
 }
 
 export const deviceFingerprint = (id) => crc32(id).toString(16).padStart(8, '0');

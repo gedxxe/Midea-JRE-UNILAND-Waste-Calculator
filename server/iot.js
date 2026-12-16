@@ -205,8 +205,10 @@ export async function acceptIotEvent(client, device, value, env, { gatewayId, wi
     : wifiTracking
       ? ",last_transport='wifi',last_wifi_at=statement_timestamp()"
       : '';
-  // Use the write time after acquiring the device lock for ordered transport receipts.
-  const receiptTime = transportUpdate ? 'statement_timestamp()' : 'now()';
+  // Legacy Wi-Fi heartbeats return the transaction clock. The transport columns
+  // independently use the write time after acquiring the device lock.
+  const legacyHeartbeat = !gatewayId && payload.event_type === 'heartbeat';
+  const receiptTime = transportUpdate && !legacyHeartbeat ? 'statement_timestamp()' : 'now()';
   const touch = async () =>
     (
       await client.query(

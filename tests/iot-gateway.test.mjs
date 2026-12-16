@@ -23,6 +23,26 @@ test('gateway flag off avoids gateway schema queries', async () => {
   assert.equal(await gatewayReady(oldDatabase, {}), false);
 });
 
+test('Gateway schema requires both diagnostics columns introduced in 019', async () => {
+  const existing = new Set();
+  const database = {
+    query(sql) {
+      assert.match(sql, /to_regclass\('meter_app\.iot_gateway_bindings'\)/);
+      assert.match(sql, /to_regclass\('meter_app\.iot_source_identifiers'\)/);
+      assert.match(
+        sql,
+        /count\(\*\) = 2 FROM pg_catalog\.pg_attribute[\s\S]*attname IN \('diagnostics','node_diagnostics'\)/,
+      );
+      return { rows: [{ ready: existing.size === 2 }] };
+    },
+  };
+  assert.equal(await gatewayReady(database, env), false);
+  existing.add('diagnostics');
+  assert.equal(await gatewayReady(database, env), false);
+  existing.add('node_diagnostics');
+  assert.equal(await gatewayReady(database, env), true);
+});
+
 const pair = { action: 'bind', device_id: 'dev_source', lora_node_id: 128, lora_credential: 'x' };
 const sync = {
   action: 'sync',
@@ -94,6 +114,7 @@ const env = {
   AUTH_SECRET: 'Synthetic key used only by this test',
 };
 const time = '2026-12-16T01:00:02Z';
+const writeTime = '2026-12-16T01:00:09Z';
 const device = { device_id: 'dev_source', meter_id: 'meter_1', meter_profile: 'fort' };
 const power = {
   schema_version: 1,
@@ -123,8 +144,9 @@ function ingestDatabase(card = device, { digest = tokenHash(bearer), hits = 1 } 
           rows = [{ gateway_id: 'gateway_test', owner_id: 'owner_test', token_hash: digest }];
       } else if (sql.startsWith('SELECT d.*')) rows = [card];
       else if (sql.includes('RETURNING hits')) rows = [{ hits }];
-      else if (sql.includes('RETURNING last_received_at')) rows = [{ last_received_at: time }];
-      else if (sql.startsWith('SELECT payload_hash')) {
+      else if (sql.includes('RETURNING last_received_at')) {
+        rows = [{ last_received_at: sql.includes('last_received_at=now()') ? time : writeTime }];
+      } else if (sql.startsWith('SELECT payload_hash')) {
         if (receipts.has(params[1])) rows = [{ payload_hash: receipts.get(params[1]) }];
       } else if (sql.startsWith('INSERT INTO meter_app.iot_readings')) {
         receipts.set(params[1], params[5]);
@@ -214,7 +236,7 @@ test('legacy Wi-Fi response bytes and statuses are unchanged with Gateway tracki
   }
   Date.now.mock.mockImplementation(() => Date.parse(time));
   for (const IOT_GATEWAY_ENABLED of ['0', '1']) {
-    const { database } = ingestDatabase();
+    const { database, calls } = ingestDatabase();
     const wifi = iotIngestHandler(() => database, { ...env, IOT_GATEWAY_ENABLED });
     const cases = [
       [power, 201, '{"event_id":"power_test","duplicate":false}'],
@@ -231,6 +253,12 @@ test('legacy Wi-Fi response bytes and statuses are unchanged with Gateway tracki
       assert.equal(status, expectedStatus);
       assert.equal(bytes, expectedBytes);
     }
+    const [heartbeatUpdate] = calls.findLast(([sql]) => sql.includes('RETURNING last_received_at'));
+    // origin/main uses the transaction clock even if the row lock delays the write.
+    assert.match(heartbeatUpdate, /SET last_received_at=now\(\)/);
+    if (IOT_GATEWAY_ENABLED === '1')
+      assert.match(heartbeatUpdate, /last_transport='wifi',last_wifi_at=statement_timestamp\(\)/);
+    else assert.doesNotMatch(heartbeatUpdate, /last_wifi_at/);
     const limited = ingestDatabase(device, { hits: 121 });
     const response = await request(
       iotIngestHandler(() => limited.database, { ...env, IOT_GATEWAY_ENABLED }),
@@ -345,13 +373,17 @@ test('sync diagnostics reject unknown keys and invalid lengths, types and ranges
   invalid({ ...pair, diagnostics });
 });
 
-test('sync saves bounded diagnostics for the full roster and accepts a later report without them', async () => {
+test('sync merges partial node counters, including explicit zeros and omitted fields', async () => {
   const { database } = ingestDatabase();
   const query = database.query.bind(database);
-  const saved = [];
+  let saved = [];
+  let lastDiagnostics;
   database.query = async (sql, params) => {
+    if (sql.startsWith('SELECT node_diagnostics')) return { rows: [{ node_diagnostics: saved }] };
     if (sql.includes('RETURNING last_seen_at')) {
-      saved.push([params[5] && JSON.parse(params[5]), JSON.parse(params[6])]);
+      assert.match(sql, /node_diagnostics=COALESCE\(\$7::json,node_diagnostics\)/);
+      lastDiagnostics = params[5] && JSON.parse(params[5]);
+      if (params[6] !== null) saved = JSON.parse(params[6]);
       return { rows: [{ last_seen_at: time }] };
     }
     return query(sql, params);
@@ -370,11 +402,17 @@ test('sync saves bounded diagnostics for the full roster and accepts a later rep
   const fullSync = { ...sync, diagnostics, nodes };
   assert.ok(Buffer.byteLength(JSON.stringify(fullSync)) > 16384);
   assert.equal((await request(gateway, fullSync)).status, 200);
+  const initial = nodes.map(({ lora_node_id }) => ({ lora_node_id, ...nodeCounters }));
+  assert.deepEqual(lastDiagnostics, diagnostics);
+  assert.deepEqual(saved, initial);
+  const partial = [
+    { ...reported, quota_not_admitted: 0 },
+    { ...reported, lora_node_id: 3 },
+  ];
+  assert.equal((await request(gateway, { ...sync, nodes: partial })).status, 200);
   assert.equal((await request(gateway, sync)).status, 200);
-  assert.deepEqual(saved, [
-    [diagnostics, nodes.map(({ lora_node_id }) => ({ lora_node_id, ...nodeCounters }))],
-    [null, []],
-  ]);
+  assert.equal(lastDiagnostics, null);
+  assert.deepEqual(saved, [{ ...initial[0], quota_not_admitted: 0 }, ...initial.slice(1)]);
   const oversizedIngest = relay({ ...power, extra: 'x'.repeat(16400) });
   assert.equal((await request(gateway, oversizedIngest)).status, 413);
   assert.equal((await request(gateway, { ...sync, firmware: 'x'.repeat(16400) })).status, 413);

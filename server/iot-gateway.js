@@ -44,20 +44,34 @@ async function requireGatewayFeature(db, env) {
 }
 
 async function sync(client, gateway, body) {
-  // Counters can arrive before a card is bound, so keep the Gateway's complete report.
-  const nodeDiagnostics = body.nodes
-    .map(({ lora_node_id, quota_not_admitted, quarantined_records }) => ({
-      lora_node_id,
-      quota_not_admitted,
-      quarantined_records,
-    }))
-    .filter(
-      (node) => node.quota_not_admitted !== undefined || node.quarantined_records !== undefined,
+  const counters = body.nodes.filter(
+    ({ quota_not_admitted, quarantined_records }) =>
+      quota_not_admitted !== undefined || quarantined_records !== undefined,
+  );
+  let nodeDiagnostics = null;
+  if (counters.length) {
+    // The authenticated Gateway row is already locked in this transaction.
+    const {
+      rows: [stored],
+    } = await client.query(
+      'SELECT node_diagnostics FROM meter_app.iot_gateways WHERE gateway_id=$1',
+      [gateway.gateway_id],
     );
+    const merged = new Map(stored.node_diagnostics.map((node) => [node.lora_node_id, node]));
+    for (const { lora_node_id, quota_not_admitted, quarantined_records } of counters) {
+      const node = { ...merged.get(lora_node_id), lora_node_id };
+      if (quota_not_admitted !== undefined) node.quota_not_admitted = quota_not_admitted;
+      if (quarantined_records !== undefined) node.quarantined_records = quarantined_records;
+      merged.set(lora_node_id, node);
+    }
+    nodeDiagnostics = JSON.stringify(
+      [...merged.values()].sort((a, b) => a.lora_node_id - b.lora_node_id),
+    );
+  }
   const {
     rows: [current],
   } = await client.query(
-    'UPDATE meter_app.iot_gateways SET last_seen_at=clock_timestamp(),firmware=$2,network_id=$3,region=$4,frequency_khz=$5,diagnostics=$6,node_diagnostics=$7 WHERE gateway_id=$1 RETURNING last_seen_at',
+    'UPDATE meter_app.iot_gateways SET last_seen_at=clock_timestamp(),firmware=$2,network_id=$3,region=$4,frequency_khz=$5,diagnostics=$6,node_diagnostics=COALESCE($7::json,node_diagnostics) WHERE gateway_id=$1 RETURNING last_seen_at',
     [
       gateway.gateway_id,
       body.firmware,
@@ -65,7 +79,7 @@ async function sync(client, gateway, body) {
       body.region,
       body.frequency_khz,
       body.diagnostics === undefined ? null : JSON.stringify(body.diagnostics),
-      JSON.stringify(nodeDiagnostics),
+      nodeDiagnostics,
     ],
   );
   await client.query(
