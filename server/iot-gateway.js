@@ -95,7 +95,7 @@ async function sync(client, gateway, body) {
   const { rows: candidates } = await client.query(
     'SELECT ' +
       cardFields +
-      ',count(*) OVER () > $2 AS truncated FROM meter_app.iot_devices d WHERE d.owner_id=$1 AND d.active AND d.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM meter_app.iot_gateway_bindings b WHERE b.device_id=d.device_id) ORDER BY d.created_at DESC, d.device_id LIMIT $2',
+      ',count(*) OVER () > $2 AS truncated FROM meter_app.iot_devices d WHERE d.owner_id=$1 AND d.active AND d.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM meter_app.iot_gateway_bindings b WHERE b.device_id=d.device_id) ORDER BY d.device_id LIMIT $2',
     [gateway.owner_id, CANDIDATE_LIMIT],
   );
   return {

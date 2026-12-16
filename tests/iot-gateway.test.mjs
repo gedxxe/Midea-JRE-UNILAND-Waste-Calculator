@@ -298,7 +298,7 @@ test('sync limits and orders candidates while bind also checks eligible cards ou
   database.query = async (sql, params) => {
     if (sql.includes('RETURNING last_seen_at')) return { rows: [{ last_seen_at: time }] };
     if (sql.includes('count(*) OVER ()')) {
-      assert.match(sql, /ORDER BY d\.created_at DESC,\s*d\.device_id LIMIT \$2/);
+      assert.match(sql, /ORDER BY d\.device_id LIMIT \$2/);
       assert.deepEqual(params, ['owner_test', 16]);
       return { rows: cards.map((card) => ({ ...card, truncated })) };
     }
