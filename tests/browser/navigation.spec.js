@@ -464,29 +464,33 @@ test('device presence is independent of readings, expires without refreshing and
     });
   });
   await page.goto('/iot-power-meter-reading');
+  // The presence badge carries data-state. The Gateway transport chip shares its style and
+  // stays hidden while Gateway support is off.
+  const presence = '.iot-presence[data-state]';
   const connected = page.locator('.iot-device-card').filter({ hasText: 'connected-node' });
-  await expect(connected.locator('.iot-presence')).toHaveText('Connected');
+  await expect(connected.locator(presence)).toHaveText('Connected');
+  await expect(connected.locator('.iot-presence:not([data-state])')).toBeHidden();
   await expect(connected).toContainText('No readings received yet.');
   await expect(connected.locator('.iot-reading')).toHaveCount(0);
   await page.clock.setSystemTime(new Date('2001-01-01T00:00:00Z'));
-  await expect(connected.locator('.iot-presence')).toHaveText('Connected');
+  await expect(connected.locator(presence)).toHaveText('Connected');
   await expect(
-    page.locator('.iot-device-card').filter({ hasText: 'unseen-node' }).locator('.iot-presence'),
+    page.locator('.iot-device-card').filter({ hasText: 'unseen-node' }).locator(presence),
   ).toHaveText('Unverified');
   await expect(
-    page.locator('.iot-device-card').filter({ hasText: 'disabled-node' }).locator('.iot-presence'),
+    page.locator('.iot-device-card').filter({ hasText: 'disabled-node' }).locator(presence),
   ).toHaveText('Disabled');
   await page.screenshot({ path: '.vercel/iot-presence-' + testInfo.project.name + '.png' });
   await page.clock.fastForward(181000);
-  await expect(connected.locator('.iot-presence')).toHaveText('Offline');
+  await expect(connected.locator(presence)).toHaveText('Offline');
   expect(reads).toBe(1);
   await page.locator('#iot-refresh').click();
-  await expect(connected.locator('.iot-presence')).toHaveText('Connected');
+  await expect(connected.locator(presence)).toHaveText('Connected');
   fail = true;
   await page.clock.fastForward(10010);
   await page.locator('#iot-refresh').click();
   await expect(page.locator('#iot-status')).toContainText('could not be loaded');
-  await expect(connected.locator('.iot-presence')).toHaveText('Unverified');
+  await expect(connected.locator(presence)).toHaveText('Unverified');
   await page.locator('[data-close-dialog="iot-dialog"]').click();
   await page.clock.fastForward(300000);
   await expect(page.locator('#iot-data')).toBeEmpty();
