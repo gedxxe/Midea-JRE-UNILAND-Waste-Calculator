@@ -2,6 +2,14 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.13.2-alpha - 2026-12-18
+
+- Keep queued periods on their original concurrency token when reloading the workspace. Show newly seeded observations as pending until their account write is acknowledged.
+- Keep stored Water, Air Compressor and additional electricity fields when an offline edit starts with a legacy copy that omitted the field collection.
+- Preserve a deliberately cleared gas endpoint when a matching historical shift is opened. Clearing JRE R32 in one unit keeps an existing observation in the other unit.
+- Keep electricity readings independent when start and end timestamps coincide, including while correcting shift times. Distinct matching observations still share readings.
+- Carry the original End readings into Start when advancing a daily period, even when Start is edited first and the dates temporarily coincide. Keep matching observations when correcting shift boundaries in either order.
+
 ## v0.13.1-alpha - 2026-12-18
 
 - Keep Before work and After work readings separate when their dates and times temporarily coincide. Clearing or re-entering gas stock affects the edited column while retaining the other column, R32 units and temperatures, and refill observations. Water and Air Compressor readings follow the same sharing rule. Distinct matching boundaries still share observations across reporting modes.

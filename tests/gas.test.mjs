@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
 import { utilityPeriods } from './fixtures/shift-utilities.mjs';
-import { seedUtilityReadings, shareUtilityEdits, utilityConflicts } from '../utility-periods.js';
+import {
+  projectGasPeriod,
+  seedUtilityReadings,
+  shareUtilityEdits,
+  utilityConflicts,
+} from '../utility-periods.js';
 import { mergePeriodEdits } from '../period-document.js';
 import { exportAllRawReadings } from '../raw-meter-export.js';
 import { buildExcelRow } from '../excel-row.js';
@@ -295,6 +300,7 @@ for (const [plant, kind, index] of [
     for (const [i, entry] of draft.gas.entries.entries()) {
       entry.refills = [{ before: { ...entry.start }, after: { ...entry.end } }];
       const expected = { ...structuredClone(entry), start: { ...entry.start, reading: '' } };
+      expected.start.cleared = true;
       entry.start.reading = '';
       const shared = shareUtilityEdits(periods, kind, [
         { kind: 'gas', index: i, side: 'start', field: 'reading' },
@@ -307,6 +313,57 @@ for (const [plant, kind, index] of [
       );
     }
   });
+
+test('a deliberately cleared gas observation survives restore and seeding from an older shift', () => {
+  for (const plant of ['JRE', 'UNILAND']) {
+    const [daily, archived, night] = utilityPeriods(plant);
+    const entry = daily.gas.entries[0];
+    entry.start.reading = '';
+    const [cleared] = shareUtilityEdits([daily], 'daily', [
+      { kind: 'gas', index: 0, side: 'start', field: 'reading' },
+    ]);
+    cleared.gas = restoreGasDraft(JSON.parse(JSON.stringify(cleared.gas)), plant);
+    const reopened = seedUtilityReadings([cleared, archived])[0];
+    assert.equal(reopened.gas.entries[0].start.reading, '');
+    assert.deepEqual(reopened.gas.entries[0].end, entry.end);
+    assert.equal(seedUtilityReadings([daily, archived])[0].gas.entries[0].start.reading, '80');
+    const moved = changeDraftPeriod(cleared, cleared.startDate, '2026-09-18');
+    assert.deepEqual(moved.gas.entries[0].start, { reading: '', temperature: '', cleared: true });
+    assert.ok(Number.isFinite(projectGasPeriod(daily, [archived, night]).values[0].kg));
+    assert.equal(projectGasPeriod(cleared, [archived, night]).values[0], null);
+  }
+});
+
+test('clearing a JRE R32 reading leaves a conflicting native-unit observation in the matching shift', () => {
+  const periods = utilityPeriods('JRE');
+  periods[1].gas.entries[3].end = kg('');
+  const untouched = periods[2].gas.entries[3].start;
+  const shared = shareUtilityEdits(periods, 'workingHours', [
+    { kind: 'gas', index: 3, side: 'end', field: 'reading' },
+  ]);
+  assert.deepEqual(shared[2].gas.entries[3].start, untouched);
+  assert.deepEqual(seedUtilityReadings(shared)[1].gas.entries[3].end, {
+    ...kg(''),
+    cleared: true,
+  });
+});
+
+test('an R32 level clear remains intentional when its unit changes and an archived shift still has a level', () => {
+  const periods = utilityPeriods('JRE');
+  periods[1].gas.entries[3].end.reading = '';
+  const shared = shareUtilityEdits(periods.slice(0, 2), 'workingHours', [
+    { kind: 'gas', index: 3, side: 'end', field: 'reading' },
+  ]);
+  shared[1].gas.entries[3].end.unit = 'kg';
+  const switched = shareUtilityEdits(shared, 'workingHours', [
+    { kind: 'gas', index: 3, side: 'end', field: 'unit' },
+  ]);
+  switched[1].gas = restoreGasDraft(switched[1].gas);
+  const point = seedUtilityReadings([...switched, periods[2]])[1].gas.entries[3].end;
+  assert.equal(point.reading, '');
+  assert.equal(point.temperature, '34');
+  assert.equal(point.unit, 'kg');
+});
 
 test('moving a daily endpoint onto the other endpoint does not duplicate its gas observations', () => {
   const [draft] = utilityPeriods('UNILAND');

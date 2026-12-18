@@ -337,8 +337,12 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
     for (const candidate of candidates) {
       if (candidate.plantKey !== draft.plantKey) continue;
       const opposite = side === 'start' ? 'end' : 'start';
+      // Only Start can carry the original End into a same-date draft.
       const sides =
-        coincident || candidate.startDate === candidate.endDate ? [side] : [side, opposite];
+        candidate.startDate === candidate.endDate ||
+        (coincident && (side === 'end' || candidate !== origin))
+          ? [side]
+          : [side, opposite];
       const match = sides.find((key) => date && candidate[key + 'Date'] === date);
       if (match) {
         source = { draft: candidate, side: match };

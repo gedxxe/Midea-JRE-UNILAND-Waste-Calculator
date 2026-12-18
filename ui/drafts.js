@@ -317,13 +317,10 @@ export function createDraftAutosave({
       if (identity !== epoch) return false;
       workspaceSaved = !!saved.workspace;
       accountAt = saved.workspace ? timestamp(saved.updated_at) : null;
-      updateReferences(saved.records);
-      const same =
-        saved.workspace &&
-        sameWorkspace(
-          restoreWorkspace(JSON.stringify({ ...saved.workspace, autosaveLayout: 1 })),
-          read(),
-        );
+      const queued = new Set(periods.map(periodKey));
+      updateReferences(saved.records?.filter(({ key }) => !queued.has(key)));
+      const restored = saved.workspace && restoreWorkspace(JSON.stringify(saved.workspace));
+      const same = restored && sameWorkspace({ ...restored, autosaveLayout: 1 }, read());
       if (dirty && !same && saved.version !== version) {
         conflict = true;
         status('draftConflict');
@@ -336,18 +333,19 @@ export function createDraftAutosave({
               key = periodKey(draft);
             if (key && (!dirty || !bases.has(key))) bases.set(key, structuredClone(draft));
           }
-      if (!dirty && saved.workspace) apply(restoreWorkspace(JSON.stringify(saved.workspace)));
+      if (!dirty && restored) apply(structuredClone(restored));
       if (!dirty && !saved.workspace && saved.version !== version) apply(null);
       // Matching active data does not acknowledge queued periods. Retry their original
       // token so the server verifies the whole batch before advancing it.
       if (!dirty || !periods.length) version = saved.version;
       ready = true;
-      if (same && !periods.length) dirty = false;
+      if (same && !periods.length && !navigationSeeds.size) dirty = false;
       if (
         saved.workspace &&
         (saved.workspace.autosaveLayout !== 1 ||
           !saved.workspace.workingHours ||
-          !saved.workspace.nightShifts)
+          !saved.workspace.nightShifts ||
+          (!dirty && !sameWorkspace({ ...restored, autosaveLayout: 1 }, read())))
       ) {
         dirty = true;
         firstDirty ||= performance.now();
@@ -756,6 +754,7 @@ export function createDraftAutosave({
         status('draftConflict');
         return;
       }
+      let appliedChanged = false;
       if (useRemote) {
         recoveryBroken = false;
         localOk = true;
@@ -763,7 +762,9 @@ export function createDraftAutosave({
         navigationSeeds.clear();
         replacements.clear();
         periodVersions.clear();
-        apply(saved.workspace ? restoreWorkspace(JSON.stringify(saved.workspace)) : null);
+        const restored = saved.workspace && restoreWorkspace(JSON.stringify(saved.workspace));
+        apply(restored ? structuredClone(restored) : null);
+        appliedChanged = restored && !sameWorkspace({ ...restored, autosaveLayout: 1 }, read());
       }
       if (!useRemote) {
         const local = read();
@@ -791,7 +792,7 @@ export function createDraftAutosave({
       accountAt = saved.workspace ? timestamp(saved.updated_at) : null;
       ready = true;
       conflict = false;
-      dirty = !useRemote;
+      dirty = !useRemote || Boolean(appliedChanged);
       firstDirty = performance.now();
       if (!dirty) lastSynced = raw();
       backup();

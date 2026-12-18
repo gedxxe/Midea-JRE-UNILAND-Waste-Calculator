@@ -149,8 +149,9 @@ function putPeriods(key, periods) {
       else delete existing[i][field];
     next.gas.entries.forEach((entry, index) => {
       for (const side of ['start', 'end']) {
-        Object.assign(existing[i].gas.entries[index][side], entry[side]);
-        if (entry[side].unit === undefined) delete existing[i].gas.entries[index][side].unit;
+        const point = existing[i].gas.entries[index][side];
+        Object.assign(point, entry[side]);
+        for (const field of ['cleared', 'unit']) if (!(field in entry[side])) delete point[field];
       }
     });
     existing[i].gas.version = next.gas.version;

@@ -89,6 +89,7 @@ async function harness(t, { tombstone = false, journal = false, journalUnchanged
     read: () => workspace,
     apply: (w) => {
       workspace = w || structuredClone(initial);
+      gates.onApply?.(workspace);
     },
     localSaved() {},
     request: async (_, options = {}) => {
@@ -130,6 +131,7 @@ async function harness(t, { tombstone = false, journal = false, journalUnchanged
         workspace: cloud,
         version: options.body && gates.invalidAck ? gates.invalidAck.version : version,
         updated_at: '2026-10-24T01:00:00Z',
+        records: options.body ? undefined : gates.remoteRecords,
       };
     },
   });
@@ -367,6 +369,60 @@ test('a content conflict without a version change remains explicit after reload'
   assert.equal(cloud().drafts.JRE.rows[0].start[0], '999');
 });
 
+test('account initialization writes newly seeded observations before confirming them', async (t) => {
+  const { autosave, gates, writes, cloud, status, reopen } = await harness(t);
+  gates.onApply = (workspace) => {
+    // Opening the reporting form can seed an observation from a matching shift.
+    workspace.drafts.JRE.rows[1].start[0] = '800.001';
+  };
+  gates.holdWrite = true;
+  reopen();
+  const saving = autosave.flushAll();
+  await tick();
+  assert.equal(writes[0]?.workspace.drafts.JRE.rows[1].start[0], '800.001');
+  assert.notEqual(status(), 'All changes saved to your account.');
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '');
+  gates.releaseWrite();
+  assert.equal(await saving, true);
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '800.001');
+});
+
+test('a workspace reload cannot replace the concurrency token of a queued period', async (t) => {
+  const { autosave, gates, recovery, writes } = await harness(t);
+  const key = 'JRE:daily:2026-10-03:2026-10-04';
+  const saved = recovery();
+  saved.tabRecovery.pending = true;
+  saved.tabRecovery.pendingPeriods = [structuredClone(saved.drafts.JRE)];
+  saved.tabRecovery.pendingPeriods[0].rows[0].start[0] = '777';
+  saved.tabRecovery.periodVersions = [[key, 4]];
+  sessionStorage.setItem(
+    STORAGE_KEY + '_b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+    JSON.stringify(saved),
+  );
+  gates.remoteRecords = [{ key, version: 5 }];
+  gates.failWrites = true;
+  autosave.reset({ id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352' });
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(writes.at(-1)?.periodVersions[key], 4);
+  assert.equal(recovery().tabRecovery.periodVersions.find(([k]) => k === key)?.[1], 4);
+});
+
+test('loading the account copy does not acknowledge values seeded while applying it', async (t) => {
+  const { autosave, cloud, advanceVersion, click, gates, status, writes } = await harness(t);
+  cloud().drafts.JRE.rows[0].start[0] = '999';
+  advanceVersion(2);
+  assert.equal(await autosave.verify(), false);
+  gates.onApply = (workspace) => (workspace.drafts.JRE.rows[1].start[0] = '840');
+  gates.holdWrite = true;
+  click('draft-load-cloud');
+  await tick();
+  assert.equal(writes.at(-1)?.workspace.drafts.JRE.rows[1].start[0], '840');
+  assert.notEqual(status(), 'All changes saved to your account.');
+  gates.releaseWrite();
+  await tick();
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '840');
+});
+
 test('first edit of an unobserved period preserves stored fields absent from the local form', async (t) => {
   const { autosave, read, gates, writes } = await harness(t);
   const stored = structuredClone(read().drafts.JRE);
@@ -506,4 +562,33 @@ test('an acknowledged write cannot adopt edits typed while that request was in f
   assert.equal(base.rows[0].end[0], '120');
   assert.equal(read().drafts.JRE.rows[0].end[0], '130');
   assert.equal(autosave.pending(), true);
+});
+
+test('a late acknowledgment leaves the latest raw edits pending across both factories and all modes', async (t) => {
+  const { autosave, read, cloud, gates, writes, recovery, status } = await harness(t);
+  const setReadings = (value) => {
+    for (const collection of ['drafts', 'workingHours', 'nightShifts'])
+      for (const draft of Object.values(read()[collection])) draft.rows[0].end[0] = value;
+    autosave.changed();
+    return structuredClone(read());
+  };
+  const first = setReadings('00120,500');
+  gates.holdWrite = true;
+  const pending = autosave.flush();
+  await tick();
+  assert.deepEqual(writes[0].workspace, first);
+  const latest = setReadings('00130.050');
+  gates.holdWrite = false;
+  gates.releaseWrite();
+  assert.equal(await pending, false);
+  assert.deepEqual(cloud(), first);
+  assert.deepEqual(read(), latest);
+  assert.deepEqual(recovery().drafts, latest.drafts);
+  assert.deepEqual(recovery().workingHours, latest.workingHours);
+  assert.deepEqual(recovery().nightShifts, latest.nightShifts);
+  assert.equal(recovery().tabRecovery.pending, true);
+  assert.notEqual(status(), 'All changes saved to your account.');
+  assert.equal(await autosave.flushAll(), true);
+  assert.deepEqual(writes[1].workspace, latest);
+  assert.deepEqual(cloud(), latest);
 });

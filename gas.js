@@ -122,6 +122,7 @@ export function restoreGasDraft(input, plant = 'JRE') {
     return {
       reading: value.reading,
       temperature: value.temperature,
+      ...(value.cleared === true && !value.reading.trim() ? { cleared: true } : {}),
       ...(plant === 'JRE' && index === 3
         ? { unit: value.unit ?? 'mm' }
         : value.unit === 'mm'

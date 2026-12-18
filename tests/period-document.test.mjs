@@ -2,6 +2,42 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mergePeriodEdits } from '../period-document.js';
 
+test('offline edits to newly present optional observations retain stored cells missing from the seed', () => {
+  const stored = {
+    water: { start: '', end: '42.00' },
+    airCompressor: { start: '', end: '350,000' },
+    additionalReadings: [
+      { start: '', end: '80.0' },
+      { start: '', end: '' },
+      { start: '', end: '' },
+      { start: '', end: '' },
+    ],
+  };
+  const edited = {
+    water: { start: '30.000', end: '' },
+    airCompressor: { start: '320', end: '' },
+    additionalReadings: [
+      { start: '75', end: '' },
+      { start: '', end: '' },
+      { start: '', end: '' },
+      { start: '', end: '' },
+    ],
+  };
+  assert.deepEqual(mergePeriodEdits(stored, {}, edited), {
+    water: { start: '30.000', end: '42.00' },
+    airCompressor: { start: '320', end: '350,000' },
+    additionalReadings: [{ start: '75', end: '80.0' }, ...edited.additionalReadings.slice(1)],
+  });
+  assert.throws(
+    () => mergePeriodEdits({ water: { start: '31', end: '' } }, {}, edited),
+    /DRAFT_CONFLICT/,
+  );
+  assert.equal(
+    mergePeriodEdits(stored, stored, { ...stored, water: { start: '', end: '' } }).water.end,
+    '',
+  );
+});
+
 test('rejects concurrent refill list edits rather than dropping or mixing events by index', () => {
   const event = (reading) => ({
     before: { reading, temperature: '' },
