@@ -57,6 +57,16 @@ export function workPeriodTitle(draft) {
 export function observationTime(draft, side) {
   return isWorkingHours(draft) ? draft[side + 'Time'] : '08:00';
 }
+export function observationStamp(draft, side) {
+  const date = draft[side + 'Date'],
+    time = observationTime(draft, side);
+  return validDate(date) && validTime(time) ? [draft.plantKey, date, time].join('|') : null;
+}
+// A timestamp shared by both columns cannot identify either observation.
+export function sharedObservationStamp(draft, side) {
+  const time = observationStamp(draft, side);
+  return time === observationStamp(draft, side === 'start' ? 'end' : 'start') ? null : time;
+}
 export function observationLabel(draft, side) {
   return (
     (draft[side + 'Date'] || '-') +

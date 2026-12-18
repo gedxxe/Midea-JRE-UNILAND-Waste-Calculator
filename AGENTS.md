@@ -6,6 +6,8 @@ Start with [agentic/README.md](agentic/README.md): roles (Claude auditor/coordin
 
 ## Purpose and current state
 
+- Fixed in v0.13.2-alpha: a workspace read cannot replace the saved concurrency token of a queued period. Opening or choosing the account copy leaves newly seeded observations pending until their write is acknowledged. Offline edits to optional Water, Air Compressor and additional electricity fields preserve stored observations absent from older drafts. Electricity sharing and shift moves keep coincident columns independent. A cleared gas endpoint persists as an intentional blank when an older matching period is opened. A clear preserves conflicting JRE R32 observations recorded in another unit.
+
 - Fixed in v0.13.1-alpha: gas, Water and Air Compressor sharing requires a timestamp that identifies a single column in each draft. When Before work and After work have the same timestamp, editing or clearing one column keeps the other independent. Date moves do not copy an observation into both columns. Distinct matching boundaries across periods still share raw readings, including native gas units and temperature. Refills remain period-owned. Divergent edits to the same refill list trigger the existing autosave conflict instead of replacing events or merging them by position.
 - Owner request 2026-12-16, v0.13.0-alpha: implement sections 3–5 of the [LoraExperimental v0.2.0 contract](docs/iot/WEBSITE_CONTRACT_V0_2_0.md). One Power or Flow meter card keeps its identity on Wi-Fi and LoRa, with location, transport and receipt times. Gateways bind only to the same owner's cards. Both paths share event deduplication. Keep Gateway and LoRa download material sealed and owner-only. Operators can monitor the active shared fleet. Migration 018 and `IOT_GATEWAY_ENABLED=1` require separate production approval.
 
@@ -79,7 +81,7 @@ Start with [agentic/README.md](agentic/README.md): roles (Claude auditor/coordin
 
 Build a lightweight daily energy reporting website for Midea JRE and UNILAND. Operators enter cumulative readings in a table, review consumption, and copy factory reports or Excel worksheet rows. This is an alpha reporting tool, not a control system or certified industrial product.
 
-Current development milestone: v0.13.1-alpha in package.json. Preserved baseline: v0.1.0-alpha at 8e5bb21aa97344dff5d1c29826f71566b6f870f2. The old package value 2.0.0 was not a tracked stable release. Read CHANGELOG.md and git status before editing; do not assume work in progress is disposable.
+Current development milestone: v0.13.2-alpha in package.json. Preserved baseline: v0.1.0-alpha at 8e5bb21aa97344dff5d1c29826f71566b6f870f2. The old package value 2.0.0 was not a tracked stable release. Read CHANGELOG.md and git status before editing; do not assume work in progress is disposable.
 
 - v0.11.53 follow-up: keep website provisioning suggestions aligned with the reference firmware's currently selectable profiles. Use `schneider-pm5100-dr` for new PM5110 D+R sources; `schneider-pm5100` is legacy Delivered-only and remains only for existing records. Heartbeat can keep a source Connected while live telemetry is gated by an exact selected-profile/uplink-binding match. Source device_id, meter_id and meter_profile are immutable; migrate to D+R using a new unique device_id and newly provisioned key/header, never by relabeling historical readings.
 

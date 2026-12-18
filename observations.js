@@ -1,5 +1,5 @@
-import { observationTime, validTime, periodKind } from './reading-period.js';
-import { validDate, scaledReading } from './numbers.js';
+import { observationTime, sharedObservationStamp as point, periodKind } from './reading-period.js';
+import { scaledReading } from './numbers.js';
 import { emptyAdditionalReadings } from './additional-readings.js';
 import {
   activeMeterCoordinates,
@@ -8,10 +8,6 @@ import {
   remapMeterDraft,
 } from './meter-config.js';
 
-const point = (draft, side) =>
-  validDate(draft[side + 'Date']) && validTime(observationTime(draft, side))
-    ? draft.plantKey + '|' + draft[side + 'Date'] + '|' + observationTime(draft, side)
-    : null;
 const identity = (value) =>
   scaledReading(value) === null ? value.trim() : scaledReading(value).toString();
 function coordinates(draft, lookup) {

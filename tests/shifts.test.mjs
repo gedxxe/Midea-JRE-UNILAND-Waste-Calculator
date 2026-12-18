@@ -21,7 +21,46 @@ import { graphRecords } from '../graph-data.js';
 import { workMinutes, graphPeriodText, reportLinkKey } from '../reading-period.js';
 import { exportRawReading } from '../raw-export.js';
 import { parseReading } from '../importer.js';
+import { seedElectricity, shareElectricityEdits } from '../observations.js';
 const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
+
+for (const plant of ['JRE', 'UNILAND'])
+  for (const [mode, make] of [
+    ['daily', createDraft],
+    ['workingHours', createWorkingHoursDraft],
+    ['nightShift', createNightShiftDraft],
+  ])
+    test(`${plant} ${mode} keeps coincident electricity columns independent`, () => {
+      const date = '2026-09-16';
+      const draft = make(plant, date, mode === 'daily' ? date : '08:00');
+      draft.endDate = date;
+      if (mode !== 'daily') draft.endTime = draft.startTime;
+      draft.rows[0].end[0] = '123.400';
+      const fields = [{ ri: 0, mi: 0, side: 'start' }];
+      for (const value of ['', '100.200']) {
+        draft.rows[0].start[0] = value;
+        const [shared] = shareElectricityEdits([draft], mode, fields);
+        assert.deepEqual(shared.rows[0], draft.rows[0]);
+        assert.deepEqual(seedElectricity([shared])[0].rows[0], draft.rows[0]);
+      }
+    });
+
+test('temporarily equal shift times do not copy electricity into both columns or hide the original reading', () => {
+  const { day, night } = pair('UNILAND');
+  const temporary = changeShiftPair(day, night, 'workingHours', day.startDate, '17:00', '17:00');
+  assert.equal(temporary.day.rows[0].start[0], '');
+  assert.equal(temporary.day.rows[0].end[0], day.rows[0].end[0]);
+  const corrected = changeShiftPair(
+    temporary.day,
+    temporary.night,
+    'workingHours',
+    day.startDate,
+    '16:00',
+    '17:00',
+    [day, night],
+  );
+  assert.equal(corrected.day.rows[0].end[0], day.rows[0].end[0]);
+});
 function pair(plant = 'JRE') {
   const day = {
     ...createWorkingHoursDraft(plant, '2026-09-16'),

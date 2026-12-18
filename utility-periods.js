@@ -1,5 +1,10 @@
-import { observationTime, periodKind, validTime } from './reading-period.js';
-import { validDate, scaledReading, dayDiff } from './numbers.js';
+import {
+  observationTime,
+  observationStamp as stamp,
+  sharedObservationStamp as sharedStamp,
+  periodKind,
+} from './reading-period.js';
+import { scaledReading, dayDiff } from './numbers.js';
 import {
   gasPoint,
   gasPointUnit,
@@ -16,15 +21,6 @@ export const hasUtilityData = (d) =>
   d.gas.entries.some((e) => e.enabled || e.refills.length || hasPoint(e.start) || hasPoint(e.end));
 const sides = ['start', 'end'];
 const flowFields = ['water', 'airCompressor'];
-const stamp = (d, side) =>
-  validDate(d[side + 'Date']) && validTime(observationTime(d, side))
-    ? [d.plantKey, d[side + 'Date'], observationTime(d, side)].join('|')
-    : null;
-// A timestamp shared by both columns cannot identify either observation.
-const sharedStamp = (draft, side) => {
-  const time = stamp(draft, side);
-  return time === stamp(draft, side === 'start' ? 'end' : 'start') ? null : time;
-};
 const numeric = (value, temperature = false) => {
   const text = value.trim();
   if (temperature && /^[+-]?\d+(?:[.,]\d{1,6})?$/.test(text))
@@ -38,6 +34,10 @@ const pointId = (p) =>
     p.unit === 'kg' ? '' : numeric(p.temperature, true),
   ]);
 const hasPoint = (p) => Boolean(p?.reading.trim() || (p?.unit !== 'kg' && p?.temperature.trim()));
+function rememberGasClear(point) {
+  if (point.reading.trim()) delete point.cleared;
+  else point.cleared = true;
+}
 const legacyWater = (d) => !d.water && Boolean(d.utilities[4].value.trim());
 
 // A complete, unambiguous shift partition can supply a daily gas balance without
@@ -69,6 +69,7 @@ export function projectGasPeriod(target, periods) {
   if (cursor !== end || chain.length !== candidates.length) return null;
   const values = gasCalibration(target.plantKey).gases.map((gas, index) => {
     const own = target.gas.entries[index];
+    if (own.start.cleared || own.end.cleared) return null;
     if (!own.enabled && target.utilities[gas.utilityIndex].value.trim()) return null;
     const entries = chain.map((d) => d.gas.entries[index]);
     if (
@@ -119,7 +120,7 @@ export function seedUtilityReadings(periods, targets = periods) {
           if (new Set(values.map((v) => numeric(v))).size === 1) target[field][side] = values[0];
         }
       target.gas.entries.forEach((entry, index) => {
-        if (hasPoint(entry[side])) return;
+        if (entry[side].cleared || hasPoint(entry[side])) return;
         const points = sources
           .filter((s) => s.draft.gas.entries[index].enabled)
           .map((s) =>
@@ -139,6 +140,8 @@ export function shareUtilityEdits(periods, kind, edits) {
   if (!source) return next;
   for (const edit of edits) {
     if (!sides.includes(edit.side)) continue;
+    const gasEdit = edit.kind === 'gas' && ['reading', 'temperature'].includes(edit.field);
+    if (gasEdit) rememberGasClear(source.gas.entries[edit.index][edit.side]);
     for (const { draft: target, side } of matches(next, source, edit.side)) {
       if (
         flowFields.includes(edit.kind) &&
@@ -154,7 +157,7 @@ export function shareUtilityEdits(periods, kind, edits) {
         if (
           hasPoint(to) &&
           (edit.field === 'unit' ||
-            (gasPointUnit(from) !== gasPointUnit(to) && edit.field !== 'reading'))
+            (gasPointUnit(from) !== gasPointUnit(to) && (edit.field !== 'reading' || from.cleared)))
         )
           continue;
         if (edit.field === 'unit' || gasPointUnit(from) !== gasPointUnit(to))
@@ -164,7 +167,10 @@ export function shareUtilityEdits(periods, kind, edits) {
             source.plantKey,
             edit.index,
           );
-        else to[edit.field] = from[edit.field];
+        else {
+          to[edit.field] = from[edit.field];
+          rememberGasClear(to);
+        }
       }
     }
   }
@@ -274,7 +280,7 @@ export function moveUtilityPeriod(target, previous, sources) {
     target.gas.entries.forEach((entry, i) => {
       const points = candidates
         .map((s) => ({ s, p: s.draft.gas.entries[i][s.side] }))
-        .filter(({ s, p }) => (ambiguous && s.draft === previous) || hasPoint(p));
+        .filter(({ s, p }) => (ambiguous && s.draft === previous) || p.cleared || hasPoint(p));
       const own = points.find(({ s }) => s.draft === previous);
       entry[side] = own
         ? copyGasPoint(own.p, own.s.draft.gas, own.s.draft.plantKey, i)

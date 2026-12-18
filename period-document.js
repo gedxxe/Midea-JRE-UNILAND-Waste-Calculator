@@ -4,6 +4,7 @@ import { meterConfigForDraft, remapMeterDraft } from './meter-config.js';
 import { validDate } from './numbers.js';
 import { sameWorkspace } from './storage.js';
 import { gasPointUnit, syncGasVersion } from './gas.js';
+import { emptyAdditionalReadings } from './additional-readings.js';
 // Preserve stored fields that have not been explicitly edited after navigation.
 export function mergePeriodEdits(stored, seed, edited, lookup) {
   if (sameWorkspace(seed, edited)) return structuredClone(stored);
@@ -64,11 +65,18 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
         !sameWorkspace(stored.refills, edited.refills)
       )
         throw Error('DRAFT_CONFLICT');
-      result[key] = mergePeriodEdits(stored[key], seed[key], edited[key]);
+      let baseline = seed[key];
+      // Legacy drafts may omit the entire optional observation collection.
+      if (baseline === undefined) {
+        if (key === 'water' || key === 'airCompressor') baseline = { start: '', end: '' };
+        if (key === 'additionalReadings') baseline = emptyAdditionalReadings();
+      }
+      result[key] = mergePeriodEdits(stored[key], baseline, edited[key]);
     }
     if (point) {
       if (edited.unit === undefined) delete result.unit;
       else result.unit = edited.unit;
+      if (result.reading.trim()) delete result.cleared;
     }
     if (result.gas && result.plantKey) syncGasVersion(result.gas, result.plantKey);
     return result;

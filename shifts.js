@@ -1,17 +1,20 @@
 import { moveUtilityPeriod, seedUtilityReadings, utilityConflicts } from './utility-periods.js';
 import { createWorkingHoursDraft, createNightShiftDraft } from './engine.js';
-import { isNightShift, workPeriodError, validTime } from './reading-period.js';
+import {
+  isNightShift,
+  observationStamp,
+  sharedObservationStamp,
+  workPeriodError,
+} from './reading-period.js';
 import { shiftDate, scaledReading } from './numbers.js';
 import { emptyAdditionalReadings } from './additional-readings.js';
 import { matchingElectricityFields } from './observations.js';
 import { meterConfigForDraft, remapMeterDraft } from './meter-config.js';
 
-const samePoint = (a, side, b, key) =>
-  a.plantKey === b.plantKey &&
-  Boolean(a[side + 'Date']) &&
-  validTime(a[side + 'Time']) &&
-  a[side + 'Date'] === b[key + 'Date'] &&
-  a[side + 'Time'] === b[key + 'Time'];
+const samePoint = (a, side, b, key) => {
+  const stamp = sharedObservationStamp(a, side);
+  return Boolean(stamp && stamp === sharedObservationStamp(b, key));
+};
 function copyPoint(target, side, source, key, lookup) {
   for (const [from, to] of matchingElectricityFields(source, target, lookup)) {
     const value = source.rows[from.ri][key][from.mi];
@@ -85,8 +88,14 @@ export function changeShiftPair(day, night, kind, date, startTime, endTime, orig
           break;
         }
       }
-      if (!found && !previous[side + 'Date'] && previous[side + 'Time'] === target[side + 'Time'])
-        copyPoint(target, side, previous, side, lookup);
+      if (!found) {
+        const stamp = observationStamp(target, side);
+        if (
+          (stamp && stamp === observationStamp(previous, side)) ||
+          (!previous[side + 'Date'] && previous[side + 'Time'] === target[side + 'Time'])
+        )
+          copyPoint(target, side, previous, side, lookup);
+      }
     }
     moveUtilityPeriod(target, previous, [day, night, ...origin]);
     if (

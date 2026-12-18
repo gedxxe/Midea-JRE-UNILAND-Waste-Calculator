@@ -177,11 +177,11 @@ async function setupR32(
       workspace.nightShifts.JRE.gas.entries[3].end.reading = '798';
     }
   }
-  prepare?.(workspace);
+  const archived = prepare?.(workspace) ?? [];
   const legacyReadings = structuredClone(workspace),
     errors = [];
   const periods = new Map(
-    workspaceDrafts(workspace).map((d) => [
+    [...workspaceDrafts(workspace), ...archived].map((d) => [
       periodKey(d),
       { draft: structuredClone(d), version: 1 },
     ]),
@@ -262,6 +262,45 @@ async function setupR32(
     writes: () => writes,
   };
 }
+
+for (const plant of ['JRE', 'UNILAND'])
+  test(`${plant} a cleared gas observation survives loading an older matching shift and reloading`, async ({
+    page,
+  }) => {
+    const model = await setupR32(page, {
+      prepare(workspace) {
+        const archived = structuredClone(workspace.workingHours[plant]);
+        archived.gas.entries[0].start.reading = '62.00';
+        const day = workspace.workingHours[plant],
+          night = workspace.nightShifts[plant];
+        day.startDate = day.endDate = night.startDate = '2026-10-25';
+        night.endDate = '2026-10-26';
+        return [archived];
+      },
+    });
+    const start = page.locator('[data-gas="LPG"] [data-gas-point="start"]');
+    await page.locator(`[data-plant="${plant}"]`).click();
+    await expect(start).toHaveValue('60');
+    await start.fill('');
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('#save-status')).toContainText('All changes saved');
+    expect(model.workspace().drafts[plant].gas.entries[0].start.reading).toBe('');
+
+    await page.locator('#reading-mode').selectOption('workingHours');
+    await page.locator('#work-date').fill('2026-10-27');
+    await expect(page.locator('#work-date')).toHaveValue('2026-10-27');
+    await expect(start).toHaveValue('62.00');
+    await page.locator('#reading-mode').selectOption('daily');
+    await expect(start).toHaveValue('');
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('#save-status')).toContainText('All changes saved');
+    await page.reload();
+    await page.locator(`[data-plant="${plant}"]`).click();
+    await expect(start).toHaveValue('');
+    expect(model.workspace().workingHours[plant].gas.entries[0].start.reading).toBe('62.00');
+    expect(model.reports()).toBe(0);
+    expect(model.errors).toEqual([]);
+  });
 
 for (const [plant, mode, collection, coincident] of [
   ['UNILAND', 'daily', 'drafts', true],
@@ -346,7 +385,7 @@ for (const [plant, mode, collection, coincident] of [
     await expect(page.locator('#save-status')).toContainText('All changes saved');
     for (const [index, [, start, end]] of entries.entries()) {
       const saved = model.workspace()[collection][plant].gas.entries[index];
-      expect(saved.start).toEqual({ ...start, reading: '', temperature: '' });
+      expect(saved.start).toEqual({ ...start, reading: '', temperature: '', cleared: true });
       expect(saved.end).toEqual(end);
     }
     expect(model.workspace()[collection][plant].gas.entries[3].refills).toEqual([
