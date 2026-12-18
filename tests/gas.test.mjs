@@ -280,6 +280,50 @@ test('unit-aware shared observations preserve matching points, detect conflicts 
   assert.deepEqual(mergePeriodEdits(mm('', ''), seed, edited), edited);
 });
 
+for (const [plant, kind, index] of [
+  ['UNILAND', 'daily', 0],
+  ['UNILAND', 'workingHours', 1],
+  ['UNILAND', 'nightShift', 2],
+  ['JRE', 'daily', 0],
+])
+  test(`${plant} ${kind} coincident endpoints keep independent gas observations`, () => {
+    const periods = utilityPeriods(plant);
+    const draft = periods[index];
+    draft.endDate = draft.startDate;
+    draft.endTime = draft.startTime;
+    if (plant === 'JRE') draft.gas.entries[3].start = kg('1500.125');
+    for (const [i, entry] of draft.gas.entries.entries()) {
+      entry.refills = [{ before: { ...entry.start }, after: { ...entry.end } }];
+      const expected = { ...structuredClone(entry), start: { ...entry.start, reading: '' } };
+      entry.start.reading = '';
+      const shared = shareUtilityEdits(periods, kind, [
+        { kind: 'gas', index: i, side: 'start', field: 'reading' },
+      ]);
+      assert.deepEqual(shared[index].gas.entries[i], expected);
+      assert.deepEqual(seedUtilityReadings(shared)[index].gas.entries[i], expected);
+      assert.deepEqual(
+        shared.filter((_, j) => j !== index),
+        periods.filter((_, j) => j !== index),
+      );
+    }
+  });
+
+test('moving a daily endpoint onto the other endpoint does not duplicate its gas observations', () => {
+  const [draft] = utilityPeriods('UNILAND');
+  const next = changeDraftPeriod(draft, draft.startDate, draft.startDate);
+  for (const [index, entry] of next.gas.entries.entries()) {
+    assert.deepEqual(entry.start, draft.gas.entries[index].start);
+    assert.deepEqual(entry.end, gasPoint(undefined, 'UNILAND'));
+  }
+  assert.deepEqual(next.water, { start: draft.water.start, end: '' });
+  assert.deepEqual(next.rows[0].start, draft.rows[0].start);
+  assert.ok(next.rows[0].end.every((value) => value === ''));
+  const sameEnd = changeDraftPeriod(draft, draft.endDate, draft.endDate);
+  const moved = changeDraftPeriod(sameEnd, draft.endDate, '2026-09-18', draft);
+  for (const [index, entry] of moved.gas.entries.entries())
+    assert.deepEqual(entry.start, draft.gas.entries[index].end);
+});
+
 test('R32 kg survives backup, snapshots, raw sharing and Excel without temperature conversion', () => {
   const d = exampleDraft('JRE');
   d.gas.entries[3] = kgEntry('1500.125', '1200.025');

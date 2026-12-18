@@ -55,9 +55,17 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
     !Array.isArray(edited)
   ) {
     const result = structuredClone(stored);
-    for (const key of Object.keys(edited))
-      if (!sameWorkspace(seed[key], edited[key]))
-        result[key] = mergePeriodEdits(stored[key], seed[key], edited[key]);
+    for (const key of Object.keys(edited)) {
+      if (sameWorkspace(seed[key], edited[key])) continue;
+      // Refill positions can change during a concurrent edit.
+      if (
+        key === 'refills' &&
+        !sameWorkspace(stored.refills, seed.refills) &&
+        !sameWorkspace(stored.refills, edited.refills)
+      )
+        throw Error('DRAFT_CONFLICT');
+      result[key] = mergePeriodEdits(stored[key], seed[key], edited[key]);
+    }
     if (point) {
       if (edited.unit === undefined) delete result.unit;
       else result.unit = edited.unit;
@@ -88,7 +96,6 @@ export function emptyPeriodBaseline(draft, lookup) {
   );
 }
 
-// Called only for an explicit edit. Viewing or restoring a draft uses its original version.
 export function prepareMeterDraftEdit(draft, catalog) {
   const time = observationTime(draft, 'start');
   if (!validDate(draft.startDate) || !validTime(time)) return { draft, changed: false };

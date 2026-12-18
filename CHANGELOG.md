@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.13.1-alpha - 2026-12-18
+
+- Keep Before work and After work readings separate when their dates and times temporarily coincide. Clearing or re-entering gas stock affects the edited column while retaining the other column, R32 units and temperatures, and refill observations. Water and Air Compressor readings follow the same sharing rule. Distinct matching boundaries still share observations across reporting modes.
+- Changing a daily date no longer copies one observation into both columns when the dates coincide.
+- Autosave prompts for conflict resolution when the same refill list was edited differently in two copies, preserving the events in each copy until the operator chooses.
+
 ## v0.13.0-alpha - 2026-12-16
 
 - Smart Meter Reading supports LoraExperimental v0.2.0. A paired meter uses one card across Wi-Fi and LoRa, with the current path, last upload time per path and its location displayed on the card.

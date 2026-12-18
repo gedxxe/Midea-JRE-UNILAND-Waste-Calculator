@@ -207,7 +207,14 @@ test('tab-storage failure is distinguished from a confirmed account save', async
   });
   state.offline = true;
   await cell(page).fill('12345');
-  await page.keyboard.press('Control+s');
+  await Promise.all([
+    page.waitForEvent('requestfailed', {
+      predicate: (request) =>
+        new URL(request.url()).pathname === '/api/drafts' && request.method() === 'POST',
+    }),
+    page.keyboard.press('Control+s'),
+  ]);
+  await expect(page.locator('#save-status')).toContainText('Could not save a local copy');
   await expect(page.locator('#draft-storage-status')).toContainText(
     'Tab copy could not be updated',
   );
