@@ -2,11 +2,18 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
-## v0.12.9-alpha - 2026-12-18
+## v0.13.1-alpha - 2026-12-18
 
 - Keep Before work and After work readings separate when their dates and times temporarily coincide. Clearing or re-entering gas stock affects the edited column while retaining the other column, R32 units and temperatures, and refill observations. Water and Air Compressor readings follow the same sharing rule. Distinct matching boundaries still share observations across reporting modes.
 - Changing a daily date no longer copies one observation into both columns when the dates coincide.
 - Autosave prompts for conflict resolution when the same refill list was edited differently in two copies, preserving the events in each copy until the operator chooses.
+
+## v0.13.0-alpha - 2026-12-16
+
+- Smart Meter Reading supports LoraExperimental v0.2.0. A paired meter uses one card across Wi-Fi and LoRa, with the current path, last upload time per path and its location displayed on the card.
+- Admins can register Gateways, download their private connection file, view paired nodes and download each Client's LoRa file from its meter card. Operators can monitor the shared active fleet.
+- Migration 018 adds Gateway registration, bindings, node state and transport metadata. Gateway support defaults off. Both transports share event validation and deduplication.
+- Migration 019 stores each Gateway's latest sync diagnostics. Admin Gateway cards show rejection, quarantine, loss and node-quota counters. The allowlisted static assets total 1,653,382 bytes with the translated diagnostics, within the 1,654,000-byte budget.
 
 ## v0.12.8-alpha - 2026-12-15
 

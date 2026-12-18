@@ -127,6 +127,11 @@ export const PUBLIC_FILES = [
   'asset/Midea.webp',
 ];
 export const RUNTIME_FILES = [
+  'api/iot-gateway.js',
+  'server/iot-gateway.js',
+  'server/iot-gateway-data.js',
+  'server/iot-gateway-validation.js',
+  'migrations/018_iot_gateways.sql',
   'api/iot-ingest.js',
   'api/iot-readings.js',
   'api/iot-devices.js',

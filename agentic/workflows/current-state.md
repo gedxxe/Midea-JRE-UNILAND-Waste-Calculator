@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-07 afternoon by the Claude coordinator (v0.12.4 live, #139 merged, test unit commissioned). Update this file at the end of every coordinator session.
 
+## Update 2026-12-16 (Claude coordinator, LoraExperimental v0.2.0)
+
+- Branch `codex/v0.13.0-alpha` (0.13.0-alpha, LoRa Gateway support) is not merged. Owner approved deploying it to the IoT development project only.
+- Development (`midea-jre-iot-dev`, Neon development branch): encrypted DPAPI backup with verified read-back first (`.vercel/iot-gateway-018-dev-backup.mjs`), then migrations 011 to 018 applied (development had only 001 to 010); second run applied nothing; all pre-existing table row counts unchanged. `IOT_GATEWAY_ENABLED=1` set on the development project and 0.13.0-alpha deployed; smoke: build-info 0.13.0-alpha, gateway and device endpoints answer 401 to invalid credentials.
+- Production project, database and flags are untouched. Production activation of 018 needs its own owner approval after merge.
+- Codex credits ran out during the v0.2.0 Gateway task; the coordinator finished it.
+- Next: bench test with a Gateway card and a Power Meter card on development (Wi-Fi, then LoRa fallback, no duplicate readings).
+
 ## Production
 
 - Website production: `0.12.4-alpha` (`9ab51a6`); `main` now `55c2697` (Playwright 1.65 test bump on top, no runtime change), `METER_CONFIG_ENABLED=true`, migration 015 applied. JRE configuration version 1 published by the owner (effective 2026-12-05 00:00 WIB, Indoor meters Direct). UNILAND still version 0.

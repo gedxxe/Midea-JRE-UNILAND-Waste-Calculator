@@ -1,4 +1,5 @@
 import drafts from '../api/drafts.js';
+import gatewayRoutes from '../api/iot-gateway.js';
 import iotIngest from '../api/iot-ingest.js';
 import iotReadings from '../api/iot-readings.js';
 import iotDevices from '../api/iot-devices.js';
@@ -24,6 +25,8 @@ if (!process.env.CI && process.env.METER_SKIP_LOCAL_ENV !== '1') {
   }
 }
 const api = {
+  '/api/iot-gateway': gatewayRoutes,
+  '/api/iot-gateways': gatewayRoutes,
   '/api/iot-ingest': iotIngest,
   '/api/iot-readings': iotReadings,
   '/api/iot-devices': iotDevices,

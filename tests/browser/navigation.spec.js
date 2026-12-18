@@ -78,6 +78,96 @@ test('manual meter read has compact pending feedback and cannot be spammed from 
   await expect(page.locator('#iot-data')).toHaveText('');
 });
 
+test('an open meter panel repaints the last accepted transport on status refresh', async ({
+  page,
+}) => {
+  await setup(page);
+  const time = '2026-12-16T01:00:02Z';
+  await page.clock.install({ time: new Date(time) });
+  let statusPolls = 0;
+  await page.route('**/api/iot-readings?**', (route) => {
+    const statusOnly = new URL(route.request().url()).searchParams.has('status_only');
+    if (statusOnly) statusPolls++;
+    return route.fulfill({
+      json: {
+        enabled: true,
+        server_time: time,
+        connection: { gateway_ready: true },
+        devices: [
+          {
+            device_id: 'transport-card',
+            plant: 'JRE',
+            meter_id: 'meter-1',
+            meter_profile: 'fort',
+            active: true,
+            last_received_at: time,
+            last_transport: statusOnly && statusPolls === 1 ? 'lora' : 'wifi',
+            last_gateway_id: statusOnly ? 'gateway_test' : null,
+            lora_gateway_id: 'gateway_test',
+            lora_node_id: 2,
+            gateway_display_name: 'Test Gateway',
+          },
+        ],
+        readings: [],
+      },
+    });
+  });
+  await page.goto('/iot-power-meter-reading');
+  const dialog = page.locator('#iot-dialog');
+  await expect(dialog.getByText('Last accepted transport · Wi-Fi')).toBeVisible();
+  await page.locator('#iot-auto').check();
+  await page.clock.fastForward(61000);
+  await expect(
+    dialog.getByText('Last accepted transport · LoRa via Test Gateway, node 2'),
+  ).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(dialog.getByText('Last accepted transport · Wi-Fi')).toBeVisible();
+  expect(statusPolls).toBe(2);
+});
+
+test('an admin Gateway card shows reported diagnostics, including zero and unbound nodes', async ({
+  page,
+}) => {
+  await setup(page, { role: 'admin' });
+  await page.route('**/api/iot-readings?**', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        server_time: '2026-12-16T01:00:02Z',
+        connection: { gateway_ready: true },
+        devices: [],
+        readings: [],
+        gateways: [
+          {
+            gateway_id: 'gateway_test',
+            active: true,
+            nodes: [],
+            diagnostics: {
+              rejected_records: 0,
+              last_rejected_code: null,
+              last_rejected_event_id: 'test_event',
+              lost_records: 3,
+              candidates_unavailable: true,
+            },
+            node_diagnostics: [{ lora_node_id: 2, quota_not_admitted: 4, quarantined_records: 1 }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('[data-iot-gateway="gateway_test"]');
+  await expect(card.getByRole('heading', { name: 'Sync diagnostics' })).toBeVisible();
+  await expect(card.getByText('Rejected · 0')).toBeVisible();
+  await expect(card.getByText('Last rejected event ID · test_event')).toBeVisible();
+  await expect(card.getByText('Last rejection code')).toHaveCount(0);
+  await expect(card.getByText('Lost · 3')).toBeVisible();
+  await expect(card.getByText('Card candidates unavailable')).toBeVisible();
+  const node = card.getByRole('listitem').filter({ hasText: 'Node 2' });
+  await expect(node).toContainText('Quota refusals · 4');
+  await expect(node).toContainText('Quarantined · 1');
+});
+
 test('Smart Meter Reading never fetches private telemetry before login', async ({ page }) => {
   await setup(page, { signedIn: false });
   let reads = 0;
@@ -374,29 +464,33 @@ test('device presence is independent of readings, expires without refreshing and
     });
   });
   await page.goto('/iot-power-meter-reading');
+  // The presence badge carries data-state. The Gateway transport chip shares its style and
+  // stays hidden while Gateway support is off.
+  const presence = '.iot-presence[data-state]';
   const connected = page.locator('.iot-device-card').filter({ hasText: 'connected-node' });
-  await expect(connected.locator('.iot-presence')).toHaveText('Connected');
+  await expect(connected.locator(presence)).toHaveText('Connected');
+  await expect(connected.locator('.iot-presence:not([data-state])')).toBeHidden();
   await expect(connected).toContainText('No readings received yet.');
   await expect(connected.locator('.iot-reading')).toHaveCount(0);
   await page.clock.setSystemTime(new Date('2001-01-01T00:00:00Z'));
-  await expect(connected.locator('.iot-presence')).toHaveText('Connected');
+  await expect(connected.locator(presence)).toHaveText('Connected');
   await expect(
-    page.locator('.iot-device-card').filter({ hasText: 'unseen-node' }).locator('.iot-presence'),
+    page.locator('.iot-device-card').filter({ hasText: 'unseen-node' }).locator(presence),
   ).toHaveText('Unverified');
   await expect(
-    page.locator('.iot-device-card').filter({ hasText: 'disabled-node' }).locator('.iot-presence'),
+    page.locator('.iot-device-card').filter({ hasText: 'disabled-node' }).locator(presence),
   ).toHaveText('Disabled');
   await page.screenshot({ path: '.vercel/iot-presence-' + testInfo.project.name + '.png' });
   await page.clock.fastForward(181000);
-  await expect(connected.locator('.iot-presence')).toHaveText('Offline');
+  await expect(connected.locator(presence)).toHaveText('Offline');
   expect(reads).toBe(1);
   await page.locator('#iot-refresh').click();
-  await expect(connected.locator('.iot-presence')).toHaveText('Connected');
+  await expect(connected.locator(presence)).toHaveText('Connected');
   fail = true;
   await page.clock.fastForward(10010);
   await page.locator('#iot-refresh').click();
   await expect(page.locator('#iot-status')).toContainText('could not be loaded');
-  await expect(connected.locator('.iot-presence')).toHaveText('Unverified');
+  await expect(connected.locator(presence)).toHaveText('Unverified');
   await page.locator('[data-close-dialog="iot-dialog"]').click();
   await page.clock.fastForward(300000);
   await expect(page.locator('#iot-data')).toBeEmpty();
@@ -1579,3 +1673,106 @@ test('menus open as full pages: tabs stay usable, slides follow the tab order, E
   await expect(main).toBeVisible();
   expect(state.errors).toEqual([]);
 });
+
+for (const role of ['admin', 'operator']) {
+  test('Gateway and transport cards respect ' + role + ' access', async ({ page }) => {
+    await setup(page, { role });
+    const now = '2026-12-16T04:00:00Z';
+    const meter = {
+      device_id: 'paired-source',
+      meter_id: 'main',
+      meter_profile: 'acrel-pz72',
+      plant: 'JRE',
+      active: true,
+      display_name: 'Pump meter',
+      location: 'Pump room',
+      last_transport: 'lora',
+      last_gateway_id: 'test-gw',
+      lora_gateway_id: 'test-gw',
+      gateway_display_name: 'Utility Gateway',
+      lora_node_id: 2,
+      last_lora_at: now,
+      last_wifi_at: now,
+    };
+    const gateway = {
+      gateway_id: 'test-gw',
+      display_name: 'Utility Gateway',
+      location: 'Electrical room',
+      active: true,
+      last_seen_at: now,
+      nodes: [
+        {
+          ...meter,
+          rssi: -95,
+          snr: 5.25,
+          device_fingerprint: '12345678',
+          reported_fingerprint: '87654321',
+          seen_at: now,
+        },
+      ],
+    };
+    const writes = [];
+    await page.route('**/api/iot-readings?**', (route) =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          server_time: now,
+          devices: [meter],
+          gateways: [gateway],
+          readings: [],
+          connection: {
+            gateway_ready: true,
+            card_management_ready: true,
+            endpoint: 'https://example.com/api/iot-ingest',
+          },
+        },
+      }),
+    );
+    await page.route('**/api/iot-gateways', (route) => {
+      writes.push(route.request().postDataJSON());
+      gateway.location = 'Panel room';
+      return route.fulfill({ json: { gateway } });
+    });
+    await page.route('**/api/iot-devices', (route) => {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { lora_credential: 'synthetic radio file' } });
+    });
+
+    await page.goto('/iot-power-meter-reading');
+    const source = page.locator('[data-iot-device="paired-source"]');
+    await expect(source).toContainText('Pump room');
+    await expect(source).toContainText('LoRa via Utility Gateway, node 2');
+    await source.getByText('Device details', { exact: true }).click();
+    await expect(source.getByText(/Last Wi-Fi/)).toBeVisible();
+    await expect(source.getByText(/Last LoRa/)).toBeVisible();
+    const card = page.locator('[data-iot-gateway="test-gw"]');
+    await expect(card).toContainText('Electrical room');
+    await expect(card).toContainText('Node 2 · Pump meter');
+    await expect(card).toContainText('RSSI -95 dBm · SNR 5.25 dB');
+    await expect(card).toContainText('Fingerprint mismatch');
+
+    if (role === 'admin') {
+      await card.getByRole('button', { name: 'Edit', exact: false }).click();
+      await page.locator('#iot-gateway-location').fill('Panel room');
+      await page.getByRole('button', { name: 'Save Gateway', exact: true }).click();
+      await expect(card).toContainText('Panel room');
+      const download = page.waitForEvent('download');
+      await source.getByRole('button', { name: 'Download LoRa file' }).click();
+      expect((await download).suggestedFilename()).toBe('client-lora.csv');
+      expect(writes).toEqual([
+        {
+          action: 'update',
+          gateway_id: 'test-gw',
+          display_name: 'Utility Gateway',
+          location: 'Panel room',
+        },
+        { action: 'lora_credential', device_id: 'paired-source' },
+      ]);
+    } else {
+      await expect(page.getByRole('button', { name: 'Add Gateway' })).toBeHidden();
+      await expect(card.getByRole('button')).toHaveCount(0);
+      await expect(source.getByRole('button', { name: 'Download LoRa file' })).toHaveCount(0);
+      expect(writes).toEqual([]);
+    }
+  });
+}

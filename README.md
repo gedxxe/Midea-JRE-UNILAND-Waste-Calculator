@@ -13,7 +13,7 @@
 
 ## English
 
-**v0.12.9-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.1-alpha** · JRE / UNILAND · made in <3 by gede
 
 Use this alpha reporting tool to record cumulative readings, check consumption and copy the factory report. Ask your administrator for an account. Review the figures before sharing them.
 
@@ -28,6 +28,8 @@ Use this alpha reporting tool to record cumulative readings, check consumption a
 5. Open the sync pill for the browser copy, last account save, pending copies and backups. Use **Save** to verify the active report or draft. Use **Historian** for account-owned periods and previous checkpoints. [Save and recovery](docs/autosave.md).
 
 ### Review readings
+
+Smart Meter Reading supports a single meter card across Wi-Fi and Adaptive-LoRa when the Gateway feature is enabled. Admins pair an existing card in the Gateway dashboard and can view the node's link state and fingerprint from the website. [Pair a Client](docs/iot.md#pair-a-client-through-a-gateway).
 
 - **Smart Meter Reading** shows registered power and flow meters. Use **Gas readings** for live standard flow and hourly consumption. Uploaded readings stay separate from reports and graphs. [Meter monitoring](docs/iot.md).
 - **Graphs** opens the working copy, checkpoint or monthly view. Use **Review periods** to see why points are missing or overlap. A combined period keeps one total unless compatible recorded daily readings cover it. [Graphs](docs/graphs.md).
@@ -52,7 +54,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ## 简体中文
 
-**v0.12.9-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.1-alpha** · JRE / UNILAND · made in <3 by gede
 
 这是用于记录累计读数、核对用量和复制工厂报告的试用工具。请向管理员申请账号，分享前核对数据。
 
@@ -73,7 +75,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ## Indonesia
 
-**v0.12.9-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.1-alpha** · JRE / UNILAND · made in <3 by gede
 
 Gunakan alat pelaporan alpha ini untuk mencatat pembacaan kumulatif, memeriksa konsumsi, dan menyalin laporan pabrik. Minta akun kepada admin. Periksa angka sebelum membagikan laporan.
 

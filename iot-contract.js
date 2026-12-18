@@ -173,6 +173,8 @@ export function iotNodeConfig(device, credential, endpoint) {
     '',
   ].join('\n');
 }
+export const IOT_MAX_FUTURE_MS = 300000;
+
 export function validateIotEvent(value, now = Date.now()) {
   const invalid = () => {
     throw Error('INVALID_IOT_EVENT');
@@ -184,7 +186,7 @@ export function validateIotEvent(value, now = Date.now()) {
     if (
       !Number.isFinite(ms) ||
       new Date(ms).toISOString() !== text.replace('Z', '.000Z') ||
-      ms > now + 300000 ||
+      ms > now + IOT_MAX_FUTURE_MS ||
       ms < IOT_EARLIEST_DEVICE_TIME
     )
       return invalid();
@@ -269,7 +271,7 @@ function gasEventTime(value, now) {
   if (
     !Number.isFinite(ms) ||
     new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
-    ms > now + 300000 ||
+    ms > now + IOT_MAX_FUTURE_MS ||
     ms < IOT_EARLIEST_DEVICE_TIME
   )
     return invalidGasEvent();
