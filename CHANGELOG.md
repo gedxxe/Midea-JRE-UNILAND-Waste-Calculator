@@ -8,6 +8,7 @@ Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versio
 - Keep stored Water, Air Compressor and additional electricity fields when an offline edit starts with a legacy copy that omitted the field collection.
 - Preserve a deliberately cleared gas endpoint when a matching historical shift is opened. Clearing JRE R32 in one unit keeps an existing observation in the other unit.
 - Keep electricity readings independent when start and end timestamps coincide, including while correcting shift times. Distinct matching observations still share readings.
+- Carry the original End readings into Start when advancing a daily period, even when Start is edited first and the dates temporarily coincide. Keep matching observations when correcting shift boundaries in either order.
 
 ## v0.13.1-alpha - 2026-12-18
 

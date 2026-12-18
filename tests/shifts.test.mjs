@@ -22,6 +22,7 @@ import { workMinutes, graphPeriodText, reportLinkKey } from '../reading-period.j
 import { exportRawReading } from '../raw-export.js';
 import { parseReading } from '../importer.js';
 import { seedElectricity, shareElectricityEdits } from '../observations.js';
+import { utilityPeriods } from './fixtures/shift-utilities.mjs';
 const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
 
 for (const plant of ['JRE', 'UNILAND'])
@@ -73,6 +74,52 @@ function pair(plant = 'JRE') {
   });
   return { day, night };
 }
+
+for (const plant of ['JRE', 'UNILAND'])
+  for (const kind of ['workingHours', 'nightShift'])
+    test(`${plant} ${kind} carries a uniquely observed End into Start in either edit order`, () => {
+      const [, day, night] = utilityPeriods(plant);
+      if (plant === 'JRE') {
+        day.airCompressor = { start: '45.00', end: '50.50' };
+        night.airCompressor = { start: '50.50', end: '61,125' };
+        day.additionalReadings = Array.from({ length: 4 }, (_, i) => ({
+          start: String(100 + i),
+          end: String(120.5 + i),
+        }));
+        night.additionalReadings = day.additionalReadings.map((point, i) => ({
+          start: point.end,
+          end: String(140.5 + i),
+        }));
+      }
+      const isNight = kind === 'nightShift';
+      const previous = isNight ? night : day;
+      const finalDate = isNight ? night.endDate : day.startDate;
+      const start = previous.endTime;
+      const end = isNight ? '07:30' : '21:00';
+      const move = (pair, date, first, last) =>
+        changeShiftPair(pair.day, pair.night, kind, date, first, last, [day, night]);
+      const earlier = { day, night };
+      for (const intermediate of [
+        move(earlier, previous.startDate, start, previous.endTime),
+        move(earlier, finalDate, previous.startTime, end),
+      ]) {
+        const moved = move(intermediate, finalDate, start, end);
+        const draft = isNight ? moved.night : moved.day;
+        assert.equal(draft.rows[0].start[0], previous.rows[0].end[0]);
+        assert.equal(draft.rows[0].end[0], '');
+        assert.deepEqual(draft.water, { start: previous.water.end, end: '' });
+        assert.deepEqual(draft.gas.entries[3].start, previous.gas.entries[3].end);
+        assert.equal(draft.gas.entries[3].end.reading, '');
+        assert.deepEqual(
+          draft.airCompressor,
+          previous.airCompressor && { start: previous.airCompressor.end, end: '' },
+        );
+        assert.deepEqual(
+          draft.additionalReadings,
+          previous.additionalReadings?.map((point) => ({ start: point.end, end: '' })),
+        );
+      }
+    });
 test('Day and Night subtract real cumulative readings and retain the start date, units and utilities boundary', () => {
   for (const plant of ['JRE', 'UNILAND']) {
     const { day, night } = pair(plant),

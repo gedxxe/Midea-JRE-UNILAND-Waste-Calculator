@@ -249,8 +249,13 @@ export function moveUtilityPeriod(target, previous, sources) {
       time &&
       time === stamp(previous, side) &&
       !(sharedStamp(previous, side) && sharedStamp(target, side));
+    const carried =
+      ambiguous &&
+      side === 'start' &&
+      candidates.find((s) => s.side === 'end' && periodKind(s.draft) === periodKind(previous));
+    const ownDraft = carried?.draft || previous;
     if (
-      ambiguous ||
+      (ambiguous && !carried) ||
       (!previous[side + 'Date'] &&
         observationTime(previous, side) === observationTime(target, side))
     )
@@ -265,7 +270,7 @@ export function moveUtilityPeriod(target, previous, sources) {
       if (target[field]) {
         const own = candidates.find(
           (s) =>
-            s.draft === previous && s.draft[field] && (ambiguous || s.draft[field][s.side].trim()),
+            s.draft === ownDraft && s.draft[field] && (ambiguous || s.draft[field][s.side].trim()),
         );
         const values = candidates
           .map((s) => s.draft[field]?.[s.side] || '')
@@ -280,8 +285,8 @@ export function moveUtilityPeriod(target, previous, sources) {
     target.gas.entries.forEach((entry, i) => {
       const points = candidates
         .map((s) => ({ s, p: s.draft.gas.entries[i][s.side] }))
-        .filter(({ s, p }) => (ambiguous && s.draft === previous) || p.cleared || hasPoint(p));
-      const own = points.find(({ s }) => s.draft === previous);
+        .filter(({ s, p }) => (ambiguous && s.draft === ownDraft) || p.cleared || hasPoint(p));
+      const own = points.find(({ s }) => s.draft === ownDraft);
       entry[side] = own
         ? copyGasPoint(own.p, own.s.draft.gas, own.s.draft.plantKey, i)
         : new Set(points.map(({ p }) => pointId(p))).size === 1

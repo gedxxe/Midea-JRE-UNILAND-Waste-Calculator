@@ -4,6 +4,7 @@ import { createDraft } from '../engine.js';
 import { changeDraftPeriod, restoreDrafts } from '../storage.js';
 import { formatReadingColumn, exportRawReading } from '../raw-export.js';
 import { parseReading } from '../importer.js';
+import { utilityPeriods } from './fixtures/shift-utilities.mjs';
 
 function filled(plant) {
   const d = createDraft(plant, '2026-10-03', '2026-10-04');
@@ -84,6 +85,51 @@ test('gas observations and temperatures follow endpoints but refills never move 
   assert.deepEqual(longer.gas.entries[3].start, d.gas.entries[3].start);
   assert.deepEqual(longer.gas.entries[3].refills, []);
 });
+
+for (const plant of ['JRE', 'UNILAND'])
+  test(`${plant} carries the original End when editing Start first, then retains it in either date order`, () => {
+    const [origin] = utilityPeriods(plant);
+    if (plant === 'JRE') {
+      origin.airCompressor = { start: '50.00', end: '62,125' };
+      origin.additionalReadings = Array.from({ length: 4 }, (_, i) => ({
+        start: String(100 + i),
+        end: String(120.5 + i),
+      }));
+    }
+    const nextDate = '2026-09-18';
+    const expectStart = (draft) => {
+      assert.equal(draft.rows[0].start[0], origin.rows[0].end[0]);
+      assert.equal(draft.water.start, origin.water.end);
+      assert.deepEqual(draft.gas.entries[3].start, origin.gas.entries[3].end);
+      assert.equal(draft.airCompressor?.start, origin.airCompressor?.end);
+      assert.deepEqual(
+        draft.additionalReadings?.map((point) => point.start),
+        origin.additionalReadings?.map((point) => point.end),
+      );
+    };
+    const coincident = changeDraftPeriod(origin, origin.endDate, origin.endDate, origin);
+    expectStart(coincident);
+    assert.equal(coincident.rows[0].end[0], origin.rows[0].end[0]);
+    assert.notEqual(coincident.gas.entries[3].start, coincident.gas.entries[3].end);
+    const endFirst = changeDraftPeriod(origin, origin.startDate, nextDate, origin);
+    for (const intermediate of [coincident, endFirst]) {
+      const final = changeDraftPeriod(intermediate, origin.endDate, nextDate, origin);
+      expectStart(final);
+      assert.equal(final.rows[0].end[0], '');
+      assert.equal(final.water.end, '');
+      assert.equal(final.gas.entries[3].end.reading, '');
+      assert.equal(final.airCompressor?.end, origin.airCompressor && '');
+      assert.ok(final.additionalReadings?.every((point) => point.end === '') ?? true);
+    }
+    // A reading edit ends the date-edit sequence and makes the current draft the origin.
+    coincident.rows[0].start[0] = '';
+    coincident.gas.entries[3].start = { ...coincident.gas.entries[3].start, reading: '' };
+    const edited = changeDraftPeriod(coincident, origin.endDate, nextDate);
+    assert.equal(edited.rows[0].start[0], '');
+    assert.equal(edited.gas.entries[3].start.reading, '');
+    assert.equal(coincident.rows[0].end[0], origin.rows[0].end[0]);
+    assert.deepEqual(coincident.gas.entries[3].end, origin.gas.entries[3].end);
+  });
 
 test('import editor accepts partial columns without making blank cells exportable or supplied', () => {
   for (const plant of ['JRE', 'UNILAND']) {
