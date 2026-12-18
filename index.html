@@ -1028,11 +1028,64 @@
             <span class="panel-action-icon" data-panel-icon="plus" aria-hidden="true"></span>
             <span data-i18n="iotMeterAdd">Add meter</span>
           </button>
+          <button
+            id="iot-add-gateway"
+            type="button"
+            class="button secondary"
+            data-i18n="iotGatewayAdd"
+            hidden
+          >
+            Add Gateway
+          </button>
+          <form id="iot-gateway-form" class="iot-editor" hidden>
+            <div class="iot-form-grid">
+              <label
+                ><span data-i18n="iotGatewayId">Gateway ID</span>
+                <input
+                  id="iot-gateway-id"
+                  required
+                  maxlength="64"
+                  pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"
+                  autocomplete="off"
+                />
+              </label>
+              <label
+                ><span data-i18n="iotDisplayName">Display name (optional)</span>
+                <input id="iot-gateway-name" maxlength="80" autocomplete="off" />
+              </label>
+              <label
+                ><span data-i18n="iotLocation">Location (optional)</span>
+                <input id="iot-gateway-location" maxlength="80" autocomplete="off" />
+              </label>
+            </div>
+            <div class="iot-actions">
+              <button
+                id="iot-gateway-submit"
+                type="submit"
+                class="button"
+                data-i18n="iotGatewayCreate"
+              >
+                Create Gateway
+              </button>
+              <button
+                id="iot-gateway-cancel"
+                type="button"
+                class="button secondary"
+                data-i18n="iotCancel"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
           <form id="iot-device-form" class="iot-editor" hidden>
             <label
               ><span data-i18n="iotDisplayName">Display name (optional)</span
               ><input id="iot-display-name" maxlength="80" autocomplete="off"
             /></label>
+            <label id="iot-location-label" hidden>
+              <span data-i18n="iotLocation">Location (optional)</span>
+              <input id="iot-location" maxlength="80" autocomplete="off" />
+            </label>
             <div class="iot-form-grid">
               <label
                 ><span data-i18n="iotFactory">Factory</span

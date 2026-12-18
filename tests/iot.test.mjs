@@ -747,7 +747,9 @@ test('gas heartbeat and live ingest require gas to be enabled and carry watch in
       async query(sql) {
         queries.push(sql);
         if (sql.startsWith('SELECT d.*'))
-          return { rows: [{ meter_profile: profile, meter_id: body.meter_id }] };
+          return {
+            rows: [{ device_id: body.device_id, meter_profile: profile, meter_id: body.meter_id }],
+          };
         if (sql.includes('RETURNING hits')) return { rows: [{ hits }] };
         if (sql.includes('has_table_privilege')) return { rows: [{ ready: true }] };
         if (sql.includes('AS deadline')) return { rows: deadline ? [{ deadline }] : [] };

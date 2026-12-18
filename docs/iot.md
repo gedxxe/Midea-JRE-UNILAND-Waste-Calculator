@@ -31,6 +31,19 @@ Open **Device details** for IDs, last contact, and capture and receipt times. A 
 
 [Firmware HTTPS guide](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/IOT_HTTPS.md) · [Profiles](https://github.com/gedxxe/esp32-modbus-energy/blob/main/firmware/lib/FortMeter/src/MeterProfiles.h).
 
+## Pair a Client through a Gateway
+
+1. In **Smart Meter Reading**, an admin creates or opens the Client's Power or Flow meter card. Use the device and meter IDs already configured in the Client's Wi-Fi header. Set the location on the card.
+2. Select **Add Gateway**, enter its ID, name and location, and upload the downloaded `gateway_credentials.json` in the Gateway dashboard's **Website** tab. Keep the file private. The Gateway needs internet access through its factory Wi-Fi connection.
+3. In the Gateway dashboard, choose **Add Client** and select the existing meter card. Assign the node, then download the Client LoRa file from the meter card and import it into that Client. This pairs the existing card with the assigned node.
+4. Check the Gateway card for the node's name, location, signal and matching fingerprint. An absent fingerprint stays pending until the Gateway reports one. Check the meter card's active transport and both received times under **Device details**.
+
+Operators can see active shared Gateway and meter cards. The owning admin can manage the Gateway, unbind its nodes, and re-download the private files. After replacing a Gateway key, upload the newly downloaded file to restore the connection. Restoring a removed Gateway leaves it disabled until its key is replaced.
+
+### Maintainer rollout
+
+Review the [LoraExperimental v0.2.0 contract](iot/WEBSITE_CONTRACT_V0_2_0.md) and migration 018. Keep `IOT_GATEWAY_ENABLED` off until the schema and restricted grants are in place and production activation is approved. Use `IOT_PUBLIC_ORIGIN` for the public HTTPS endpoint. Gateway requests use a separate bearer and a per-Gateway budget. Verify Wi-Fi delivery, a switch to Gateway LoRa, and return to Wi-Fi with the same card and one stored row per event. Check the fingerprint against the Client that owns the Wi-Fi header.
+
 ## Enable and verify
 
 Review migrations 009 (registry and events), 010 (read requests), 011 (card metadata) and 013 (one live row and watch deadline per gas source). Set the corresponding server-only flags `IOT_ENABLED`, `IOT_MANUAL_REFRESH_ENABLED` and `IOT_GAS_ENABLED` only after the target schema and restricted grants are ready. Migration 011 adds `display_name` and `archived_at`. Migration 017 adds `token_sealed` for re-downloadable firmware headers, with runtime UPDATE on that column only. Migration 016 adds `meter_app.iot_purge_device(text, uuid)`, the only way the runtime role can permanently delete an archived card and its observations; the API also requires the typed device ID and the admin password. Pre-011 deployments retain basic reads, creation and key management. Keep `IOT_GAS_ROLLOVER_NM3` at its default unless the node uses a different documented modulus.
@@ -81,3 +94,23 @@ Firmware should upload from a separate bounded task/queue, never block Modbus/RT
 Heartbeat is an authenticated `event_type: "heartbeat"` with schema version and the same device/meter/profile fields. Power heartbeat normally runs every 60 seconds, even without a meter sample. Normal live telemetry runs at most once per 600 seconds after acceptance. The authenticated heartbeat ACK can include `refresh_after_utc` for a power Read now request. Keep heartbeat receipts distinct from durable event acknowledgments.
 
 Ingest accepts up to 16 KiB and 120 authenticated attempts per minute per source. Event identity is device ID plus event ID. Identical canonical retries return 200, new accepted events return 201 and changed payloads reusing an ID return 409. Keep original payloads through retry and reboot. Only SHA-256 hashes of bearer keys are stored.
+
+## Gateway rollout and migrations 018–019
+
+Stage the website with IOT_GATEWAY_ENABLED unset or set to 0. Confirm that Wi-Fi cards still ingest and
+display data in that configuration. Check that migration 017 is in place and rehearse migration 018
+on a populated synthetic registry. Measure the time spent holding the device-registry lock and
+check Wi-Fi ingest latency during the rehearsal before scheduling the production change.
+
+Apply the numbered migrations through the standard runner in a low-traffic window. Migration 018
+uses a five-second PostgreSQL `lock_timeout` for lock acquisition. Once acquired, the device
+registry lock can remain held through unique-index creation, the shared ID backfill and commit.
+During that interval, Wi-Fi ingest and card queries can queue. If the rehearsal exceeds the
+service window, plan an online migration before activating the feature. A lock timeout aborts the
+transaction and rolls back the migration. Check for conflicting activity before retrying through
+the runner, which tracks applied names and checksums.
+
+Apply additive migration 019 for sync diagnostics through the same runner before Gateway activation. After both migrations commit, keep the flag off while verifying migration state and the Wi-Fi path. Enable the
+flag only after approval and explicit Gateway and Client verification. To roll back after commit,
+turn the flag off and revert the website release if needed. Retain the additive schema and its
+ID-reservation trigger. Any removal of Gateway state requires a separate data-preservation decision.
