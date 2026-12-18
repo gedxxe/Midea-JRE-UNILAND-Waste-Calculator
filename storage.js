@@ -313,8 +313,7 @@ export function nextDayDraft(draft, lookup) {
   return next;
 }
 
-// Dates identify observations. Never relabel a known reading with a different date.
-// The origin retains endpoints while the operator edits the two date fields in either order.
+// Retain the original endpoints while the operator edits the two date fields.
 export function changeDraftPeriod(draft, startDate, endDate, origin = draft, lookup) {
   if (draft.startDate === startDate && draft.endDate === endDate) return structuredClone(draft);
   if (
@@ -330,14 +329,17 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
     next.additionalReadings = emptyAdditionalReadings();
   if (draft.water || origin.water) next.water = { start: '', end: '' };
   if (draft.airCompressor || origin.airCompressor) next.airCompressor = { start: '', end: '' };
+  const coincident = startDate === endDate;
+  const candidates = draft.startDate === draft.endDate ? [origin, draft] : [draft, origin];
   for (const side of ['start', 'end']) {
     const date = next[side + 'Date'];
     let source;
-    for (const candidate of [draft, origin]) {
+    for (const candidate of candidates) {
       if (candidate.plantKey !== draft.plantKey) continue;
-      const match = [side, side === 'start' ? 'end' : 'start'].find(
-        (key) => date && candidate[key + 'Date'] === date,
-      );
+      const opposite = side === 'start' ? 'end' : 'start';
+      const sides =
+        coincident || candidate.startDate === candidate.endDate ? [side] : [side, opposite];
+      const match = sides.find((key) => date && candidate[key + 'Date'] === date);
       if (match) {
         source = { draft: candidate, side: match };
         break;

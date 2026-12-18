@@ -5,6 +5,7 @@ import { periodKey, workspaceDrafts } from '../../draft-records.js';
 import { sameWorkspace } from '../../storage.js';
 import { exampleDraft } from '../../examples.js';
 import { reportSnapshot } from '../../server/report-data.js';
+import { observationTime } from '../../reading-period.js';
 
 for (const plant of ['JRE', 'UNILAND'])
   test(
@@ -130,7 +131,10 @@ for (const plant of ['JRE', 'UNILAND'])
     },
   );
 
-async function setupR32(page, { legacy = false, recovery = false, conflict = false } = {}) {
+async function setupR32(
+  page,
+  { legacy = false, recovery = false, conflict = false, prepare } = {},
+) {
   let workspace = modernWorkspace(excelWorkspace()),
     version = 1,
     reports = 0,
@@ -173,6 +177,7 @@ async function setupR32(page, { legacy = false, recovery = false, conflict = fal
       workspace.nightShifts.JRE.gas.entries[3].end.reading = '798';
     }
   }
+  prepare?.(workspace);
   const legacyReadings = structuredClone(workspace),
     errors = [];
   const periods = new Map(
@@ -257,6 +262,106 @@ async function setupR32(page, { legacy = false, recovery = false, conflict = fal
     writes: () => writes,
   };
 }
+
+for (const [plant, mode, collection, coincident] of [
+  ['UNILAND', 'daily', 'drafts', true],
+  ['UNILAND', 'workingHours', 'workingHours', true],
+  ['UNILAND', 'nightShift', 'nightShifts', true],
+  ['UNILAND', 'daily', 'drafts', false],
+  ['UNILAND', 'workingHours', 'workingHours', false],
+  ['UNILAND', 'nightShift', 'nightShifts', false],
+  ['JRE', 'daily', 'drafts', true],
+])
+  test(`${plant} ${mode} keeps gas columns separate with ${coincident ? 'coincident' : 'distinct'} endpoints`, async ({
+    page,
+  }) => {
+    const point = (reading, temperature = '') => ({ reading, temperature });
+    const entries = [
+      ['LPG', point('70.00'), point('60.00')],
+      ['O2', point('600.00'), point('500.00')],
+      ['N2', point('610.00'), point('510.00')],
+      [
+        'R32',
+        plant === 'JRE' ? { ...point('1000.00'), unit: 'kg' } : point('1000.00', '31.50'),
+        { ...point('800.00', '29.50'), ...(plant === 'JRE' ? { unit: 'mm' } : {}) },
+      ],
+    ];
+    const model = await setupR32(page, {
+      prepare(workspace) {
+        const draft = workspace[collection][plant];
+        if (coincident) {
+          // The workspace format allows in-progress drafts with overlapping endpoints.
+          draft.startDate = draft.endDate = '2026-10-29';
+          if (mode !== 'daily') draft.endTime = draft.startTime;
+        }
+        draft.gas.entries = entries.map(([id, start, end]) => ({
+          enabled: true,
+          start,
+          end,
+          refills: id === 'R32' ? [{ before: { ...end }, after: { ...start } }] : [],
+        }));
+        if (!coincident)
+          for (const key of ['drafts', 'workingHours', 'nightShifts']) {
+            if (key === collection) continue;
+            const companion = workspace[key][plant];
+            for (const side of ['start', 'end'])
+              for (const source of ['start', 'end'])
+                if (
+                  companion[side + 'Date'] === draft[source + 'Date'] &&
+                  observationTime(companion, side) === observationTime(draft, source)
+                )
+                  companion.gas.entries.forEach((entry, index) => {
+                    entry[side] = { ...draft.gas.entries[index][source] };
+                  });
+          }
+      },
+    });
+    const gas = (id, side, field = 'point') =>
+      page.locator(`[data-gas="${id}"] [data-gas-${field}="${side}"]`);
+    const selectPeriod = async () => {
+      await page.locator(`[data-plant="${plant}"]`).click();
+      await page.locator('#reading-mode').selectOption(mode);
+    };
+    await selectPeriod();
+    for (const [id, start, end] of entries) {
+      await expect(gas(id, 'start')).toHaveValue(start.reading);
+      await expect(gas(id, 'end')).toHaveValue(end.reading);
+      await gas(id, 'start').fill('');
+      await expect(gas(id, 'end')).toHaveValue(end.reading);
+      await gas(id, 'start').fill(start.reading);
+      await expect(gas(id, 'end')).toHaveValue(end.reading);
+      await gas(id, 'start').fill('');
+    }
+    if (plant === 'UNILAND') {
+      await expect(gas('R32', 'start', 'temperature')).toHaveValue('31.50');
+      await gas('R32', 'start', 'temperature').fill('');
+    } else {
+      await expect(gas('R32', 'start', 'unit')).toHaveValue('kg');
+      await expect(gas('R32', 'end', 'unit')).toHaveValue('mm');
+    }
+    await gas('R32', 'before0').fill('');
+    await expect(gas('R32', 'after0')).toHaveValue('1000.00');
+    await expect(gas('R32', 'before0', 'temperature')).toHaveValue('29.50');
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('#save-status')).toContainText('All changes saved');
+    for (const [index, [, start, end]] of entries.entries()) {
+      const saved = model.workspace()[collection][plant].gas.entries[index];
+      expect(saved.start).toEqual({ ...start, reading: '', temperature: '' });
+      expect(saved.end).toEqual(end);
+    }
+    expect(model.workspace()[collection][plant].gas.entries[3].refills).toEqual([
+      { before: { ...entries[3][2], reading: '' }, after: entries[3][1] },
+    ]);
+    await page.reload();
+    await selectPeriod();
+    for (const [id, , end] of entries) {
+      await expect(gas(id, 'start')).toHaveValue('');
+      await expect(gas(id, 'end')).toHaveValue(end.reading);
+    }
+    await expect(gas('R32', 'end', 'temperature')).toHaveValue('29.50');
+    expect(model.reports()).toBe(0);
+    expect(model.errors).toEqual([]);
+  });
 for (const [mode, collection, start, end, usage] of [
   ['daily', 'drafts', '1500.125', '1200.025', '300.1'],
   ['workingHours', 'workingHours', '1500.125', '1400.025', '100.1'],

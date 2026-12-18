@@ -20,6 +20,11 @@ const stamp = (d, side) =>
   validDate(d[side + 'Date']) && validTime(observationTime(d, side))
     ? [d.plantKey, d[side + 'Date'], observationTime(d, side)].join('|')
     : null;
+// A timestamp shared by both columns cannot identify either observation.
+const sharedStamp = (draft, side) => {
+  const time = stamp(draft, side);
+  return time === stamp(draft, side === 'start' ? 'end' : 'start') ? null : time;
+};
 const numeric = (value, temperature = false) => {
   const text = value.trim();
   if (temperature && /^[+-]?\d+(?:[.,]\d{1,6})?$/.test(text))
@@ -95,14 +100,14 @@ export function projectGasPeriod(target, periods) {
   return { values, sources: chain };
 }
 function matches(periods, target, side) {
-  const time = stamp(target, side);
+  const time = sharedStamp(target, side);
   if (!time) return [];
   return periods.flatMap((d) =>
-    sides.filter((key) => stamp(d, key) === time).map((key) => ({ draft: d, side: key })),
+    sides.filter((key) => sharedStamp(d, key) === time).map((key) => ({ draft: d, side: key })),
   );
 }
 
-// Seeding never replaces nonempty observations, enables a tank or invents manual consumption.
+// Seed empty observations only.
 export function seedUtilityReadings(periods, targets = periods) {
   const next = structuredClone(targets);
   for (const target of next)
@@ -172,7 +177,7 @@ export function utilityConflicts(periods, date) {
     seen = new Set();
   for (const draft of periods)
     for (const side of sides) {
-      const time = stamp(draft, side);
+      const time = sharedStamp(draft, side);
       if (!time || seen.has(time) || (date && draft[side + 'Date'] !== date)) continue;
       seen.add(time);
       const sources = matches(periods, draft, side);
@@ -191,7 +196,7 @@ export function utilityConflicts(periods, date) {
   return conflicts;
 }
 
-// Events have no timestamps: keep them with their period and verify bundles, never allocate them by guess.
+// Untimed refills stay with their period.
 export function refillConflicts(periods) {
   const daily = periods.find((d) => periodKind(d) === 'daily'),
     after = periods.find((d) => periodKind(d) === 'workingHours'),
@@ -233,9 +238,15 @@ export function moveUtilityPeriod(target, previous, sources) {
   }
   for (const side of sides) {
     const candidates = matches([previous, ...sources], target, side);
+    const time = stamp(target, side);
+    const ambiguous =
+      time &&
+      time === stamp(previous, side) &&
+      !(sharedStamp(previous, side) && sharedStamp(target, side));
     if (
-      !previous[side + 'Date'] &&
-      observationTime(previous, side) === observationTime(target, side)
+      ambiguous ||
+      (!previous[side + 'Date'] &&
+        observationTime(previous, side) === observationTime(target, side))
     )
       candidates.unshift({ draft: previous, side });
     for (const field of flowFields) {
@@ -247,7 +258,8 @@ export function moveUtilityPeriod(target, previous, sources) {
         target[field] = { start: '', end: '' };
       if (target[field]) {
         const own = candidates.find(
-          (s) => s.draft === previous && s.draft[field]?.[s.side]?.trim(),
+          (s) =>
+            s.draft === previous && s.draft[field] && (ambiguous || s.draft[field][s.side].trim()),
         );
         const values = candidates
           .map((s) => s.draft[field]?.[s.side] || '')
@@ -262,7 +274,7 @@ export function moveUtilityPeriod(target, previous, sources) {
     target.gas.entries.forEach((entry, i) => {
       const points = candidates
         .map((s) => ({ s, p: s.draft.gas.entries[i][s.side] }))
-        .filter(({ p }) => hasPoint(p));
+        .filter(({ s, p }) => (ambiguous && s.draft === previous) || hasPoint(p));
       const own = points.find(({ s }) => s.draft === previous);
       entry[side] = own
         ? copyGasPoint(own.p, own.s.draft.gas, own.s.draft.plantKey, i)

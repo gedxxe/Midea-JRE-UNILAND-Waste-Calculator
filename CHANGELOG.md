@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.12.9-alpha - 2026-12-18
+
+- Keep Before work and After work readings separate when their dates and times temporarily coincide. Clearing or re-entering gas stock affects the edited column while retaining the other column, R32 units and temperatures, and refill observations. Water and Air Compressor readings follow the same sharing rule. Distinct matching boundaries still share observations across reporting modes.
+- Changing a daily date no longer copies one observation into both columns when the dates coincide.
+- Autosave prompts for conflict resolution when the same refill list was edited differently in two copies, preserving the events in each copy until the operator chooses.
+
 ## v0.12.8-alpha - 2026-12-15
 
 - Edit a column letter in Meter configuration to move its source or swap it with another source. Empty cells fill gaps and keep the copied row aligned. Change Start column to shift the whole mapping, or select a letter chip to go to its row.

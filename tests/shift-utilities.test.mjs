@@ -19,6 +19,24 @@ import { exportRawReading } from '../raw-export.js';
 const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
 const choices = { daily: 1, dailyAfter: 2, all: 3, after: 1, night: 1 };
 
+test('coincident shift boundaries do not copy or clear cumulative Water and Air Compressor fields', () => {
+  const periods = utilityPeriods();
+  const day = periods[1];
+  day.airCompressor = { start: '10.00', end: '25.00' };
+  const coincident = changeWorkPeriod(day, day.startDate, day.startTime, day.startTime);
+  assert.deepEqual(coincident.water, { start: '1000', end: '' });
+  assert.deepEqual(coincident.airCompressor, { start: '10.00', end: '' });
+
+  const draft = { ...day, endTime: day.startTime };
+  const drafts = [periods[0], draft, periods[2]];
+  for (const field of ['water', 'airCompressor']) {
+    draft[field] = { ...draft[field], start: '' };
+    const shared = shareUtilityEdits(drafts, 'workingHours', [{ kind: field, side: 'start' }]);
+    assert.deepEqual(seedUtilityReadings(shared)[1][field], draft[field]);
+    assert.deepEqual(shared[0][field], drafts[0][field]);
+  }
+});
+
 test('gas, Water and manual utility values calculate and report within each selected period for both plants', () => {
   for (const plant of ['JRE', 'UNILAND']) {
     const periods = utilityPeriods(plant),

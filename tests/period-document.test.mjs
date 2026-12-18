@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mergePeriodEdits } from '../period-document.js';
+
+test('rejects concurrent refill list edits rather than dropping or mixing events by index', () => {
+  const event = (reading) => ({
+    before: { reading, temperature: '' },
+    after: { reading: '80', temperature: '' },
+  });
+  const seed = { refills: [event('40'), event('50')] };
+  const add = { refills: [...seed.refills, event('60')] };
+  const remove = { refills: [seed.refills[1]] };
+  const correct = { refills: [event('41'), seed.refills[1]] };
+  for (const [stored, base, edited] of [
+    [add, seed, remove],
+    [add, seed, correct],
+    [correct, seed, remove],
+    [{ refills: [event('42')] }, { refills: [] }, { refills: [event('43')] }],
+    [{ refills: [seed.refills[1], event('60')] }, seed, correct],
+  ]) {
+    assert.throws(() => mergePeriodEdits(stored, base, edited), /DRAFT_CONFLICT/);
+  }
+  assert.deepEqual(mergePeriodEdits(seed, seed, remove), remove);
+  assert.deepEqual(mergePeriodEdits(add, seed, add), add);
+  assert.deepEqual(
+    mergePeriodEdits(
+      { ...add, enabled: true },
+      { ...seed, enabled: true },
+      { ...seed, enabled: false },
+    ),
+    { ...add, enabled: false },
+  );
+});
 import { createDraft } from '../engine.js';
 test('loading a previously filled date retains known readings and applies only edits made during its load', () => {
   const stored = createDraft('JRE', '2026-10-29', '2026-10-30');
