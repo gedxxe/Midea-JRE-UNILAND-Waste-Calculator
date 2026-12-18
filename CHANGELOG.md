@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.13.3-alpha - 2026-12-18
+
+- Give the Sync menu an opaque surface, wrapped recovery choices and internal scrolling. Keep the language chevron inset, align both derived summary tiles and style Check data and the note count as status chips.
+- Reopen the sync menu at the save status and keep page slides inside the viewport on phones.
+- Clear exact copies that a fresh account read proves are saved. Keep unique readings, queued periods, conflicted copies and copies changed by another writer available for recovery.
+
 ## v0.13.2-alpha - 2026-12-18
 
 - Keep queued periods on their original concurrency token when reloading the workspace. Show newly seeded observations as pending until their account write is acknowledged.

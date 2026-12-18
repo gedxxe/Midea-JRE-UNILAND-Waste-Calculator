@@ -45,7 +45,7 @@ test('every recording mode keeps light controls and raw snapshots import without
   expect(errors).toEqual([]);
 });
 
-async function setup(page, { role = 'admin', theme = true } = {}) {
+async function setup(page, { role = 'admin', theme = true, copies = false } = {}) {
   let workspace = modernWorkspace(excelWorkspace()),
     version = 1;
   const errors = [];
@@ -56,7 +56,89 @@ async function setup(page, { role = 'admin', theme = true } = {}) {
     mustChangePassword: false,
   };
   page.on('pageerror', (e) => errors.push(e.message));
+  if (copies)
+    await page.addInitScript(
+      ({ workspace, owner }) => {
+        for (let i = 0; i < 5; i++) {
+          const copy = structuredClone(workspace);
+          copy.drafts.JRE.rows[0].start[0] = String(1600 + i);
+          copy.tabRecovery = {
+            owner,
+            version: 1,
+            pending: true,
+            pendingPeriods: [],
+            localAt: new Date(Date.UTC(2026, 10, i + 5, 10, 45)).toISOString(),
+          };
+          localStorage.setItem(
+            'midea_energy_draft_v4_pending_' + owner + '_layout-' + i,
+            JSON.stringify(copy),
+          );
+        }
+      },
+      { workspace, owner: user.id },
+    );
   if (!theme) await page.route('**/workspace.css', (r) => r.abort());
+  if (copies && process.env.WORKSPACE_VISUAL_AUDIT) {
+    await page.route('**/api/graphs?**', (route) => {
+      const params = Object.fromEntries(new URL(route.request().url()).searchParams);
+      const records = [25, 26, 27].map((day) => ({
+        id: `visual-${day}`,
+        date: `2026-10-${day}`,
+        startDate: `2026-10-${day}`,
+        readingEndDate: `2026-10-${day + 1}`,
+        days: 1,
+        revision: 1,
+        values: { r0: day * 10, r1: day, u4: day - 10 },
+      }));
+      return route.fulfill({ json: { ...params, records } });
+    });
+    await page.route('**/api/reports?**', (route) =>
+      route.fulfill({
+        json: {
+          reports: [
+            {
+              id: 'visual-period',
+              plant: 'JRE',
+              start_date: '2026-10-27',
+              end_date: '2026-10-28',
+              revision: 1,
+              autosaved: true,
+              complete: false,
+            },
+          ],
+          hasMore: false,
+        },
+      }),
+    );
+    await page.route('**/api/iot-readings?**', (route) =>
+      route.fulfill({
+        json: {
+          enabled: true,
+          devices: [
+            {
+              device_id: 'visual-meter',
+              display_name: 'Synthetic compressor station power meter',
+              plant: 'JRE',
+              meter_id: 'meter-1',
+              meter_profile: 'fort',
+              active: true,
+              last_received_at: '2026-10-28T01:00:03Z',
+            },
+          ],
+          readings: [
+            {
+              device_id: 'visual-meter',
+              event_id: 'visual-reading',
+              captured_at: '2026-10-28T01:00:00Z',
+              received_at: '2026-10-28T01:00:03Z',
+              event_type: 'checkpoint',
+              payload: { readings: { active_energy_kwh: '123.000001' } },
+            },
+          ],
+        },
+      }),
+    );
+  }
   await page.route('**/api/auth', (r) => {
     if (r.request().method() === 'POST' && r.request().postDataJSON().action === 'logout')
       user = null;
@@ -83,10 +165,196 @@ async function setup(page, { role = 'admin', theme = true } = {}) {
   });
   await page.goto('/app');
   await expect(page.locator('#report-workspace')).toBeVisible();
-  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  await expect(page.locator('#save-status')).toHaveText(
+    copies
+      ? 'Current readings saved. Unsynced browser copies need review.'
+      : 'All changes saved to your account.',
+  );
   await page.locator('#dismiss-guide').click();
   return errors;
 }
+
+for (const motion of ['no-preference', 'reduce'])
+  test(`workspace menus and report metrics fit in each language with motion ${motion}`, async ({
+    page,
+  }, info) => {
+    test.setTimeout(120000);
+    await page.emulateMedia({ reducedMotion: motion });
+    await setup(page, { copies: true });
+    const summary = page.locator('#sync-menu > summary');
+    const popup = page.locator('#sync-menu .header-popover');
+    const inside = async (locator, parent) => {
+      const child = await locator.boundingBox();
+      const outer = await parent.boundingBox();
+      expect.soft(child.x).toBeGreaterThanOrEqual(outer.x - 0.5);
+      expect.soft(child.x + child.width).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
+    };
+    for (const width of info.project.name === 'mobile' ? [390, 360] : [1440, 930]) {
+      await page.setViewportSize({ width, height: 840 });
+      for (const language of ['en', 'zh-CN', 'id']) {
+        const suffix = `${width}-${language}-${motion}`;
+        const select = page.locator('#language-select');
+        await select.selectOption(language);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        expect
+          .soft(
+            await page
+              .locator('#sync-pill-text')
+              .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+          )
+          .toBe(true);
+        await summary.click();
+        await expect(popup).toBeVisible();
+        expect
+          .soft(
+            await popup.evaluate((node) =>
+              node
+                .getAnimations()
+                .some((animation) =>
+                  animation.effect.getKeyframes().some((frame) => Number(frame.opacity) < 1),
+                ),
+            ),
+          )
+          .toBe(false);
+        await popup.evaluate(async (node) =>
+          Promise.all(node.getAnimations().map((animation) => animation.finished)),
+        );
+        await page.screenshot({ path: info.outputPath(`sync-${suffix}.png`) });
+        const box = await popup.boundingBox();
+        expect.soft(box.x).toBeGreaterThanOrEqual(0);
+        expect.soft(box.x + box.width).toBeLessThanOrEqual(width);
+        expect.soft(box.y + box.height).toBeLessThanOrEqual(840);
+        await expect
+          .soft(popup)
+          .toHaveCSS('background-color', 'rgb(255, 255, 255)', { timeout: 200 });
+        await expect.soft(popup).toHaveCSS('overflow-y', 'auto', { timeout: 200 });
+        const copies = popup.locator('#draft-browser-recoveries button');
+        await expect(copies).toHaveCount(5);
+        if (language === 'en')
+          await expect.soft(copies.first()).toContainText('9 Nov 2026', { timeout: 200 });
+        let previous;
+        for (const copy of await copies.all()) {
+          await inside(copy, popup);
+          const rect = await copy.boundingBox();
+          if (previous)
+            expect.soft(rect.y - previous.y - previous.height).toBeGreaterThanOrEqual(4);
+          previous = rect;
+        }
+        await inside(popup.locator('#draft-storage-status'), popup);
+        const backup = popup.locator('.draft-backup-tools > summary');
+        await backup.click();
+        await expect(popup.locator('#restore-draft-backup')).toBeVisible();
+        await backup.click();
+        await page.keyboard.press('Escape');
+        await expect(popup).toBeHidden();
+        await expect(summary).toBeFocused();
+        await summary.click();
+        await page.locator('#reading-mode').focus();
+        await expect(popup).toBeHidden();
+        await expect.soft(select).toHaveCSS('appearance', 'none', { timeout: 200 });
+        expect
+          .soft(await select.evaluate((node) => parseFloat(getComputedStyle(node).paddingRight)))
+          .toBeGreaterThanOrEqual(24);
+        const tiles = page.locator('.derived-grid > div');
+        const [first, second] = await Promise.all(
+          (await tiles.all()).map((tile) => tile.boundingBox()),
+        );
+        expect
+          .soft(width <= 390 ? second.y - first.y - first.height : second.x - first.x - first.width)
+          .toBeGreaterThanOrEqual(6);
+        for (const tile of await tiles.all()) {
+          expect
+            .soft(await tile.evaluate((node) => parseFloat(getComputedStyle(node).paddingLeft)))
+            .toBeGreaterThanOrEqual(10);
+          await inside(tile, page.locator('.derived-grid'));
+        }
+        await page.locator('.derived-grid').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: info.outputPath(`results-${suffix}.png`) });
+        await expect
+          .soft(page.locator('#check-data .result-chip'))
+          .toHaveCount(2, { timeout: 200 });
+        await page.locator('#check-data').click();
+        await expect(page.locator('#validation-panel')).toBeVisible();
+        await page.locator('#check-data').click();
+        expect
+          .soft(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBeLessThanOrEqual(width);
+        if (process.env.WORKSPACE_VISUAL_AUDIT) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.locator('#account-session > summary').click();
+          await expect(page.locator('.account-popover')).toBeVisible();
+          await page.screenshot({ path: info.outputPath(`account-${suffix}.png`) });
+          await page.keyboard.press('Escape');
+          for (const [name, open, dialog] of [
+            ['report-import', '#open-import', '#import-dialog'],
+            ['guide', '#open-guide', '#guide-dialog'],
+            ['meter', '#open-iot', '#iot-dialog'],
+            ['graphs', '#open-graphs', '#graphs-dialog'],
+            ['historian', '#open-history', '#history-dialog'],
+          ]) {
+            await page.locator(open).click();
+            const surface = page.locator(dialog);
+            await expect(surface).toBeVisible();
+            if (name === 'meter')
+              await expect(surface.locator('#iot-data')).toContainText('123 kWh');
+            if (name === 'historian') await expect(surface.locator('.history-row')).toHaveCount(1);
+            await surface.evaluate(async (node) =>
+              Promise.all(node.getAnimations().map((animation) => animation.finished)),
+            );
+            await page.screenshot({ path: info.outputPath(`${name}-${suffix}.png`) });
+            const rect = await surface.boundingBox();
+            expect.soft(rect.x).toBeGreaterThanOrEqual(-1);
+            expect.soft(rect.x + rect.width).toBeLessThanOrEqual(width + 1);
+            if (['meter', 'graphs', 'historian'].includes(name))
+              await surface.locator('.page-back').click();
+            else await page.keyboard.press('Escape');
+            await expect(surface).toBeHidden();
+          }
+        }
+      }
+    }
+  });
+
+test('reopening the scrolled sync menu starts at the save status', async ({ page }) => {
+  await page.setViewportSize({ width: 930, height: 600 });
+  await setup(page, { copies: true });
+  const summary = page.locator('#sync-menu > summary');
+  const popup = page.locator('#sync-menu .header-popover');
+  await summary.click();
+  expect(
+    await popup.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+      return node.scrollTop;
+    }),
+  ).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await summary.click();
+  await expect.poll(() => popup.evaluate((node) => node.scrollTop)).toBe(0);
+});
+
+test('a slide into Smart Meter Reading keeps the document inside a phone viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await setup(page);
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      if (this.id === 'iot-dialog') {
+        animation.pause();
+        animation.currentTime = 0;
+        this.dataset.pausedSlide = 'true';
+      }
+      return animation;
+    };
+  });
+  await page.locator('#open-iot').click();
+  await expect(page.locator('#iot-dialog')).toHaveAttribute('data-paused-slide', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
 
 test('meter hover and keyboard focus highlight the whole equipment group', async ({ page }) => {
   test.setTimeout(60000); // Exercise both factories in all three modes on each viewport.

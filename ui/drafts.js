@@ -190,6 +190,37 @@ export function createDraftAutosave({
       return false;
     }
   }
+  function removeAcknowledgedCopies(saved) {
+    if (!saved.workspace) return;
+    let removed = false;
+    try {
+      for (const group of browserCopies()) {
+        if (group.damaged) continue;
+        for (const copy of [group, ...group.aliases]) {
+          const { tabRecovery: meta, ...workspace } = JSON.parse(copy.raw);
+          if (
+            !meta.conflict &&
+            Number.isSafeInteger(meta.version) &&
+            meta.version >= 0 &&
+            meta.version <= saved.version &&
+            Array.isArray(meta.pendingPeriods) &&
+            !meta.pendingPeriods.length &&
+            [meta.navigationSeeds, meta.replacements].every(
+              (entries) => entries === undefined || (Array.isArray(entries) && !entries.length),
+            ) &&
+            sameWorkspace(workspace, saved.workspace) &&
+            localStorage.getItem(copy.key) === copy.raw
+          ) {
+            localStorage.removeItem(copy.key);
+            removed = true;
+          }
+        }
+      }
+    } catch {
+      // Blocked browser storage must not interrupt loading the account copy.
+    }
+    return removed;
+  }
   function showBrowserCopies() {
     recoveryLanguage = getLanguage();
     otherRecoveries = 0;
@@ -206,7 +237,7 @@ export function createDraftAutosave({
       list.append(node('p', t('draftBrowserCopies')));
       const owner = user.id,
         identity = epoch;
-      for (const copy of copies) {
+      for (const copy of copies.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))) {
         const button = node(
           'button',
           copy.damaged
@@ -315,6 +346,7 @@ export function createDraftAutosave({
     try {
       const saved = await remote();
       if (identity !== epoch) return false;
+      removeAcknowledgedCopies(saved);
       workspaceSaved = !!saved.workspace;
       accountAt = saved.workspace ? timestamp(saved.updated_at) : null;
       const queued = new Set(periods.map(periodKey));
@@ -935,6 +967,7 @@ export function createDraftAutosave({
         acknowledged = version;
       const saved = await remote();
       if (identity !== epoch || !user) return false;
+      if (removeAcknowledgedCopies(saved)) showBrowserCopies();
       if (raw() !== before || periods.length || dirty) {
         status('draftPending');
         return false;

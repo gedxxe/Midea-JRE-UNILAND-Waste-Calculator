@@ -206,6 +206,9 @@ export function createAccounts({
   }
   $('retry-account').addEventListener('click', () => void action(refresh));
   for (const menu of [$('sync-menu'), $('account-session')]) {
+    menu.addEventListener('toggle', () => {
+      menu.querySelector('.header-popover').scrollTop = 0;
+    });
     document.addEventListener('click', (event) => {
       if (menu.open && !menu.contains(event.target)) menu.open = false;
     });
