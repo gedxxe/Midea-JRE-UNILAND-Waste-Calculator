@@ -7,6 +7,9 @@ export function createSaveFuse(button, { context, commit }) {
   const face = document.createElement('span');
   face.className = 'fuse-face fuse-idle';
   face.append(...button.childNodes);
+  const checking = document.createElement('span');
+  checking.className = 'fuse-face fuse-checking';
+  checking.dataset.i18n = 'saveVersionSending';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.classList.add('fuse-rim');
   svg.setAttribute('aria-hidden', 'true');
@@ -22,7 +25,7 @@ export function createSaveFuse(button, { context, commit }) {
     rim.setAttribute(key, value);
   svg.append(rim);
   button.classList.add('fuse-button');
-  button.replaceChildren(face, svg);
+  button.replaceChildren(face, checking, svg);
   const status = document.createElement('span');
   status.id = 'save-version-status';
   status.className = 'sr-only';
@@ -36,9 +39,7 @@ export function createSaveFuse(button, { context, commit }) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const matches = () => !!captured && sameWorkspace(captured, context());
   function render() {
-    const label = face.querySelector('[data-i18n]');
-    label.dataset.i18n = phase === 'saving' ? 'saveVersionSending' : 'saveReport';
-    label.textContent = t(label.dataset.i18n);
+    checking.textContent = t('saveVersionSending');
     button.dataset.fusePhase = phase;
     button.dataset.saveMotion =
       phase === 'saving' &&
