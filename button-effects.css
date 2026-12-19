@@ -25,15 +25,12 @@
     transform 0.18s ease,
     filter 0.18s ease;
 }
-.fuse-undo {
-  opacity: 0;
-  transform: translateY(5px);
-  pointer-events: none;
+.fuse-checking,
+#save-report[data-fuse-phase='saving'] .fuse-idle {
+  visibility: hidden;
 }
-.fuse-seconds {
-  font-variant-numeric: tabular-nums;
-  min-width: 1.5em;
-  font-size: 0.85em;
+#save-report[data-fuse-phase='saving'] .fuse-checking {
+  visibility: visible;
 }
 .fuse-rim {
   position: absolute;
@@ -49,18 +46,6 @@
   stroke: #ffe085;
   stroke-width: 2.5;
   stroke-dasharray: 1;
-}
-#save-report[data-fuse-phase='armed'] .fuse-idle {
-  opacity: 0;
-  transform: translateY(-5px);
-  filter: blur(2px);
-}
-#save-report[data-fuse-phase='armed'] .fuse-undo {
-  opacity: 1;
-  transform: none;
-}
-#save-report[data-fuse-phase='armed'] .fuse-rim {
-  opacity: 1;
 }
 #save-report[data-fuse-phase='saved'] {
   box-shadow: 0 0 0 2px #4dada778;

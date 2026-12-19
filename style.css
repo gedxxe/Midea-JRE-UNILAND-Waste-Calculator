@@ -820,48 +820,6 @@ progress::-moz-progress-bar {
   color: #7d999a;
   margin-top: 8px;
 }
-.derived-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 15px;
-  padding: 18px 0 10px;
-}
-.derived-grid > div {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  font-size: 12px;
-  color: #789096;
-}
-.derived-grid strong {
-  font-size: 15px;
-  color: #45686e;
-  font-weight: 600;
-}
-.metric-note {
-  font-size: 11px;
-  line-height: 1.6;
-  color: #8a9fa3;
-  margin-bottom: 18px;
-}
-.validation-button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: white;
-  padding: 10px 12px;
-  color: #547177;
-  font-size: 13px;
-}
-.validation-button span {
-  font-size: 11px;
-  background: #f1f5f5;
-  padding: 3px 6px;
-  border-radius: 3px;
-}
 .validation-panel {
   background: #fffbf3;
   border: 1px solid #ecdfc5;
@@ -1094,9 +1052,6 @@ dialog textarea {
   }
   .report-date {
     margin-left: auto;
-  }
-  .derived-grid {
-    grid-template-columns: 1fr 1fr;
   }
   .table-footer {
     flex-direction: row;

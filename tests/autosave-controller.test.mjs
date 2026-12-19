@@ -543,6 +543,38 @@ test('a recovery copy changed by its original writer is not deleted by another a
   assert.equal(JSON.parse(browser.get(sourceKey)).drafts.JRE.rows[0].end[0], '160');
 });
 
+test('a fresh server read removes exact recovery copies while preserving unique and queued readings', async (t) => {
+  const { autosave, browser, cloud, read, reopen, writes } = await harness(t);
+  const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
+  const prefix = STORAGE_KEY + '_pending_' + owner + '_';
+  for (const name of [
+    'identical-one',
+    'identical-two',
+    'unique',
+    'raw-format',
+    'queued',
+    'conflicted',
+  ]) {
+    const copy = structuredClone(cloud());
+    copy.tabRecovery = { owner, version: 1, pending: true, pendingPeriods: [] };
+    if (name === 'unique') copy.drafts.JRE.rows[0].end[0] = '111,00';
+    if (name === 'raw-format') copy.drafts.JRE.rows[0].end[0] = '110.00';
+    if (name === 'queued') copy.tabRecovery.pendingPeriods.push(queuedReading());
+    if (name === 'conflicted') copy.tabRecovery.conflict = true;
+    browser.set(prefix + name, JSON.stringify(copy));
+  }
+  const retained = [...browser].slice(2);
+  reopen();
+  await autosave.flushAll();
+  assert.deepEqual(
+    [...browser.keys()],
+    retained.map(([key]) => key),
+  );
+  for (const [key, raw] of retained) assert.equal(browser.get(key), raw);
+  assert.deepEqual(read(), restoreWorkspace(JSON.stringify(cloud())));
+  assert.equal(writes.length, 0);
+});
+
 test('an acknowledged write cannot adopt edits typed while that request was in flight', async (t) => {
   const { autosave, read, gates, recovery } = await harness(t);
   read().drafts.JRE.rows[0].end[0] = '120';

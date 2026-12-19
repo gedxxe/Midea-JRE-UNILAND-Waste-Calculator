@@ -9,6 +9,7 @@ export const PUBLIC_FILES = [
   'ui/date-entry.js',
   'style.css',
   'workspace.css',
+  'workspace-panels.css',
   'button-effects.css',
   'counter.css',
   'counter-model.js',

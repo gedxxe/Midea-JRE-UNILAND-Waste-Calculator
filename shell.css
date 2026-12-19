@@ -6,6 +6,7 @@ body:not(.login-page) #application-surface {
   /* Aligns the header with the page content (.workspace: max 1440 px, 28/20/14 px padding). */
   --shell-gutter: max(28px, calc((100vw - 1440px) / 2 + 28px));
   --shell-line: #dfe7f2;
+  overflow-x: clip;
 }
 
 /* ---------- Brand bar ---------- */
@@ -104,6 +105,7 @@ body:not(.login-page) .app-header .clock-block .text-button {
   font-size: 0.75rem;
 }
 body:not(.login-page) .app-header .language-control {
+  position: relative;
   order: 2;
 }
 body:not(.login-page) .app-header .language-control > span {
@@ -115,6 +117,7 @@ body:not(.login-page) .app-header .language-control > span {
   white-space: nowrap;
 }
 body:not(.login-page) .app-header .language-control select {
+  appearance: none;
   height: 40px;
   min-width: 0;
   padding: 0 34px 0 14px;
@@ -434,6 +437,7 @@ body:not(.login-page) #graphs-dialog.page-view.graph-expanded[open] {
     display: none;
   }
   body:not(.login-page) .shell-aside {
+    position: relative;
     flex: 1 1 100%;
     justify-content: space-between;
     gap: 8px;
@@ -520,12 +524,6 @@ body:not(.login-page) #graphs-dialog.page-view.graph-expanded[open] {
     padding: 0;
   }
   /* The sync menu opens across the full width of the action row, never past the screen. */
-  body:not(.login-page) .shell-aside {
-    position: relative;
-  }
-  body:not(.login-page) .shell-actions #sync-menu {
-    position: static;
-  }
   body:not(.login-page) .shell-actions .sync-popover {
     left: var(--shell-gutter);
     right: var(--shell-gutter);
@@ -548,6 +546,7 @@ body:not(.login-page) #graphs-dialog.page-view.graph-expanded[open] {
   }
   body:not(.login-page) .shell-actions #save-report {
     flex: none;
+    min-width: 6rem;
   }
   body:not(.login-page) #sync-pill-text {
     overflow: hidden;
@@ -587,7 +586,7 @@ body:not(.login-page) #graphs-dialog.page-view.graph-expanded[open] {
     font-size: 1rem;
   }
   body:not(.login-page) .shell-actions .sync-pill {
-    max-width: 120px;
+    max-width: 176px;
   }
 }
 
@@ -609,6 +608,12 @@ body:not(.login-page) #graphs-dialog.page-view.graph-expanded[open] {
   transition: none !important;
 }
 @media (forced-colors: active) {
+  body:not(.login-page) .app-header .language-control select {
+    appearance: auto;
+  }
+  body:not(.login-page) .app-header .language-control::after {
+    display: none;
+  }
   body:not(.login-page) .shell-nav .nav-indicator {
     background: Highlight;
   }
