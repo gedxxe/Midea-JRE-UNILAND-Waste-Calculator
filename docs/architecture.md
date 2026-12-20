@@ -1,6 +1,6 @@
 # Application architecture
 
-The browser loads static HTML, CSS and JavaScript. Vercel runs the Node.js APIs. Neon PostgreSQL stores accounts, owner-scoped workspaces, period snapshots, report revisions and device observations. The time API samples NTP and marks a fallback explicitly.
+The browser loads static HTML, CSS and JavaScript and uses a same-origin Node.js API. The API can run as serverless functions or in a self-hosted Node process. PostgreSQL stores accounts, owner-scoped workspaces, period snapshots, report revisions and device observations. The time API samples NTP and the browser labels its fallback. [Deployment](deployment.md).
 
 ## Follow a reading
 

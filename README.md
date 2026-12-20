@@ -5,11 +5,12 @@
 <p align="center">
   <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-no_browser_packages-f7df1e?logo=javascript&amp;logoColor=black" /></a>
   <a href="https://nodejs.org/"><img alt="Node.js 22" src="https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&amp;logoColor=white" /></a>
-  <a href="https://vercel.com/docs"><img alt="Vercel" src="https://img.shields.io/badge/Vercel-static_%2B_API-111111?logo=vercel" /></a>
-  <a href="https://neon.com/docs"><img alt="Neon PostgreSQL" src="https://img.shields.io/badge/Neon-PostgreSQL-4169e1?logo=neon&amp;logoColor=white" /></a>
+  <a href="https://www.postgresql.org/"><img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-database-4169e1?logo=postgresql&amp;logoColor=white" /></a>
 </p>
 
-[Open website](https://midea-jre.vercel.app/) · [English](#english) · [简体中文](#简体中文) · [Indonesia](#indonesia) · [Changelog](CHANGELOG.md)
+[English](#english) · [简体中文](#简体中文) · [Indonesia](#indonesia) · [Changelog](CHANGELOG.md)
+
+Public example deployment / 公开部署示例 / Contoh deployment publik · [Open website](https://midea-jre.vercel.app/)
 
 ## English
 
@@ -39,16 +40,17 @@ Smart Meter Reading supports a single meter card across Wi-Fi and Adaptive-LoRa 
 
 ```mermaid
 flowchart LR
-  B[Browser workspace] --> V[Vercel Node API]
-  V --> P[(Neon PostgreSQL)]
-  N[ESP32 node] --> I[HTTPS meter ingest]
-  I --> P
-  C[Clock display] --> T[NTP via time API]
+  B[Browser workspace] --> A["Node API (serverless or self-hosted)"]
+  A --> P[(PostgreSQL)]
+  N[ESP32 node] -->|HTTPS meter ingest| A
+  A -->|Time API| T[NTP servers]
 ```
 
 Use Node.js 22, run `npm ci` and configure an isolated development database from `.env.example`. Start with `npm run dev`. Run `npm run verify`, `npm run security:audit`, `npm run test:integration` against a disposable PostgreSQL test database, and `npm run test:e2e` in both projects. Install Chromium with `npx playwright install chromium`.
 
-The owner merges a passing PR and Vercel deploys `main`. Apply migrations explicitly with the correct maintenance connection. Code rollback leaves stored data in place. [Architecture](docs/architecture.md) · [Accounts](docs/accounts.md) · [Releases and rollback](docs/releases.md) · [Security](docs/security.md) · [Web Analytics](docs/analytics.md).
+Deploy with Node.js 22, PostgreSQL and one exact HTTPS origin. The same browser interface uses a Node API on serverless or self-hosted infrastructure. To self-host, run `npm run build` and `npm start` behind an HTTPS reverse proxy. Use a restricted database role at runtime and apply approved migrations separately through the maintenance connection.
+
+The site runs at the origin root. Meter devices need to reach their configured HTTPS endpoint and trust its certificate chain. An offline LAN needs a reachable NTP server. The deployment guide lists the tested examples and the limits of that testing. [Deployment](docs/deployment.md) · [Move a deployment](docs/moving-deployments.md) · [Architecture](docs/architecture.md) · [Accounts](docs/accounts.md) · [Releases and rollback](docs/releases.md) · [Security](docs/security.md) · [Web Analytics](docs/analytics.md).
 
 Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIRD_PARTY_NOTICES.md) with redistributed assets.
 
@@ -71,7 +73,11 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ### 开发与发布
 
-使用 Node.js 22，运行 `npm ci`，按 `.env.example` 配置独立开发数据库，再运行 `npm run dev`。发布前运行 `npm run verify`、`npm run security:audit`、独立 PostgreSQL 的 `npm run test:integration` 和桌面、移动端的 `npm run test:e2e`。检查通过后由所有者合并 PR，Vercel 部署 `main`。数据库迁移须单独确认和执行。[架构](docs/architecture.md) · [账号](docs/accounts.md) · [发布和回退](docs/releases.md) · [许可证声明](THIRD_PARTY_NOTICES.md)。
+使用 Node.js 22，运行 `npm ci`，按 `.env.example` 配置独立开发数据库，再运行 `npm run dev`。发布前运行 `npm run verify`、`npm run security:audit`、独立 PostgreSQL 的 `npm run test:integration`，以及桌面端和移动端的 `npm run test:e2e`。
+
+部署需要 Node.js 22、PostgreSQL 和一个明确的 HTTPS 源。浏览器通过 Node API 访问数据，API 可在无服务器平台或自托管服务器上运行。自托管时先运行 `npm run build`，再运行 `npm start`，并在前端配置 HTTPS 反向代理。运行时使用受限数据库角色，获批的迁移通过维护连接单独执行。
+
+网站从源的根路径提供服务。仪表设备必须能访问所配置的 HTTPS 端点并信任其证书链。离线局域网需有可访问的 NTP 服务器。部署指南列出了经过测试的示例及测试范围。[部署](docs/deployment.md) · [迁移部署](docs/moving-deployments.md) · [架构](docs/architecture.md) · [账号](docs/accounts.md) · [发布和回退](docs/releases.md) · [许可证声明](THIRD_PARTY_NOTICES.md)。
 
 ## Indonesia
 
@@ -92,4 +98,8 @@ Gunakan alat pelaporan alpha ini untuk mencatat pembacaan kumulatif, memeriksa k
 
 ### Kembangkan dan rilis
 
-Pakai Node.js 22 dan jalankan `npm ci`. Siapkan basis data pengembangan terpisah sesuai `.env.example`, lalu jalankan `npm run dev`. Sebelum rilis, jalankan `npm run verify`, `npm run security:audit`, `npm run test:integration` pada PostgreSQL terpisah dan `npm run test:e2e` pada desktop dan seluler. Pemilik menggabungkan PR setelah semua pemeriksaan lulus, lalu Vercel menayangkan `main`. Migrasi dijalankan secara terpisah setelah disetujui. [Arsitektur](docs/architecture.md) · [Akun](docs/accounts.md) · [Rilis dan rollback](docs/releases.md) · [Lisensi pihak ketiga](THIRD_PARTY_NOTICES.md).
+Pakai Node.js 22 dan jalankan `npm ci`. Siapkan basis data pengembangan terpisah sesuai `.env.example`, lalu jalankan `npm run dev`. Sebelum rilis, jalankan `npm run verify`, `npm run security:audit`, `npm run test:integration` pada PostgreSQL terpisah dan `npm run test:e2e` pada desktop dan seluler.
+
+Deployment memerlukan Node.js 22, PostgreSQL, dan satu origin HTTPS yang tepat. Browser memakai API Node yang dapat berjalan di platform serverless atau di server yang dikelola sendiri. Untuk menjalankan di server sendiri, jalankan `npm run build` lalu `npm start` di belakang reverse proxy HTTPS. Gunakan peran basis data terbatas saat aplikasi berjalan dan jalankan migrasi yang disetujui melalui koneksi pemeliharaan secara terpisah.
+
+Situs berjalan pada jalur akar origin. Perangkat meter harus dapat menjangkau endpoint HTTPS yang dikonfigurasi dan memercayai rantai sertifikatnya. LAN tanpa internet memerlukan server NTP yang dapat dijangkau. Panduan deployment mencantumkan contoh yang telah diuji dan cakupan pengujiannya. [Deployment](docs/deployment.md) · [Pindah deployment](docs/moving-deployments.md) · [Arsitektur](docs/architecture.md) · [Akun](docs/accounts.md) · [Rilis dan rollback](docs/releases.md) · [Lisensi pihak ketiga](THIRD_PARTY_NOTICES.md).
