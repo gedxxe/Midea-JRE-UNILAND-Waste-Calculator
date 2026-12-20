@@ -2,14 +2,14 @@
 
 ## Set up development
 
-1. Create an isolated development database. Set `DATABASE_URL`, a random `AUTH_SECRET` of at least 32 characters and the exact `APP_ORIGIN` in .env.local. Use a separate `TEST_DATABASE_URL` for integration. Preview and production get separate database accounts and secrets. Vercel previews can use the generated deployment URL for the origin when no custom origin is set.
-2. Run `npm ci`, `npm run db:check` and `npm run db:migrate -- --apply` where authorized. Use `DATABASE_MIGRATION_URL` for privileged work. Keep this URL out of deployment variables.
+1. Create an isolated development database. Set `DATABASE_URL`, a random `AUTH_SECRET` of at least 32 characters and the exact `APP_ORIGIN` in `.env.local`. Use a separate `TEST_DATABASE_URL` for integration. Test and production deployments get separate database accounts and secrets. [Deployment variables](deployment.md#environment-variables).
+2. Run `npm ci` and follow [database setup](deployment.md#database-setup). Use `DATABASE_MIGRATION_URL` for privileged work. Keep this URL out of the app runtime.
 3. Run `npm run admin:create -- example-admin`. Read the temporary password in .admin-setup.local.txt privately, change it on first sign-in and remove the file.
 4. In the workspace account menu, open **Manage accounts** to provision operators. A temporary password appears once. Share it privately. Required password changes keep the workspace closed.
 
 ## Restrict runtime access
 
-`node scripts/runtime-role.mjs --apply` provisions and verifies the runtime role in the intended environment. Keep USAGE on `meter_app`; grant SELECT/INSERT/UPDATE on users, reports, working drafts and period autosaves; also allow DELETE on sessions and rate limits. Report revisions and audit events use SELECT/INSERT. Import history tables are read-only. [Meter grants](iot.md).
+`node scripts/runtime-role.mjs --apply` provisions and verifies the base runtime role in the intended environment. Keep USAGE on `meter_app`. Grant SELECT/INSERT/UPDATE on users, reports, working drafts and period autosaves. Also allow DELETE on sessions and rate limits. Report revisions and audit events use SELECT/INSERT. Import history tables are read-only. Review feature-specific grants before activation. [Meter grants](iot.md).
 
 The app checks every request for session, immutable owner UUID and role. Admins manage accounts. Reports and saved drafts remain private to their owner. Sessions expire after eight hours and are revoked on password reset/change or disable. Tokens are stored as hashes. Rate-limit and expired-session cleanup is available through `node scripts/database.mjs cleanup`.
 
