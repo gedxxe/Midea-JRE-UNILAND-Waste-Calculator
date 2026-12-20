@@ -29,9 +29,11 @@ Open **Device details** for IDs, last contact, and capture and receipt times. A 
 3. Place the private header in the firmware repository's `firmware/include/`. It carries `IOT_DEV_ENABLED`, `IOT_DEV_ENDPOINT`, `IOT_DEV_DEVICE_ID`, `IOT_DEV_METER_ID`, `IOT_DEV_METER_PROFILE` and `IOT_DEV_BEARER`. Use a CA the device trusts, a certificate that matches the endpoint host and a valid RTC time. Keep the header and key out of Git, URLs, screenshots and logs.
 4. Check node status and the dashboard's newest capture against the physical meter. A heartbeat can work with an unmatched Modbus profile. A new PM5110 Delivered + Received source uses `schneider-pm5100-dr` (register 2704). Migrate a legacy Delivered-only `schneider-pm5100` binding by creating a new device ID with the confirmed profile and new header. Keep the old history. Other supported reference profiles include fort, habuer, acrel-adl400, acrel-acr and acrel-apm. A custom ID may be bound when the node implements the exact same profile.
 
-[Firmware HTTPS guide](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/IOT_HTTPS.md) · [Profiles](https://github.com/gedxxe/esp32-modbus-energy/blob/main/firmware/lib/FortMeter/src/MeterProfiles.h).
+[Firmware HTTPS guide](https://github.com/gedxxe/esp32-modbus-energy/blob/LoraExperimentalv0.3.0/docs/MANUAL.md#private-website-endpoint) · [Profiles](https://github.com/gedxxe/esp32-modbus-energy/blob/main/firmware/lib/FortMeter/src/MeterProfiles.h).
 
 Set `IOT_PUBLIC_ORIGIN` explicitly to provision an IPv4 literal, single-label hostname, `.local` or `.internal` hostname, or origin with a non-default port. For example, `IOT_PUBLIC_ORIGIN=https://192.0.2.10:8443` carries port `8443` into the meter header, Connection JSON and Gateway credentials. If the variable is unset or empty, provisioning uses `APP_ORIGIN` with the public DNS and default HTTPS port requirements. Provisioning always rejects HTTP, localhost and IPv6 literals. The devices must be able to resolve and reach the origin directly through the reverse proxy without a deployment login.
+
+The USB `website-endpoint` command requires a v0.3.0 LoraExperimental firmware image. An explicit Gateway endpoint port such as `:8443` requires a Gateway image built from commit `86098a3` or a later commit on the `LoraExperimentalv0.3.0` branch of `esp32-modbus-energy-gateway`.
 
 ## Pair a Client through a Gateway
 

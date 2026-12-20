@@ -8,7 +8,7 @@ export function timeLog(event, write = (line) => console.info(line), env = proce
     timestamp: new Date().toISOString(),
     version: pkg.version,
     commit: process.env.VERCEL_GIT_COMMIT_SHA || null,
-    status: event.status === 'ok' ? 'ok' : 'unavailable',
+    status: ['ok', 'misconfigured'].includes(event.status) ? event.status : 'unavailable',
     source: ntpServers(env.NTP_SERVERS).includes(event.source) ? event.source : null,
     attempts: Number.isInteger(event.attempts) ? event.attempts : null,
     durationMs: Number.isFinite(event.durationMs) ? Math.round(event.durationMs) : null,

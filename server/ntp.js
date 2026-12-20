@@ -8,7 +8,8 @@ const DEFAULT_SERVERS = ['time.cloudflare.com', 'time.google.com'];
 
 export function ntpServers(value) {
   if (!value) return [...DEFAULT_SERVERS];
-  const servers = value.split(',');
+  const servers = value.split(',').map((host) => host.trim());
+  if (servers.length > 1 && servers.at(-1) === '') servers.pop();
   const valid = (host) =>
     isIPv4(host) ||
     (host.length <= 253 &&
@@ -111,6 +112,7 @@ export function createTimeService({
   let cached;
   let pending;
   let failedAt = -Infinity;
+  let reportedMisconfiguration = false;
   return async function getTime() {
     if ((!cached || monotonic() - cached.at >= 60000) && !pending) {
       if (monotonic() - failedAt < 10000) throw new Error('Time source unavailable.');
@@ -124,7 +126,11 @@ export function createTimeService({
             /* Logging must not break time synchronization. */
           }
         };
-        for (const host of ntpServers(env.NTP_SERVERS)) {
+        const servers = ntpServers(env.NTP_SERVERS);
+        const misconfigured = servers.length === 0;
+        const reportFailure = !misconfigured || !reportedMisconfiguration;
+        reportedMisconfiguration = misconfigured;
+        for (const host of servers) {
           try {
             attempts++;
             cached = await query(host);
@@ -135,7 +141,12 @@ export function createTimeService({
           }
         }
         failedAt = monotonic();
-        emit({ status: 'unavailable', attempts, durationMs: failedAt - started });
+        if (reportFailure)
+          emit({
+            status: misconfigured ? 'misconfigured' : 'unavailable',
+            attempts,
+            durationMs: failedAt - started,
+          });
         throw new Error('Time source unavailable.');
       })().finally(() => {
         pending = null;

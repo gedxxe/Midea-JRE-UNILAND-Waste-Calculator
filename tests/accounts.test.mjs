@@ -82,7 +82,7 @@ test('origin and proxy handling cannot be overridden by request Host or X-Forwar
     '203.0.113.1',
   );
 });
-test('only an opted-in loopback peer can supply the rightmost usable forwarded address', () => {
+test('only an opted-in loopback peer can supply the last forwarded address', () => {
   const env = { TRUSTED_PROXY: 'loopback' };
   const req = (remoteAddress, forwarded) => ({
     socket: { remoteAddress },
@@ -91,14 +91,15 @@ test('only an opted-in loopback peer can supply the rightmost usable forwarded a
       'x-vercel-forwarded-for': '203.0.113.10, 203.0.113.11',
     },
   });
-  const chain = '192.0.2.10, invalid, 198.51.100.20, invalid';
+  const chain = '192.0.2.10, invalid, 198.51.100.20';
   for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
     assert.equal(clientAddress(req(address, chain), env), '198.51.100.20');
     assert.equal(clientAddress(req(address, chain), {}), address);
     assert.equal(clientAddress(req(address, undefined), env), address);
   }
   assert.equal(clientAddress(req('192.0.2.30', chain), env), '192.0.2.30');
-  assert.equal(clientAddress(req('127.0.0.1', 'invalid'), env), 'unknown');
+  for (const forwarded of ['invalid', '203.0.113.9, garbage', '203.0.113.9,'])
+    assert.equal(clientAddress(req('127.0.0.1', forwarded), env), 'unknown');
   assert.equal(clientAddress(req('invalid', chain), env), 'unknown');
   assert.equal(clientAddress(req('127.0.0.1', chain), { ...env, VERCEL: '1' }), '203.0.113.10');
 });

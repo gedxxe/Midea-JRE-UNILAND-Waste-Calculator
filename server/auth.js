@@ -89,12 +89,11 @@ export function clientAddress(req, env = process.env) {
   ) {
     // The local proxy appends its observed client address on the right.
     const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string') {
-      value = forwarded
-        .split(',')
-        .map((item) => item.trim())
-        .findLast((item) => isIP(item));
-    }
+    if (forwarded !== undefined)
+      value =
+        typeof forwarded === 'string'
+          ? forwarded.slice(forwarded.lastIndexOf(',') + 1).trim()
+          : undefined;
   }
   return value && isIP(value) ? value : 'unknown';
 }
