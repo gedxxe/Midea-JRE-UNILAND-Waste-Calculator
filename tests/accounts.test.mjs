@@ -11,6 +11,10 @@ import { sessionCookie, readToken, clientAddress } from '../server/auth.js';
 import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';
+import { createPool } from '../server/db.js';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('password hashing uses salted Argon2id and accepts long passphrases without trimming', async () => {
   const password = '  fifteen character passphrase 中文  ';
@@ -78,6 +82,93 @@ test('origin and proxy handling cannot be overridden by request Host or X-Forwar
     '203.0.113.1',
   );
 });
+test('only an opted-in loopback peer can supply the last forwarded address', () => {
+  const env = { TRUSTED_PROXY: 'loopback' };
+  const req = (remoteAddress, forwarded) => ({
+    socket: { remoteAddress },
+    headers: {
+      'x-forwarded-for': forwarded,
+      'x-vercel-forwarded-for': '203.0.113.10, 203.0.113.11',
+    },
+  });
+  const chain = '192.0.2.10, invalid, 198.51.100.20';
+  for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+    assert.equal(clientAddress(req(address, chain), env), '198.51.100.20');
+    assert.equal(clientAddress(req(address, chain), {}), address);
+    assert.equal(clientAddress(req(address, undefined), env), address);
+  }
+  assert.equal(clientAddress(req('192.0.2.30', chain), env), '192.0.2.30');
+  for (const forwarded of ['invalid', '203.0.113.9, garbage', '203.0.113.9,'])
+    assert.equal(clientAddress(req('127.0.0.1', forwarded), env), 'unknown');
+  assert.equal(clientAddress(req('invalid', chain), env), 'unknown');
+  assert.equal(clientAddress(req('127.0.0.1', chain), { ...env, VERCEL: '1' }), '203.0.113.10');
+});
+
+test('database TLS verifies remote peers and requires explicit consent for plaintext off loopback', async () => {
+  const local = 'postgres://127.0.0.1/app';
+  const remote = 'postgres://db.example/app';
+  const verified = { rejectUnauthorized: true };
+  async function ssl(url, env) {
+    const pool = createPool(url, env);
+    try {
+      return pool.options.ssl;
+    } finally {
+      await pool.end();
+    }
+  }
+  assert.equal(await ssl(local, {}), false);
+  assert.deepEqual(await ssl(remote, {}), verified);
+  assert.deepEqual(await ssl(local, { DATABASE_SSL: 'require' }), verified);
+  assert.equal(await ssl(local, { DATABASE_SSL: 'disable' }), false);
+  assert.throws(() => createPool(remote, { DATABASE_SSL: 'disable' }), /ALLOW_INSECURE_LAN/);
+  assert.throws(() => createPool(remote, { DATABASE_SSL: 'prefer' }), /require or disable/);
+  assert.throws(
+    () => createPool(local + '?host=localhost&host=db.example', { DATABASE_SSL: 'disable' }),
+    /ALLOW_INSECURE_LAN/,
+  );
+  assert.equal(
+    await ssl(remote, { DATABASE_SSL: 'disable', DATABASE_SSL_ALLOW_INSECURE_LAN: '1' }),
+    false,
+  );
+  const pool = createPool(
+    remote + '?ssl=0&sslmode=disable&sslrootcert=example.pem&sslnegotiation=direct',
+    {},
+  );
+  try {
+    assert.deepEqual(pool.options.ssl, verified);
+    assert.equal(new URL(pool.options.connectionString).search, '');
+  } finally {
+    await pool.end();
+  }
+});
+
+test('database private CA file is read only for verified TLS', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'meter-ca-test-'));
+  const file = join(temp, 'ca.fixture');
+  try {
+    const ca = 'synthetic CA bytes';
+    await writeFile(file, ca);
+    const env = { DATABASE_SSL_CA_FILE: file };
+    const pool = createPool('postgres://127.0.0.1/app', env);
+    try {
+      assert.deepEqual(pool.options.ssl, { rejectUnauthorized: true, ca });
+    } finally {
+      await pool.end();
+    }
+    assert.throws(
+      () => createPool('postgres://127.0.0.1/app', { ...env, DATABASE_SSL: 'disable' }),
+      /requires database TLS/,
+    );
+    assert.throws(
+      () =>
+        createPool('postgres://db.example/app', { DATABASE_SSL_CA_FILE: join(temp, 'missing') }),
+      /CA_FILE could not be read/,
+    );
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 test('server snapshots recalculate official factors, preserve exact raw readings, and reject malformed reports', () => {
   const draft = exampleDraft('UNILAND');
   draft.rows[0].factor = 999999;

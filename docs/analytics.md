@@ -1,6 +1,6 @@
 # Web Analytics
 
-Vercel Web Analytics counts root page views on production. It loads only when `VERCEL=1` and `VERCEL_ENV=production`. Local, preview and CI builds omit it.
+The optional Vercel Web Analytics integration counts root page views in the Vercel production example. It loads only when `VERCEL=1` and `VERCEL_ENV=production`. Self-hosted, local, preview and CI builds omit it. [Deployment](deployment.md).
 
 The build uses same-origin script and view paths from validated `VERCEL_OBSERVABILITY_CLIENT_CONFIG`, or the SDK's `/_vercel/insights/` defaults. Invalid configuration omits analytics. The browser accepts one root page view per document and strips query strings, fragments and extra fields. Keep account state, readings, reports, drafts and custom events out of this integration. Vercel processes its normal visit/device metadata.
 

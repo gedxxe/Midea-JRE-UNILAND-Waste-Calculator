@@ -59,7 +59,8 @@ export function iotConnectionConfig(device, endpoint) {
   )
     return null;
   try {
-    if (iotCloudEndpoint(new URL(endpoint).origin) !== endpoint) return null;
+    if (iotCloudEndpoint(new URL(endpoint).origin, { allowPrivate: true }) !== endpoint)
+      return null;
   } catch {
     return null;
   }
@@ -132,16 +133,22 @@ export const IOT_NODE_PROFILES = [
   'schneider-pm5100-dr',
   ...IOT_GAS_PROFILES,
 ];
-export function iotCloudEndpoint(origin) {
+export function iotCloudEndpoint(origin, { allowPrivate = false } = {}) {
   try {
     const url = new URL(origin);
-    if (
-      url.protocol !== 'https:' ||
-      url.origin !== origin ||
-      !url.hostname.includes('.') ||
-      /(^localhost$|\.(local|internal)$|^[\d.]+$)/i.test(url.hostname)
-    )
+    const host = url.hostname;
+    if (url.protocol !== 'https:' || url.origin !== origin || /^localhost\.?$/.test(host))
       return null;
+    if (allowPrivate) {
+      const labels = host.replace(/\.$/, '').split('.');
+      if (
+        host.length > 253 ||
+        labels.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+      )
+        return null;
+    } else if (url.port || !host.includes('.') || /\.(local|internal)\.?$|^[\d.]+$/i.test(host)) {
+      return null;
+    }
     return new URL('/api/iot-ingest', url).href;
   } catch {
     return null;
@@ -155,7 +162,7 @@ export function iotNodeConfig(device, credential, endpoint) {
     return null;
   }
   if (
-    iotCloudEndpoint(origin) !== endpoint ||
+    iotCloudEndpoint(origin, { allowPrivate: true }) !== endpoint ||
     !/^[A-Za-z0-9_-]{43}$/.test(credential) ||
     !['device_id', 'meter_id', 'meter_profile'].every((key) => iotIdentifier(device?.[key]))
   )

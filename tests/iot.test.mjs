@@ -14,6 +14,7 @@ import { iotCloudEndpoint, iotNodeConfig, IOT_NODE_PROFILES } from '../iot-contr
 import { validateIotHeartbeat, iotPresence } from '../iot-contract.js';
 import { formatIotReading } from '../iot-contract.js';
 import { validIotName, iotConnectionConfig } from '../iot-contract.js';
+import { iotProvisioningEndpoint } from '../server/iot.js';
 
 test('card names support ordinary multilingual text and repeatable connection JSON never contains a key', () => {
   for (const name of ['', 'Warehouse 1', '仓库电表', 'Gudang', '<img src=x>'])
@@ -242,7 +243,7 @@ test('node provisioning emits the reviewed firmware macros for stable HTTPS and 
   for (const bad of [
     'http://127.0.0.1:3000',
     'https://localhost',
-    'https://192.168.1.1',
+    'https://192.0.2.10',
     'https://test.local',
     'https://test.internal',
     origin + '/',
@@ -279,6 +280,50 @@ test('node provisioning emits the reviewed firmware macros for stable HTTPS and 
     null,
   );
   assert.equal(iotNodeConfig(device, 'wrong', iotCloudEndpoint(origin)), null);
+});
+
+test('only an explicit IoT origin permits LAN hosts and ports in the connection and firmware files', () => {
+  const device = { device_id: 'dev_source', meter_id: 'meter_1', meter_profile: 'fort' };
+  for (const origin of [
+    'https://192.0.2.10:8443',
+    'https://meter:8443',
+    'https://meter.local',
+    'https://meter.internal',
+    'https://server.example:8443',
+  ]) {
+    assert.equal(iotProvisioningEndpoint({ APP_ORIGIN: origin }), null);
+    assert.equal(iotProvisioningEndpoint({ APP_ORIGIN: origin, IOT_PUBLIC_ORIGIN: '' }), null);
+    const endpoint = origin + '/api/iot-ingest';
+    assert.equal(iotProvisioningEndpoint({ IOT_PUBLIC_ORIGIN: origin }), endpoint);
+    assert.equal(JSON.parse(iotConnectionConfig(device, endpoint)).endpoint, endpoint);
+    assert.ok(
+      iotNodeConfig(device, 'x'.repeat(43), endpoint).includes(`IOT_DEV_ENDPOINT "${endpoint}"`),
+    );
+  }
+  for (const origin of [
+    'https://localhost',
+    'https://localhost.:8443',
+    'http://192.0.2.10:8443',
+    'https://[2001:db8::1]:8443',
+    'https://192.0.2.10:443',
+    'https://192.0.2.10:8443/',
+    'https://192.0.2.10:8443/path',
+    'https://192.0.2.10:8443?query',
+    'https://192.0.2.10:8443#hash',
+    'https://-meter.local:8443',
+  ]) {
+    assert.equal(
+      iotProvisioningEndpoint({
+        IOT_PUBLIC_ORIGIN: origin,
+        APP_ORIGIN: 'https://server.example',
+      }),
+      null,
+    );
+  }
+  assert.equal(
+    iotProvisioningEndpoint({ APP_ORIGIN: 'https://server.example' }),
+    'https://server.example/api/iot-ingest',
+  );
 });
 
 test('reference node wire examples are accepted with exact six-decimal readings and UTC capture windows', () => {

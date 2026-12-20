@@ -2,12 +2,12 @@ import { timingSafeEqual } from 'node:crypto';
 import { audit, limit, lockUser, requireUser } from './auth.js';
 import { getPool, transaction } from './db.js';
 import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } from './http.js';
-import { acceptIotEvent } from './iot.js';
+import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
 import { openIotCredential, sealIotCredential } from './iot-credential.js';
 import { deviceFingerprint, gatewayReady, loraCredentialContext } from './iot-gateway-data.js';
 import { hasSyncDiagnostics, nodeId, validateGatewayAction } from './iot-gateway-validation.js';
 import { secretToken, tokenHash } from './password.js';
-import { iotCloudEndpoint, iotIdentifier, validIotName } from '../iot-contract.js';
+import { iotIdentifier, validIotName } from '../iot-contract.js';
 
 const gatewayFields =
   'gateway_id,display_name,location,active,archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz';
@@ -252,9 +252,7 @@ export function iotGatewaysHandler(database = getPool, env = process.env) {
 
     const credential = ['create', 'rotate'].includes(action) ? secretToken() : null;
     const publicEndpoint =
-      credential || action === 'credential'
-        ? iotCloudEndpoint(env.IOT_PUBLIC_ORIGIN || env.APP_ORIGIN)
-        : null;
+      credential || action === 'credential' ? iotProvisioningEndpoint(env) : null;
     if ((credential || action === 'credential') && !publicEndpoint)
       fail(503, 'IOT_CLOUD_NOT_CONFIGURED');
 

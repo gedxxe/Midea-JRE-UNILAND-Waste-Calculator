@@ -24,17 +24,21 @@ Open **Device details** for IDs, last contact, and capture and receipt times. A 
 
 ## Provision a pilot
 
-1. Use a separate HTTPS development deployment, accounts and database. Set `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` to the intended exact HTTPS origin without a path or trailing slash. The endpoint uses `/api/iot-ingest`. Use an internet-connected node mode and a stable origin that the device can reach without a deployment login.
-2. Register a source in the dashboard or run `node --env-file=.env.local scripts/iot-device.mjs create OWNER_UUID dev_source JRE meter_1 fort` on the maintenance connection. The CLI writes its key privately under .vercel/iot. It also supports rotate and revoke. Check the registry before retrying a lost creation response.
-3. Place the private header in the firmware repository's `firmware/include/`. It carries `IOT_DEV_ENABLED`, `IOT_DEV_ENDPOINT`, `IOT_DEV_DEVICE_ID`, `IOT_DEV_METER_ID`, `IOT_DEV_METER_PROFILE` and `IOT_DEV_BEARER`. Use public CA/hostname verification and a valid RTC time. Keep the header and key out of Git, URLs, screenshots and logs.
+1. Use a separate HTTPS development deployment, accounts and database. Set `APP_ORIGIN` to the browser origin and `IOT_PUBLIC_ORIGIN` to the origin reachable by your devices. Use the exact HTTPS origin without a path, query, trailing slash or explicit default port. Provisioning uses `/api/iot-ingest` for meters and `/api/iot-gateway` for the Gateway.
+2. Register a source in the dashboard or run `node --env-file=.env.local scripts/iot-device.mjs create OWNER_UUID dev_source JRE meter_1 fort` on the maintenance connection. The CLI writes new keys privately under `.private/iot/`. Read existing key files from their original `.vercel/iot/` location. The CLI also supports rotate and revoke. Check the registry before retrying a lost creation response.
+3. Place the private header in the firmware repository's `firmware/include/`. It carries `IOT_DEV_ENABLED`, `IOT_DEV_ENDPOINT`, `IOT_DEV_DEVICE_ID`, `IOT_DEV_METER_ID`, `IOT_DEV_METER_PROFILE` and `IOT_DEV_BEARER`. Use a CA the device trusts, a certificate that matches the endpoint host and a valid RTC time. Keep the header and key out of Git, URLs, screenshots and logs.
 4. Check node status and the dashboard's newest capture against the physical meter. A heartbeat can work with an unmatched Modbus profile. A new PM5110 Delivered + Received source uses `schneider-pm5100-dr` (register 2704). Migrate a legacy Delivered-only `schneider-pm5100` binding by creating a new device ID with the confirmed profile and new header. Keep the old history. Other supported reference profiles include fort, habuer, acrel-adl400, acrel-acr and acrel-apm. A custom ID may be bound when the node implements the exact same profile.
 
-[Firmware HTTPS guide](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/IOT_HTTPS.md) · [Profiles](https://github.com/gedxxe/esp32-modbus-energy/blob/main/firmware/lib/FortMeter/src/MeterProfiles.h).
+[Firmware HTTPS guide](https://github.com/gedxxe/esp32-modbus-energy/blob/LoraExperimentalv0.3.0/docs/MANUAL.md#private-website-endpoint) · [Profiles](https://github.com/gedxxe/esp32-modbus-energy/blob/main/firmware/lib/FortMeter/src/MeterProfiles.h).
+
+Set `IOT_PUBLIC_ORIGIN` explicitly to provision an IPv4 literal, single-label hostname, `.local` or `.internal` hostname, or origin with a non-default port. For example, `IOT_PUBLIC_ORIGIN=https://192.0.2.10:8443` carries port `8443` into the meter header, Connection JSON and Gateway credentials. If the variable is unset or empty, provisioning uses `APP_ORIGIN` with the public DNS and default HTTPS port requirements. Provisioning always rejects HTTP, localhost and IPv6 literals. The devices must be able to resolve and reach the origin directly through the reverse proxy without a deployment login.
+
+The USB `website-endpoint` command requires a v0.3.0 LoraExperimental firmware image. An explicit Gateway endpoint port such as `:8443` requires a Gateway image built from commit `86098a3` or a later commit on the `LoraExperimentalv0.3.0` branch of `esp32-modbus-energy-gateway`.
 
 ## Pair a Client through a Gateway
 
 1. In **Smart Meter Reading**, an admin creates or opens the Client's Power or Flow meter card. Use the device and meter IDs already configured in the Client's Wi-Fi header. Set the location on the card.
-2. Select **Add Gateway**, enter its ID, name and location, and upload the downloaded `gateway_credentials.json` in the Gateway dashboard's **Website** tab. Keep the file private. The Gateway needs internet access through its factory Wi-Fi connection.
+2. Select **Add Gateway**, enter its ID, name and location, and upload the downloaded `gateway_credentials.json` in the Gateway dashboard's **Website** tab. Keep the file private. The Gateway must reach the configured HTTPS origin over Wi-Fi.
 3. In the Gateway dashboard, choose **Add Client** and select the existing meter card. Assign the node, then download the Client LoRa file from the meter card and import it into that Client. This pairs the existing card with the assigned node.
 4. Check the Gateway card for the node's name, location, signal and matching fingerprint. An absent fingerprint stays pending until the Gateway reports one. Check the meter card's active transport and both received times under **Device details**.
 

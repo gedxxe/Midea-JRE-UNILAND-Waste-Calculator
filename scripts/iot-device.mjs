@@ -22,9 +22,10 @@ try {
   } else {
     if (!['JRE', 'UNILAND'].includes(plant) || !iotIdentifier(meter) || !iotIdentifier(profile))
       throw Error('Invalid device binding');
+    const directory = '.private/iot';
     const key = secretToken(),
-      file = '.vercel/iot/' + id + '-' + Date.now() + '.local.txt';
-    await mkdir('.vercel/iot', { recursive: true });
+      file = directory + '/' + id + '-' + Date.now() + '.local.txt';
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     await writeFile(file, key + '\n', { flag: 'wx', mode: 0o600 });
     const r =
       action === 'create'

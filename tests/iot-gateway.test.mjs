@@ -7,7 +7,7 @@ import {
   loraCredentialContext,
 } from '../server/iot-gateway-data.js';
 import { validateGatewayAction } from '../server/iot-gateway-validation.js';
-import { iotGatewayHandler } from '../server/iot-gateway.js';
+import { iotGatewayHandler, iotGatewaysHandler } from '../server/iot-gateway.js';
 import { iotIngestHandler } from '../server/iot.js';
 import { tokenHash } from '../server/password.js';
 import { gasCheckpoint } from './fixtures/iot-gas.mjs';
@@ -113,6 +113,61 @@ const env = {
   IOT_GAS_ENABLED: '1',
   AUTH_SECRET: 'Synthetic key used only by this test',
 };
+
+test('Gateway creation requires an explicit LAN IoT origin and preserves the port in its credential', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const origin = 'https://192.0.2.10:8443';
+  const admin = { id: 'owner_test', role: 'admin', active: true, auth_version: 1 };
+  const gateway = { gateway_id: 'gateway_test' };
+  const calls = [];
+  const db = {
+    async query(sql) {
+      calls.push(sql);
+      if (
+        sql.includes('FROM meter_app.sessions') ||
+        sql.startsWith('SELECT * FROM meter_app.users')
+      )
+        return { rows: [admin] };
+      if (sql.includes('to_regclass')) return { rows: [{ ready: true }] };
+      if (sql.includes('RETURNING hits')) return { rows: [{ hits: 1 }] };
+      if (sql.startsWith('SELECT count(*)::int')) return { rows: [{ count: 0 }] };
+      if (sql.startsWith('INSERT INTO meter_app.iot_gateways')) return { rows: [gateway] };
+      return { rows: [] };
+    },
+    async connect() {
+      return this;
+    },
+    release() {},
+  };
+  const req = {
+    method: 'POST',
+    headers: {
+      origin,
+      'content-type': 'application/json',
+      'x-meter-user': admin.id,
+      cookie: '__Host-meter_session=' + bearer,
+    },
+    body: { action: 'create', gateway_id: gateway.gateway_id },
+  };
+  async function create(IOT_PUBLIC_ORIGIN) {
+    const res = {
+      setHeader() {},
+      end(value) {
+        this.body = JSON.parse(value);
+      },
+    };
+    await iotGatewaysHandler(() => db, { ...env, APP_ORIGIN: origin, IOT_PUBLIC_ORIGIN })(req, res);
+    return res;
+  }
+  const disabled = await create(undefined);
+  assert.equal(disabled.statusCode, 503);
+  assert.equal(disabled.body.error, 'IOT_CLOUD_NOT_CONFIGURED');
+  assert.equal(calls.includes('BEGIN'), false);
+  const created = await create(origin);
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.body.gateway_credentials.endpoint, origin + '/api/iot-gateway');
+});
+
 const time = '2026-12-16T01:00:02Z';
 const writeTime = '2026-12-16T01:00:09Z';
 const device = { device_id: 'dev_source', meter_id: 'meter_1', meter_profile: 'fort' };

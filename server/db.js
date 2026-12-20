@@ -1,15 +1,37 @@
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 
 let pool;
-export function createPool(connectionString) {
+export function createPool(connectionString, env = process.env) {
   if (!connectionString) throw new Error('Database is not configured.');
   const url = new URL(connectionString);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  // pg gives the last host query parameter priority over the URL authority.
+  const host = url.searchParams.getAll('host').at(-1) || url.hostname.replace(/^\[(.+)\]$/, '$1');
+  const local = ['localhost', '127.0.0.1', '::1'].includes(host);
   // Never let URL parameters weaken certificate verification for a remote database.
-  for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert']) url.searchParams.delete(key);
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^ssl/i.test(key)) url.searchParams.delete(key);
+  }
+  const mode = env.DATABASE_SSL || (local && !env.DATABASE_SSL_CA_FILE ? 'disable' : 'require');
+  if (mode !== 'require' && mode !== 'disable')
+    throw new Error('DATABASE_SSL must be require or disable.');
+  if (mode === 'disable' && !local && env.DATABASE_SSL_ALLOW_INSECURE_LAN !== '1')
+    throw new Error(
+      'Disabling database TLS off loopback requires DATABASE_SSL_ALLOW_INSECURE_LAN=1.',
+    );
+  if (mode === 'disable' && env.DATABASE_SSL_CA_FILE)
+    throw new Error('DATABASE_SSL_CA_FILE requires database TLS.');
+  const ssl = mode === 'require' ? { rejectUnauthorized: true } : false;
+  if (ssl && env.DATABASE_SSL_CA_FILE) {
+    try {
+      ssl.ca = readFileSync(env.DATABASE_SSL_CA_FILE, 'utf8');
+    } catch {
+      throw new Error('DATABASE_SSL_CA_FILE could not be read.');
+    }
+  }
   const result = new pg.Pool({
     connectionString: url.toString(),
-    ssl: local ? false : { rejectUnauthorized: true },
+    ssl,
     max: 3,
     connectionTimeoutMillis: 10000,
     idleTimeoutMillis: 1000,

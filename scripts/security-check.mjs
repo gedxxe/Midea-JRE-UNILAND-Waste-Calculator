@@ -18,6 +18,12 @@ const files = build
       .filter(Boolean);
 let count = 0;
 for (const file of new Set(files)) {
+  const pathFindings = securityFindings(file, '');
+  if (pathFindings.length) {
+    console.error(`${file}: ${pathFindings.join(', ')}`);
+    count += pathFindings.length;
+    continue;
+  }
   let content;
   try {
     content = await readFile(resolve(root, file), 'utf8');

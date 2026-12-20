@@ -47,6 +47,8 @@ test('secret guard blocks private files and recognizable credentials without tre
     '.env.local',
     'nested/.env.production',
     '.admin-setup.local.txt',
+    '.private/iot/export.json',
+    'nested\\.vercel\\iot\\export.json',
     'private.pem',
   ])
     assert.ok(securityFindings(path, '').includes('private-file'));
