@@ -80,10 +80,22 @@ export function rateKey(value, env = process.env) {
   return createHmac('sha256', env.AUTH_SECRET).update(value).digest('hex');
 }
 export function clientAddress(req, env = process.env) {
-  // Only Vercel's overwritten platform header is trusted, never arbitrary X-Forwarded-For.
-  const value = env.VERCEL
-    ? req.headers['x-vercel-forwarded-for']?.split(',')[0]?.trim()
-    : req.socket?.remoteAddress;
+  let value = req.socket?.remoteAddress;
+  if (env.VERCEL) {
+    value = req.headers['x-vercel-forwarded-for']?.split(',')[0]?.trim();
+  } else if (
+    env.TRUSTED_PROXY === 'loopback' &&
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(value)
+  ) {
+    // The local proxy appends its observed client address on the right.
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      value = forwarded
+        .split(',')
+        .map((item) => item.trim())
+        .findLast((item) => isIP(item));
+    }
+  }
   return value && isIP(value) ? value : 'unknown';
 }
 export async function limit(database, key, maximum, env = process.env) {

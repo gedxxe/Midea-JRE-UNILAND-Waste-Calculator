@@ -1,6 +1,6 @@
 {
   "name": "midea-jre-uniland-energy-report",
-  "version": "0.13.3-alpha",
+  "version": "0.13.4-alpha",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "start": "node scripts/dev.mjs --start",
     "build": "npm run security:build && node scripts/build.mjs",
     "preview": "node scripts/dev.mjs --built",
     "test": "node --test tests/*.test.mjs",

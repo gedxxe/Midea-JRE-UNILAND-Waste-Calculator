@@ -110,9 +110,14 @@ async function verifyPurgePassword(client, user, password, ip, env) {
 const publicDevice = `device_id,plant,meter_id,meter_profile,active,
   to_jsonb(iot_devices)->>'display_name' AS display_name,
   to_jsonb(iot_devices)->>'archived_at' AS archived_at`;
+export function iotProvisioningEndpoint(env) {
+  return iotCloudEndpoint(env.IOT_PUBLIC_ORIGIN || env.APP_ORIGIN, {
+    allowPrivate: Boolean(env.IOT_PUBLIC_ORIGIN),
+  });
+}
 const connection = (env) => ({
   schema_version: 1,
-  endpoint: iotCloudEndpoint(env.IOT_PUBLIC_ORIGIN || env.APP_ORIGIN),
+  endpoint: iotProvisioningEndpoint(env),
   telemetry_interval_seconds: IOT_TELEMETRY_INTERVAL_SECONDS,
   manual_cooldown_seconds: IOT_MANUAL_COOLDOWN_SECONDS,
   manual_refresh_enabled: manualEnabled(env),

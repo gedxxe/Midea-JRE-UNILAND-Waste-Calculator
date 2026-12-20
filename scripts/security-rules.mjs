@@ -1,8 +1,10 @@
 // Deliberately narrow rules. These supplement GitHub secret scanning, not replace it.
 export function securityFindings(path, content) {
   const findings = [];
-  const name = path.replaceAll('\\', '/').split('/').at(-1);
+  const parts = path.replaceAll('\\', '/').split('/');
+  const name = parts.at(-1);
   if (
+    parts.slice(0, -1).some((part) => part === '.private' || part === '.vercel') ||
     (name.startsWith('.env') && name !== '.env.example') ||
     /\.local\.txt$|\.(?:pem|p12|pfx|key)$/i.test(name)
   )

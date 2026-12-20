@@ -2,6 +2,11 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.13.4-alpha - 2026-12-20
+
+- Run the built site behind a reverse proxy with `npm start`. Configure PostgreSQL TLS, local proxy address forwarding and NTP sources through the server environment.
+- Provision meters and Gateways with an exact HTTPS LAN origin and port through `IOT_PUBLIC_ORIGIN`. Save new CLI provisioning files under the ignored `.private/iot/` directory.
+
 ## v0.13.3-alpha - 2026-12-18
 
 - Give the Sync menu an opaque surface, wrapped recovery choices and internal scrolling. Keep the language chevron inset, align both derived summary tiles and style Check data and the note count as status chips.

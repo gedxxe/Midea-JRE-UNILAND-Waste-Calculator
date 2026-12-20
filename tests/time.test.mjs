@@ -7,7 +7,9 @@ import {
   readTimestamp,
   queryNtp,
   createTimeService,
+  ntpServers,
 } from '../server/ntp.js';
+import { timeLog } from '../server/log.js';
 import { NetworkClock, wibDate } from '../clock.js';
 import time from '../api/time.js';
 
@@ -102,6 +104,64 @@ test('time service deduplicates requests, uses fresh projected cache, and falls 
   await get();
   assert.equal(calls.length, 4);
 });
+test('NTP overrides validate the whole list and query at most four sources in order', async () => {
+  const hosts = ['ntp.example', '192.0.2.10', 'clock', 'time.example.net'];
+  const calls = [];
+  const env = { NTP_SERVERS: hosts.join(',') };
+  const getTime = createTimeService({
+    env,
+    monotonic: () => 0,
+    query: async (source) => {
+      calls.push(source);
+      if (source !== hosts.at(-1)) throw new Error('offline');
+      return { unixMs: 1790000000000, at: 0, source, uncertaintyMs: 1, stratum: 2 };
+    },
+  });
+  assert.equal((await getTime()).source, hosts.at(-1));
+  assert.deepEqual(calls, hosts);
+  assert.deepEqual(ntpServers(), ['time.cloudflare.com', 'time.google.com']);
+  for (const invalid of [
+    hosts.join(',') + ',extra',
+    'http://ntp.example',
+    'ntp.example:123',
+    'ntp.example, 192.0.2.10',
+    'ntp.example,',
+    '192.0.2.999',
+    'ntp_service',
+    '-ntp.example',
+    '::1',
+  ])
+    assert.deepEqual(ntpServers(invalid), [], invalid);
+  await assert.rejects(
+    createTimeService({
+      env: { NTP_SERVERS: 'ntp.example:123' },
+      query: async () => {
+        calls.push('unexpected query');
+      },
+    })(),
+    /unavailable/i,
+  );
+  assert.deepEqual(calls, hosts);
+});
+
+test('NTP logs only validated sources in the configured list', () => {
+  const logSource = (source, NTP_SERVERS) => {
+    let recorded;
+    timeLog(
+      { status: 'ok', source },
+      (line) => {
+        recorded = JSON.parse(line).source;
+      },
+      { NTP_SERVERS },
+    );
+    return recorded;
+  };
+  assert.equal(logSource('ntp.example', 'ntp.example,192.0.2.10'), 'ntp.example');
+  assert.equal(logSource('192.0.2.10', '192.0.2.10'), '192.0.2.10');
+  assert.equal(logSource('other.example', 'ntp.example'), null);
+  assert.equal(logSource('ntp.example:123', 'ntp.example:123'), null);
+});
+
 test('failed time source is never labelled as synchronized', async () => {
   let now = 0;
   const get = createTimeService({

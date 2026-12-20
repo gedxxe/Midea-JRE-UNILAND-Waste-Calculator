@@ -1,8 +1,25 @@
 import dgram from 'node:dgram';
 import { randomBytes } from 'node:crypto';
+import { isIPv4 } from 'node:net';
 
 const EPOCH = 2208988800;
 const ERA = 2 ** 32;
+const DEFAULT_SERVERS = ['time.cloudflare.com', 'time.google.com'];
+
+export function ntpServers(value) {
+  if (!value) return [...DEFAULT_SERVERS];
+  const servers = value.split(',');
+  const valid = (host) =>
+    isIPv4(host) ||
+    (host.length <= 253 &&
+      !/^[\d.]+$/.test(host) &&
+      host
+        .replace(/\.$/, '')
+        .split('.')
+        .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)));
+  return servers.length <= 4 && servers.every(valid) ? servers : [];
+}
+
 export function writeTimestamp(buffer, offset, unixMs) {
   const seconds = unixMs / 1000 + EPOCH;
   buffer.writeUInt32BE(Math.floor(seconds) % ERA, offset);
@@ -89,6 +106,7 @@ export function createTimeService({
   query = queryNtp,
   monotonic = () => performance.now(),
   onEvent = () => {},
+  env = process.env,
 } = {}) {
   let cached;
   let pending;
@@ -106,14 +124,14 @@ export function createTimeService({
             /* Logging must not break time synchronization. */
           }
         };
-        for (const host of ['time.cloudflare.com', 'time.google.com']) {
+        for (const host of ntpServers(env.NTP_SERVERS)) {
           try {
             attempts++;
             cached = await query(host);
             emit({ status: 'ok', source: host, attempts, durationMs: monotonic() - started });
             return;
           } catch {
-            /* try the second fixed source */
+            /* try the next configured source */
           }
         }
         failedAt = monotonic();
