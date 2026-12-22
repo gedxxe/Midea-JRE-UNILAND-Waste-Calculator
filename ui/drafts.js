@@ -394,9 +394,11 @@ export function createDraftAutosave({
             if (!base) return false;
             merged[collection][plant] = mergePeriodEdits(theirs, base, mine);
             adopted.push([key, theirs]);
-          } else if (bases.has(key)) seeds.push([key, bases.get(key)]);
-          else if (hasEnteredData(mine) || (!periodKey(theirs) && hasEnteredData(theirs)))
+          } else if (!periodKey(theirs) && hasEnteredData(theirs)) {
+            // Undated account readings exist only in this slot; never replace them.
             return false;
+          } else if (bases.has(key)) seeds.push([key, bases.get(key)]);
+          else if (hasEnteredData(mine)) return false;
           // Otherwise this slot is only an empty period this tab dated (for example from
           // NTP at sign-in). It keeps its date; dated account readings stay in their own
           // period record on the server, so nothing is lost.
@@ -673,8 +675,13 @@ export function createDraftAutosave({
             const saved = await remote();
             if (identity !== epoch) return false;
             if (rebase(saved)) {
-              status(dirty ? 'draftPending' : 'draftSynced');
-              return !dirty;
+              if (!dirty) {
+                status('draftSynced');
+                return true;
+              }
+              // Write the merged copy now, so one Save or period change completes.
+              status('draftPending');
+              return work();
             }
           } catch {
             /* Report the original conflict below. */

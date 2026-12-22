@@ -416,6 +416,21 @@ test('undated readings from another device are never replaced by an empty dated 
   assert.match(status(), /Another tab or device/);
 });
 
+test('a dated local period never replaces undated readings from another device', async (t) => {
+  const { autosave, cloud, advanceVersion, read, status } = await harness(t);
+  // The account slot moved to an undated draft with a reading; this tab keeps its dated period.
+  const undated = createDraft('JRE');
+  undated.rows[0].start[0] = '222';
+  cloud().drafts.JRE = undated;
+  advanceVersion(4);
+  read().drafts.JRE.rows[2].start[0] = '77';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '222');
+  assert.equal(read().drafts.JRE.rows[2].start[0], '77');
+  assert.match(status(), /Another tab or device/);
+});
+
 test('the same reading changed differently on two devices stays an explicit conflict', async (t) => {
   const { autosave, cloud, advanceVersion, writes, read, status } = await harness(t);
   cloud().drafts.JRE.rows[0].end[0] = '999';

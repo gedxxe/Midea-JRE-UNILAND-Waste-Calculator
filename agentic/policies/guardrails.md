@@ -23,6 +23,18 @@ Hard rules for every agent. Breaking one is a failed task, even if the code work
 - Any change to autosave, period navigation, imports, restore, graph sources or meter configuration needs before/after evidence on synthetic data and must not silently replace known observations.
 - The original missing-reading incident is unresolved. Never claim it is fixed.
 
+## Autosave and period navigation (lessons from 2026-12-22)
+
+These bugs reached operators more than once. Check every rule before touching autosave, dates or period navigation.
+
+- A sync conflict blocks moving to another period. Never let that fail silently: if a date or period change is refused, the operator must see why (message and the sync menu), and the date field must show the date the data actually has.
+- On shared operator accounts, another device saves constantly. A newer account copy is normal, not a conflict. Merge field by field against the copy this tab last confirmed; stop only for the same reading changed differently, a deleted account copy, or no confirmed copy to compare.
+- Slots the operator never touched still change on their own: NTP dates empty slots at sign-in, and shared readings are seeded across modes. A merge must treat an empty, locally dated slot as unchanged, never as a competing edit.
+- Undated readings exist only in the workspace row (they have no period record on the server). No merge path may replace an undated account slot that holds readings.
+- After a successful merge, write the merged copy in the same save. Save, Ctrl+S and a period change must finish with the server acknowledgement, not wait for a timer.
+- Unit harnesses do not run NTP defaulting, shared-reading seeding or real keyboard date entry. Every autosave or date fix needs a browser test of the real flow (edit, switch mode, change date) on desktop and mobile, a run of the test against the production commit to show it fails there, and a run of the full autosave suites.
+- A test that seems to pass can hide a bug behind an earlier guard. When a guard is relaxed, rerun the whole autosave and drafts suites and read any newly passing or newly failing conflict test.
+
 ## Git
 
 - No force push, no amend or rebase of pushed commits, no rewriting main, no deleting release branches, no replacing tags.
