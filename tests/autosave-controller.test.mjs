@@ -387,6 +387,35 @@ test('a plant this tab never opened takes the other device copy while local edit
   assert.equal(status(), 'All changes saved to your account.');
 });
 
+test('an empty slot this tab dated at sign-in does not block merging another device edit', async (t) => {
+  const { autosave, cloud, advanceVersion, read, status } = await harness(t);
+  // NTP dated the empty UNILAND slot locally before any write; the account copy is undated.
+  read().drafts.UNILAND = createDraft('UNILAND', '2026-12-21', '2026-12-22');
+  cloud().drafts.JRE.rows[1].start[0] = '555';
+  advanceVersion(4);
+  read().drafts.JRE.rows[2].start[0] = '77';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.UNILAND.startDate, '2026-12-21');
+  assert.equal(cloud().drafts.UNILAND.startDate, '2026-12-21');
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '555');
+  assert.equal(cloud().drafts.JRE.rows[2].start[0], '77');
+  assert.equal(status(), 'All changes saved to your account.');
+});
+
+test('undated readings from another device are never replaced by an empty dated slot', async (t) => {
+  const { autosave, cloud, advanceVersion, read, status } = await harness(t);
+  read().drafts.UNILAND = createDraft('UNILAND', '2026-12-21', '2026-12-22');
+  // Undated partial readings exist only in the account workspace, not in a period record.
+  cloud().drafts.UNILAND.rows[0].start[0] = '42';
+  advanceVersion(4);
+  read().drafts.JRE.rows[2].start[0] = '77';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(cloud().drafts.UNILAND.rows[0].start[0], '42');
+  assert.match(status(), /Another tab or device/);
+});
+
 test('the same reading changed differently on two devices stays an explicit conflict', async (t) => {
   const { autosave, cloud, advanceVersion, writes, read, status } = await harness(t);
   cloud().drafts.JRE.rows[0].end[0] = '999';

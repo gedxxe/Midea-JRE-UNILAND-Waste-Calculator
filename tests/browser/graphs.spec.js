@@ -257,8 +257,8 @@ test('graphs show gaps and period warnings and clear old data after an empty ref
   const first = page.locator('.graph-card').first();
   await expect(first.locator('circle[data-series="w1"]')).toHaveCount(2);
   await first.locator('.graph-data summary').click();
-  await expect(first.locator('table')).toContainText('2 days');
-  await expect(first.locator('table')).toContainText('Overlapping period: not plotted');
+  await expect(first.locator('.graph-data table')).toContainText('2 days');
+  await expect(first.locator('.graph-data table')).toContainText('Overlapping period: not plotted');
   failed = true;
   await page.locator('#graph-refresh').click();
   await expect(page.locator('#graph-status')).toContainText('No account records');
@@ -314,9 +314,9 @@ test('imported consumption stays labelled and a newer release does not overwrite
   const first = page.locator('.graph-card').first();
   await expect(first.locator('circle')).toHaveCount(2);
   await first.locator('.graph-data summary').click();
-  await expect(first.locator('table')).toContainText('Excel history');
-  await expect(first.locator('table')).toContainText('synthetic.xlsx');
-  await expect(first.locator('table')).toContainText('2 days');
+  await expect(first.locator('.graph-data table')).toContainText('Excel history');
+  await expect(first.locator('.graph-data table')).toContainText('synthetic.xlsx');
+  await expect(first.locator('.graph-data table')).toContainText('2 days');
   await page.locator('[data-close-dialog="graphs-dialog"]').click();
   const draft = await page.locator('#report-preview').inputValue();
   const version = await page.locator('#app-version').textContent();

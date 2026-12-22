@@ -395,7 +395,11 @@ export function createDraftAutosave({
             merged[collection][plant] = mergePeriodEdits(theirs, base, mine);
             adopted.push([key, theirs]);
           } else if (bases.has(key)) seeds.push([key, bases.get(key)]);
-          else return false;
+          else if (hasEnteredData(mine) || (!periodKey(theirs) && hasEnteredData(theirs)))
+            return false;
+          // Otherwise this slot is only an empty period this tab dated (for example from
+          // NTP at sign-in). It keeps its date; dated account readings stay in their own
+          // period record on the server, so nothing is lost.
         }
     } catch {
       return false;
@@ -1173,5 +1177,6 @@ export function createDraftAutosave({
       previous = structuredClone(read());
     },
     pending: () => dirty || periods.length > 0,
+    conflicted: () => conflict,
   };
 }

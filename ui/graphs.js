@@ -769,7 +769,7 @@ export function createGraphs({
     store();
     render();
     const card = $('graph-cards').lastElementChild;
-    card.querySelector('details').open = true;
+    card.querySelector('.graph-settings').open = true;
     card.scrollIntoView({ block: 'start' });
   });
   $('graphs-dialog').addEventListener('close', () => {

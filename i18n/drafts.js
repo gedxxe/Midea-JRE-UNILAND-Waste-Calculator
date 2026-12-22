@@ -117,6 +117,11 @@ export const draftMessages = {
     '其他标签页或设备修改了草稿，请选择要保留的版本。',
     'Draft berubah di tab atau perangkat lain. Pilih salinan yang ingin dipakai.',
   ],
+  draftConflictNavigate: [
+    'Choose which copy to keep before changing the date.',
+    '更改日期前，请先选择要保留的版本。',
+    'Pilih salinan yang ingin dipakai sebelum mengubah tanggal.',
+  ],
   draftRetry: ['Retry draft sync', '重试草稿同步', 'Coba sinkronisasi draft'],
   draftLoadCloud: ['Load saved draft', '载入已保存草稿', 'Muat draft tersimpan'],
   draftKeepLocal: ['Keep this draft', '保留此草稿', 'Gunakan draft ini'],

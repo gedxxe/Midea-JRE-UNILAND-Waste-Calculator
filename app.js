@@ -872,7 +872,15 @@ function navigatePeriods(targets, install) {
           mountPlant();
           changed(true);
         });
-        if (!done && owner === accounts.getUser()?.id) mountPlant();
+        if (!done && owner === accounts.getUser()?.id) {
+          mountPlant();
+          // A sync conflict blocks moving to another period; say so instead of silently
+          // restoring the previous date, and offer the two copies.
+          if (autosave.conflicted()) {
+            toast(t('draftConflictNavigate'));
+            $('sync-menu').open = true;
+          }
+        }
       } catch {
         if (owner === accounts.getUser()?.id) mountPlant();
         toast(t('draftOffline'));
