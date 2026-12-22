@@ -6,6 +6,7 @@ Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versio
 
 - Merge edits from another tab or device field by field. Review sync now appears only when the same reading was changed differently in both places, the account copy was deleted, or no confirmed copy is available to compare. A background merge keeps the focused field and caret.
 - Fix dates that could not be changed on shared accounts: a period change no longer stops at Review sync because another device saved. If a real conflict blocks the change, a message explains it and the sync menu opens.
+- Clear now empties shared gas, Water and Air Compressor flow observations in the matching Daily, After-production or Night period, as it already did for electricity. Before, the shared gas reading came back right after Clear.
 - Remove the "JRE · UNILAND" sub-label and enlarge the workspace title. The footer drops the autosave sentence, shows "Engineered with ❤️ by gede" and places Delete saved draft as a button beside the build details.
 - Refresh the light monitoring panels with chart shading, compact tooltips and a Last, Min, Max and Avg table for recorded series. Each panel starts with its chart; Configure graph sits at the end of the action row.
 

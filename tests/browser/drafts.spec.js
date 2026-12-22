@@ -277,6 +277,40 @@ test('a date change after another device saved a different reading merges and mo
   expect(state.workspace.drafts.JRE.rows[2].start[0]).toBe('77');
 });
 
+test('Clear empties shared gas readings in the other recording mode as it does electricity', async ({
+  page,
+}) => {
+  // Field question 2026-12-22: Clear emptied kWh but the gas reading came back.
+  const initial = empty();
+  initial.drafts.JRE.startDate = '2026-09-23';
+  initial.drafts.JRE.endDate = '2026-09-24';
+  await setup(page, { workspace: initial });
+  const r32 = (side) => page.locator(`[data-gas="R32"] [data-gas-point="${side}"]`);
+  await cell(page).fill('100');
+  await cell(page, 'end').fill('110');
+  await page.locator('[data-gas-enable="R32"]').check();
+  await r32('start').fill('587');
+  await r32('end').fill('550');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await page.clock.runFor(1000);
+  await page.locator('[data-gas-enable="R32"]').check();
+  const shared = [await r32('start').inputValue(), await r32('end').inputValue()];
+  expect(shared.some((value) => ['587', '550'].includes(value))).toBe(true);
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#clear-plant').click();
+  await page.locator('[data-gas-enable="R32"]').check();
+  await expect(cell(page)).toHaveValue('');
+  await expect(r32('start')).toHaveValue('');
+  await expect(r32('end')).toHaveValue('');
+  await page.locator('#reading-mode').selectOption('daily');
+  await page.clock.runFor(1000);
+  const daily = [await r32('start').inputValue(), await r32('end').inputValue()];
+  // Only the observation shared with After production is cleared in Daily.
+  expect(daily.filter((value) => value === '').length).toBe(
+    shared.filter((value) => value !== '').length,
+  );
+});
+
 test('a date change during a real sync conflict explains why and offers both copies', async ({
   page,
 }) => {

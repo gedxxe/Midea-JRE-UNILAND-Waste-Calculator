@@ -1600,7 +1600,18 @@ $('clear-plant').addEventListener('click', () => {
     }),
   );
   setCurrent(cleared);
-  changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
+  // Clear shared gas, Water and flow observations the same way as electricity, so the
+  // matching Daily, After-production or Night reading does not refill them.
+  const utilityEdits = [];
+  for (const side of ['start', 'end']) {
+    utilityEdits.push({ kind: 'water', side });
+    if (plant === 'JRE') utilityEdits.push({ kind: 'airCompressor', side });
+    cleared.gas.entries.forEach((_, index) => {
+      for (const field of ['reading', 'temperature'])
+        utilityEdits.push({ kind: 'gas', index, side, field });
+    });
+  }
+  changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig), utilityEdits);
   mountPlant();
   toast(t('cleared', { plant }));
 });
