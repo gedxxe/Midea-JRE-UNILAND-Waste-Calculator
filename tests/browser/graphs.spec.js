@@ -727,6 +727,12 @@ test('smooth graphs share exact tooltips, keep gaps, toggle legends and export w
   const first = page.locator('.graph-card').first(),
     frame = first.locator('.graph-frame');
   await expect(first.locator('svg [data-plot] path').first()).toHaveAttribute('d', /C/);
+  await expect(first.locator('[data-chart-area] path').first()).toHaveAttribute('d', /Z M.*Z/);
+  const gradientIds = await page
+    .locator('.graph-card linearGradient')
+    .evaluateAll((gradients) => gradients.map((gradient) => gradient.id));
+  expect(gradientIds.length).toBeGreaterThan(4);
+  expect(new Set(gradientIds).size).toBe(gradientIds.length);
   const original = await first
     .locator('circle[data-series="w1"]')
     .first()
@@ -762,6 +768,7 @@ test('smooth graphs share exact tooltips, keep gaps, toggle legends and export w
   expect(svg).not.toContain('graph-crosshair');
   expect(svg).not.toContain('tabindex');
   expect(svg).not.toContain('graph-point-active');
+  expect(svg).not.toContain('linearGradient');
   expect(svg).toContain('stroke-width="1.4"');
   for (const key of ['w1', 'w2', 'w3', 'w4'])
     await first.locator('[data-graph-toggle="' + key + '"]').click();

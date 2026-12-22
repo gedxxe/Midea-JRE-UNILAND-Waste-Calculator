@@ -6,6 +6,8 @@ Start with [agentic/README.md](agentic/README.md): roles (Claude auditor/coordin
 
 ## Purpose and current state
 
+- v0.13.5-alpha enlarges the signed-in brand title, aligns the footer controls and refreshes the light monitoring panels with chart shading and per-series statistics.
+
 - v0.13.4-alpha adds a Node start command for reverse-proxy hosting, opt-in LAN IoT HTTPS origins, configurable NTP and PostgreSQL TLS, and a private directory for new CLI provisioning files.
 
 - Fixed in v0.13.3-alpha: the signed-in sync menu is opaque, fits the viewport and scrolls internally. Recovery choices are shown newest first. A fresh account read clears only identical browser copies with no queued work or conflict, after checking the writer's stored bytes again. The language chevron, summary tiles and check and note chips have their own spacing and stay within the light workspace.
@@ -86,7 +88,7 @@ Start with [agentic/README.md](agentic/README.md): roles (Claude auditor/coordin
 
 Build a lightweight daily energy reporting website for Midea JRE and UNILAND. Operators enter cumulative readings in a table, review consumption, and copy factory reports or Excel worksheet rows. This is an alpha reporting tool, not a control system or certified industrial product.
 
-Current development milestone: v0.13.4-alpha in package.json. Preserved baseline: v0.1.0-alpha at 8e5bb21aa97344dff5d1c29826f71566b6f870f2. The old package value 2.0.0 was not a tracked stable release. Read CHANGELOG.md and git status before editing; do not assume work in progress is disposable.
+Current development milestone: v0.13.5-alpha in package.json. Preserved baseline: v0.1.0-alpha at 8e5bb21aa97344dff5d1c29826f71566b6f870f2. The old package value 2.0.0 was not a tracked stable release. Read CHANGELOG.md and git status before editing; do not assume work in progress is disposable.
 
 - v0.11.53 follow-up: keep website provisioning suggestions aligned with the reference firmware's currently selectable profiles. Use `schneider-pm5100-dr` for new PM5110 D+R sources; `schneider-pm5100` is legacy Delivered-only and remains only for existing records. Heartbeat can keep a source Connected while live telemetry is gated by an exact selected-profile/uplink-binding match. Source device_id, meter_id and meter_profile are immutable; migrate to D+R using a new unique device_id and newly provisioned key/header, never by relabeling historical readings.
 
@@ -178,7 +180,7 @@ Current development milestone: v0.13.4-alpha in package.json. Preserved baseline
 - UNILAND Trafo 1, 2, and 3 cumulative values are already MWh.
 - README.md must contain English first, Mandarin Chinese second, Indonesian third.
 - A website language switch is wanted. Not every element needs translation. Main interface text follows the selection; equipment, units, and copied report templates retain their official wording. English is the default. Do not print three languages beside every field.
-- Include the literal attribution `made in <3 by gede`.
+- On 2026-12-22 the owner replaced `made in <3 by gede` in the workspace footer with the literal `Engineered with ❤️ by gede` in every language.
 - Keep wording ordinary and concise. Avoid em dashes, exaggerated quality claims, and generic AI wording.
 - Use real asynchronous NTP, with explicit failure states. A device clock is not evidence of NTP sync.
 - Remain deployable on Vercel and avoid unnecessary dependencies or services.

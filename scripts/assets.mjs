@@ -98,6 +98,7 @@ export const PUBLIC_FILES = [
   'ui/draft-backup.js',
   'i18n/drafts.js',
   'ui/graph-renderer.js',
+  'ui/chart-panel.js',
   'i18n/graphs.js',
   'gas-tables.js',
   'uniland-gas-tables.js',

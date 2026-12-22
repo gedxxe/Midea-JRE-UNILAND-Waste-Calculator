@@ -675,7 +675,8 @@ test('version, attribution, public allowlist, and responsive layout are visible'
   expect(response.ok()).toBe(true);
   const metadata = await response.json();
   await expect(page.locator('#app-version')).toContainText(`v${metadata.version}`);
-  await expect(page.locator('.release-footer')).toContainText('made in <3 by gede');
+  await expect(page.locator('.release-credit')).toHaveText('Engineered with ❤️ by gede');
+  await expect(page.locator('#forget-draft')).toHaveAccessibleName('Delete saved draft');
   expect((await request.get('/package.json')).status()).toBe(404);
   expect((await request.get('/server/ntp.js')).status()).toBe(404);
   for (const language of ['en', 'zh-CN', 'id']) {

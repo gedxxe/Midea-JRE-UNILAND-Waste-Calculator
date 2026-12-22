@@ -897,21 +897,6 @@ progress::-moz-progress-bar {
   line-height: 1.6;
   margin-top: 8px;
 }
-.site-footer {
-  margin-top: 31px;
-  padding: 20px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: #8ba0a4;
-  gap: 20px;
-}
-.site-footer button {
-  font-size: 12px;
-  color: #81969c;
-}
 dialog {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1218,18 +1203,6 @@ dialog textarea {
   .bottom-actions .text-button {
     font-size: 13px;
   }
-  .site-footer {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 25px;
-  }
-  .site-footer > span {
-    line-height: 1.6;
-  }
-  .site-footer .text-button {
-    padding-left: 0;
-  }
   .result-column {
     margin-top: 7px;
   }
@@ -1270,24 +1243,39 @@ dialog textarea {
   font-size: 15px;
 }
 .release-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 16px;
-  padding: 0 0 24px;
+  gap: 16px 24px;
+  margin-top: 32px;
+  padding: 20px 0 24px;
+  border-top: 1px solid var(--border);
   font-size: 14px;
   color: var(--muted);
 }
+.release-credit {
+  grid-column: 1 / -1;
+  justify-self: center;
+  color: var(--panel-ink, #1d2e46);
+  font-family: var(--font-ui);
+  font-weight: 650;
+}
 .release-footer details {
+  justify-self: end;
   max-width: 100%;
   text-align: right;
 }
 .release-footer summary {
+  padding-block: 12px;
   cursor: pointer;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.build-disclosure {
+  display: inline-block;
 }
 .release-footer pre {
-  max-width: min(600px, 84vw);
+  max-width: min(600px, 100%);
   overflow: auto;
   text-align: left;
   font-size: 13px;
@@ -1309,9 +1297,14 @@ dialog textarea {
     display: none;
   }
   .release-footer {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .release-footer > button {
+    justify-self: start;
   }
   .release-footer details {
+    justify-self: start;
     text-align: left;
   }
 }
@@ -1758,14 +1751,6 @@ html[data-graph-motion='off'] .graph-enter {
   line-height: 1.5;
   color: #37434a;
 }
-.graph-card {
-  border: 1px solid #d4dade;
-  border-radius: 8px;
-  padding: 16px;
-  margin-top: 24px;
-  background: white;
-  min-width: 0;
-}
 .graph-settings summary,
 .graph-data summary {
   cursor: pointer;
@@ -1817,8 +1802,12 @@ html[data-graph-motion='off'] .graph-enter {
 .graph-frame svg {
   display: block;
   width: 100%;
-  min-width: 740px;
   height: auto;
+  font-variant-numeric: tabular-nums;
+}
+.graph-frame [data-plot] path {
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
 }
 .combined-period {
   padding: 12px 16px;
@@ -1884,9 +1873,6 @@ html[data-graph-motion='off'] .graph-enter {
   }
   .graph-fields {
     grid-template-columns: 1fr;
-  }
-  .graph-card {
-    padding: 10px;
   }
 }
 
@@ -2054,12 +2040,65 @@ html[data-graph-motion='off'] .graph-enter {
 .graph-view-bar #graph-status {
   color: #536981;
 }
+#graph-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr));
+  align-items: start;
+  gap: 16px;
+  margin-top: 16px;
+}
 .graph-card {
-  border-color: #dce5ed;
+  min-width: 0;
+  border: 1px solid #dce5ed;
   border-radius: 16px;
-  padding: 20px;
-  margin-top: 18px;
+  padding: clamp(16px, 1.6vw, 20px);
+  background: #fff;
   box-shadow: 0 4px 16px #18344d07;
+}
+.chart-stats {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+  color: #1d2e46;
+  font-variant-numeric: tabular-nums;
+}
+.chart-stats:empty {
+  display: none;
+}
+.chart-stat-row {
+  min-width: 0;
+  padding: 8px 10px;
+  border-inline-start: 2px solid var(--series-color);
+  border-radius: 5px;
+  background: #f4f7fb;
+  line-height: 1.35;
+}
+.chart-stat-row .chart-stat-label {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.chart-stat-row dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.chart-stat-row dt {
+  color: #536981;
+  font-size: 0.6875rem;
+}
+.chart-stat-row dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+  .chart-stat-row dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .graph-card .graph-actions {
   margin-bottom: 8px;
@@ -2094,9 +2133,9 @@ html[data-graph-motion='off'] .graph-enter {
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  width: 300px;
+  width: 260px;
   max-width: calc(100vw - 76px);
-  padding: 14px 16px;
+  padding: 10px 12px;
   border: 1px solid #d7e3ee;
   border-radius: 12px;
   color: #172c40;
@@ -2108,7 +2147,7 @@ html[data-graph-motion='off'] .graph-enter {
 .graph-hover > strong {
   display: block;
   line-height: 1.5;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   font-size: 12px;
   font-weight: 600;
   color: #536981;
@@ -2117,8 +2156,8 @@ html[data-graph-motion='off'] .graph-enter {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 14px;
-  margin-top: 9px;
+  gap: 8px;
+  margin-top: 6px;
   border-left: 3px solid var(--series-color);
   padding-left: 9px;
 }
@@ -2311,9 +2350,6 @@ html[data-graph-motion='off'] .graph-enter {
   .graph-view-bar {
     padding: 12px;
     gap: 12px;
-  }
-  .graph-card {
-    padding: 10px;
   }
   .graph-matrix th:first-child {
     min-width: 165px;

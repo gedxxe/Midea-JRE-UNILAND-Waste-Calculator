@@ -2,6 +2,11 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.13.5-alpha - 2026-12-22
+
+- Enlarge the workspace title and align the draft deletion and build controls in the footer.
+- Refresh the light monitoring panels with chart shading, compact tooltips and Last, Min, Max and Avg for recorded series.
+
 ## v0.13.4-alpha - 2026-12-20
 
 - Run the built site behind a reverse proxy with `npm start`. Configure PostgreSQL TLS, local proxy address forwarding and NTP sources through the server environment.
