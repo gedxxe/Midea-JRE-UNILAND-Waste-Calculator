@@ -125,7 +125,7 @@ export function renderGraph(
     bottom = top + plotHeight;
   const legend = [];
   let lx = 9,
-    ly = bottom + labelDepth + 30,
+    ly = bottom + labelDepth + 39,
     legendRowLines = 1;
   metrics.forEach((metric) => {
     const lines = wrap(metric.label, Math.min(220, chartWidth - 61), 12),
