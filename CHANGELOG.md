@@ -4,8 +4,9 @@ Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versio
 
 ## v0.13.5-alpha - 2026-12-22
 
-- Enlarge the workspace title and align the draft deletion and build controls in the footer.
-- Refresh the light monitoring panels with chart shading, compact tooltips and Last, Min, Max and Avg for recorded series.
+- Merge edits from another tab or device field by field. Review sync now appears only when the same reading was changed differently in both places, the account copy was deleted, or no confirmed copy is available to compare. A background merge keeps the focused field and caret.
+- Remove the "JRE · UNILAND" sub-label and enlarge the workspace title. The footer drops the autosave sentence, shows "Engineered with ❤️ by gede" and places Delete saved draft as a button beside the build details.
+- Refresh the light monitoring panels with chart shading, compact tooltips and a Last, Min, Max and Avg table for recorded series. Each panel starts with its chart; Configure graph sits at the end of the action row.
 
 ## v0.13.4-alpha - 2026-12-20
 
