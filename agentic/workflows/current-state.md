@@ -2,6 +2,11 @@
 
 Last updated: 2026-12-07 afternoon by the Claude coordinator (v0.12.4 live, #139 merged, test unit commissioned). Update this file at the end of every coordinator session.
 
+## Update 2026-12-22 evening (Claude coordinator, v0.13.6-alpha)
+
+- v0.13.5-alpha (PR #178, merge 092b640) is merged and runs on the intranet server; the owner confirmed it works there.
+- Owner request: the Quick guide was unintuitive and outdated. `codex/v0.13.6-alpha` rebuilds it as a spotlight tour of the real Daily report (11 steps, three languages, read-only). Codex credits are exhausted; the coordinator implemented and audited it.
+
 ## Update 2026-12-22 (Claude coordinator, v0.13.5-alpha)
 
 - Intranet server (10.96.98.248:8443) is primary since the Neon quota ran out on 2026-12-21; it runs v0.13.4-alpha (c114924). Merging `main` deploys there.

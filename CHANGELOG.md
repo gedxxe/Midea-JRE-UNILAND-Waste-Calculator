@@ -2,6 +2,12 @@
 
 Release tags identify immutable milestones. Dates use Asia/Jakarta. Alpha versions are not stable releases.
 
+## v0.13.6-alpha - 2026-12-22
+
+- Rebuild the Quick guide as an eleven-step tour of the real Daily report. Each step scrolls to the actual control, highlights it and explains it in a short card: factory and reading mode, dates, the readings table, Import readings, raw export, gas and Water, Next day and Clear, checking the result, copying the report, saving, and the other pages. The text matches the current interface in English, Chinese and Indonesian. The guide changes nothing on the page and returns to where you were when it ends.
+- Opening the guide from Smart Meter Reading, Graphs or Historian returns to the Daily report first. Before, the guide did not open from those pages.
+- The guide loading message is announced to screen readers and no longer moves the page.
+
 ## v0.13.5-alpha - 2026-12-22
 
 - Merge edits from another tab or device field by field. Review sync now appears only when the same reading was changed differently in both places, the account copy was deleted, or no confirmed copy is available to compare. A background merge keeps the focused field and caret.
