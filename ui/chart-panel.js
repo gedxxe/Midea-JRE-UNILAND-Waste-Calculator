@@ -19,11 +19,27 @@ export function addChartGradient(defs, id, color, top, bottom) {
   return 'url(#' + id + ')';
 }
 
+// One compact row per series, like a dashboard legend table: Last, Min, Max and Avg of the
+// recorded points. Gaps are not points, so they never pull a minimum or average to zero.
 export function chartStats(series) {
+  const rows = series.filter(({ values }) => values.length);
   const stats = node('div', undefined, 'chart-stats');
+  if (!rows.length) return stats;
+  const labelled = rows.some(({ label }) => label);
   const display = (value) => (typeof value === 'string' ? value : formatNumber(value, 8));
-  for (const { label, color, values, prefix = '' } of series) {
-    if (!values.length) continue;
+  const keys = ['graphStatLast', 'graphStatMin', 'graphStatMax', 'graphStatAvg'];
+  const table = node('table', undefined, labelled ? undefined : 'chart-stats-single');
+  const head = node('tr');
+  if (labelled) head.append(node('td'));
+  for (const key of keys) {
+    const cell = node('th', t(key));
+    cell.scope = 'col';
+    head.append(cell);
+  }
+  const thead = node('thead'),
+    tbody = node('tbody');
+  thead.append(head);
+  for (const { label, color, values, prefix = '' } of rows) {
     let min = values[0],
       max = values[0],
       total = 0;
@@ -37,22 +53,19 @@ export function chartStats(series) {
       average !== 0 && Math.abs(average) < 0.001
         ? average.toExponential(2)
         : formatNumber(average, 3);
-    const row = node('div', undefined, 'chart-stat-row');
+    const row = node('tr', undefined, 'chart-stat-row');
     row.style.setProperty('--series-color', color);
-    if (label) row.append(node('p', label, 'chart-stat-label'));
-    const figures = node('dl');
-    for (const [key, value] of [
-      ['graphStatLast', values.at(-1)],
-      ['graphStatMin', min],
-      ['graphStatMax', max],
-      ['graphStatAvg', averageText],
-    ]) {
-      const item = node('div');
-      item.append(node('dt', t(key)), node('dd', prefix + display(value)));
-      figures.append(item);
+    if (labelled) {
+      const name = node('th', undefined, 'chart-stat-label');
+      name.scope = 'row';
+      name.append(node('span', undefined, 'chart-stat-swatch'), node('span', label || ''));
+      row.append(name);
     }
-    row.append(figures);
-    stats.append(row);
+    for (const value of [values.at(-1), min, max, averageText])
+      row.append(node('td', prefix + display(value)));
+    tbody.append(row);
   }
+  table.append(thead, tbody);
+  stats.append(table);
   return stats;
 }

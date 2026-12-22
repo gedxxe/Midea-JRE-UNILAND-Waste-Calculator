@@ -2056,52 +2056,76 @@ html[data-graph-motion='off'] .graph-enter {
   box-shadow: 0 4px 16px #18344d07;
 }
 .chart-stats {
-  display: grid;
-  gap: 6px;
   margin-block: 10px;
+  overflow-x: auto;
   color: #1d2e46;
   font-variant-numeric: tabular-nums;
 }
 .chart-stats:empty {
   display: none;
 }
-.chart-stat-row {
-  min-width: 0;
-  padding: 8px 10px;
-  border-inline-start: 2px solid var(--series-color);
-  border-radius: 5px;
-  background: #f4f7fb;
+.chart-stats table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
   line-height: 1.35;
 }
-.chart-stat-row .chart-stat-label {
-  margin: 0 0 4px;
-  font-size: 0.75rem;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.chart-stat-row dl {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-.chart-stat-row dt {
+.chart-stats thead th {
+  padding: 4px 8px;
+  border-bottom: 1px solid #e3e9f0;
   color: #536981;
   font-size: 0.6875rem;
-}
-.chart-stat-row dd {
-  margin: 0;
-  font-size: 0.8125rem;
   font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+.chart-stats td {
+  padding: 5px 8px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+.chart-stats tbody tr + tr > * {
+  border-top: 1px solid #eef2f6;
+}
+.chart-stats tbody tr:hover > * {
+  background: #f4f7fb;
+}
+.chart-stats .chart-stats-single {
+  width: auto;
+}
+.chart-stats .chart-stats-single :is(th, td) {
+  min-width: 72px;
+  padding-inline: 0 24px;
+  text-align: left;
+}
+.chart-stats .chart-stat-label {
+  width: 100%;
+  padding: 5px 8px;
+  font-weight: 600;
+  text-align: left;
   overflow-wrap: anywhere;
 }
-@media (max-width: 360px) {
-  .chart-stat-row dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.chart-stat-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-inline-end: 8px;
+  border-radius: 2px;
+  background: var(--series-color);
+  vertical-align: middle;
 }
 .graph-card .graph-actions {
   margin-bottom: 8px;
+}
+.graph-card .graph-actions > .graph-settings {
+  margin-inline-start: auto;
+}
+.graph-card .graph-actions > .graph-settings[open] {
+  flex-basis: 100%;
+}
+.graph-card .graph-settings[open] > summary {
+  margin-bottom: 4px;
 }
 .graph-card .button {
   border-radius: 9px;

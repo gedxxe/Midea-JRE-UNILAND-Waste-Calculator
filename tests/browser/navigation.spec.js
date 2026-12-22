@@ -1122,7 +1122,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await expect(chart.locator('[data-nm3="0"] rect.iot-gas-bar')).toHaveCount(1);
       await expect(chart.locator('[data-nm3="gap"] rect.iot-gas-bar')).toHaveCount(0);
       await expect(
-        card.locator('.iot-gas-section').first().locator('.chart-stat-row dd'),
+        card.locator('.iot-gas-section').first().locator('.chart-stat-row td'),
       ).toHaveText(['4', '0', '4.000001', '2.667']);
       await expect(chart.locator('[data-nm3="gap"]')).toHaveCount(21);
       await chart.focus();

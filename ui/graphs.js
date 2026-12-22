@@ -621,8 +621,9 @@ export function createGraphs({
         exports.push(button);
         formats.append(button);
       }
-      actions.append(download);
-      card.append(controls, frame, stats, prompt, actions, tableDetails);
+      // The chart leads the panel; editing sits at the end of its action row.
+      actions.append(download, controls);
+      card.append(frame, stats, prompt, actions, tableDetails);
       cards.append(card);
       function draw() {
         const chosen = availableMetrics(plant).filter((m) => config.series.includes(m.key));
