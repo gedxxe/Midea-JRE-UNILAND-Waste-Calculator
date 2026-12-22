@@ -116,6 +116,8 @@ for (const file of PUBLIC_FILES) {
 // v0.13.1 keeps coincident gas endpoints independent (measured 1,654,126).
 // v0.13.3 allows 3,517 bytes for workspace-panels.css.
 // v0.13.4 adds 378 bytes to validate private provisioning endpoints in the shared IoT contract.
-assert.ok(size < 1659895, `Static assets grew to ${size} bytes; review the footprint.`);
+// v0.13.5 merges another device's edits field by field instead of raising a conflict
+// (measured 1,665,839).
+assert.ok(size < 1666500, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

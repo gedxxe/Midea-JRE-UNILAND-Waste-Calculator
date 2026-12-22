@@ -221,6 +221,32 @@ test('partial autosaves populate monitoring and monthly table without a manual c
   ).toHaveCount(1);
   await expect(page.locator('#graph-warnings')).toContainText('incomplete');
 });
+test('another device editing different readings merges without a conflict and keeps the caret', async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await cell(page).fill('100');
+  await page.clock.runFor(3100);
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  state.workspace = structuredClone(state.workspace);
+  state.workspace.drafts.JRE.rows[0].end[0] = '130';
+  state.version++;
+  const second = page.locator('.meter-input[data-row="1"][data-meter="0"][data-side="start"]');
+  await second.fill('200');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  await expect(cell(page, 'end')).toHaveValue('130');
+  await expect(second).toHaveValue('200');
+  await expect(second).toBeFocused();
+  await page.keyboard.type('5');
+  await expect(second).toHaveValue('2005');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('100');
+  expect(state.workspace.drafts.JRE.rows[0].end[0]).toBe('130');
+  expect(state.workspace.drafts.JRE.rows[1].start[0]).toBe('2005');
+  await expect(page.locator('#draft-keep-local')).toBeHidden();
+});
 test('newer account draft conflicts preserve both server data and local partial input', async ({
   page,
 }) => {
