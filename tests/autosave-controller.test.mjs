@@ -338,14 +338,130 @@ test('Save verifies the current autosave without creating repeated writes or che
   assert.equal(await autosave.verify(), true);
   assert.equal(writes.length, 1);
 });
-test('verification detects a different server copy without overwriting it', async (t) => {
-  const { autosave, cloud, advanceVersion, writes, recovery } = await harness(t);
+test('verification adopts a newer account copy when this tab has no edits of its own', async (t) => {
+  const { autosave, cloud, advanceVersion, writes, read, recovery } = await harness(t);
   cloud().drafts.JRE.rows[0].end[0] = '999';
   advanceVersion(2);
-  assert.equal(await autosave.verify(), false);
+  assert.equal(await autosave.verify(), true);
   assert.equal(writes.length, 0);
+  assert.equal(read().drafts.JRE.rows[0].end[0], '999');
   assert.equal(cloud().drafts.JRE.rows[0].end[0], '999');
-  assert.equal(recovery().tabRecovery.pending, true);
+  assert.equal(recovery().tabRecovery.conflict, false);
+});
+
+test('edits to different readings on two devices merge instead of raising a conflict', async (t) => {
+  const { autosave, cloud, advanceVersion, writes, read, status } = await harness(t);
+  // Another device changed the End reading and the second meter; this tab changed the third.
+  cloud().drafts.JRE.rows[0].end[0] = '115';
+  cloud().drafts.JRE.rows[1].start[0] = '200';
+  advanceVersion(5);
+  read().drafts.JRE.rows[2].start[0] = '300';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  const sent = writes.at(-1);
+  assert.equal(sent.baseVersion, 5);
+  assert.equal(sent.workspace.drafts.JRE.rows[0].start[0], '100');
+  assert.equal(sent.workspace.drafts.JRE.rows[0].end[0], '115');
+  assert.equal(sent.workspace.drafts.JRE.rows[1].start[0], '200');
+  assert.equal(sent.workspace.drafts.JRE.rows[2].start[0], '300');
+  assert.equal(read().drafts.JRE.rows[0].end[0], '115');
+  assert.equal(cloud().drafts.JRE.rows[2].start[0], '300');
+  assert.equal(status(), 'All changes saved to your account.');
+});
+
+test('a plant this tab never opened takes the other device copy while local edits merge', async (t) => {
+  const { autosave, cloud, advanceVersion, writes, read, status } = await harness(t);
+  // This tab has an undated, empty UNILAND slot; another device dated it and entered a reading.
+  const uniland = createDraft('UNILAND', '2026-10-03', '2026-10-04');
+  uniland.rows[0].start[0] = '7';
+  cloud().drafts.UNILAND = uniland;
+  advanceVersion(3);
+  read().drafts.JRE.rows[2].start[0] = '300';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(writes.at(-1).baseVersion, 3);
+  assert.equal(read().drafts.UNILAND.startDate, '2026-10-03');
+  assert.equal(read().drafts.UNILAND.rows[0].start[0], '7');
+  assert.equal(cloud().drafts.UNILAND.rows[0].start[0], '7');
+  assert.equal(cloud().drafts.JRE.rows[2].start[0], '300');
+  assert.equal(status(), 'All changes saved to your account.');
+});
+
+test('an empty slot this tab dated at sign-in does not block merging another device edit', async (t) => {
+  const { autosave, cloud, advanceVersion, read, status } = await harness(t);
+  // NTP dated the empty UNILAND slot locally before any write; the account copy is undated.
+  read().drafts.UNILAND = createDraft('UNILAND', '2026-12-21', '2026-12-22');
+  cloud().drafts.JRE.rows[1].start[0] = '555';
+  advanceVersion(4);
+  read().drafts.JRE.rows[2].start[0] = '77';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.UNILAND.startDate, '2026-12-21');
+  assert.equal(cloud().drafts.UNILAND.startDate, '2026-12-21');
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '555');
+  assert.equal(cloud().drafts.JRE.rows[2].start[0], '77');
+  assert.equal(status(), 'All changes saved to your account.');
+});
+
+test('undated readings from another device are never replaced by an empty dated slot', async (t) => {
+  const { autosave, cloud, advanceVersion, read, status } = await harness(t);
+  read().drafts.UNILAND = createDraft('UNILAND', '2026-12-21', '2026-12-22');
+  // Undated partial readings exist only in the account workspace, not in a period record.
+  cloud().drafts.UNILAND.rows[0].start[0] = '42';
+  advanceVersion(4);
+  read().drafts.JRE.rows[2].start[0] = '77';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(cloud().drafts.UNILAND.rows[0].start[0], '42');
+  assert.match(status(), /Another tab or device/);
+});
+
+test('a dated local period never replaces undated readings from another device', async (t) => {
+  const { autosave, cloud, advanceVersion, read, status } = await harness(t);
+  // The account slot moved to an undated draft with a reading; this tab keeps its dated period.
+  const undated = createDraft('JRE');
+  undated.rows[0].start[0] = '222';
+  cloud().drafts.JRE = undated;
+  advanceVersion(4);
+  read().drafts.JRE.rows[2].start[0] = '77';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '222');
+  assert.equal(read().drafts.JRE.rows[2].start[0], '77');
+  assert.match(status(), /Another tab or device/);
+});
+
+test('the same reading changed differently on two devices stays an explicit conflict', async (t) => {
+  const { autosave, cloud, advanceVersion, writes, read, status } = await harness(t);
+  cloud().drafts.JRE.rows[0].end[0] = '999';
+  advanceVersion(2);
+  read().drafts.JRE.rows[0].end[0] = '120';
+  read().drafts.JRE.rows[1].start[0] = '200';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].baseVersion, 1);
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '999');
+  assert.equal(read().drafts.JRE.rows[0].end[0], '120');
+  assert.equal(read().drafts.JRE.rows[1].start[0], '200');
+  assert.match(status(), /Another tab or device/);
+});
+
+test('a reload with pending edits merges a newer account copy and keeps both changes', async (t) => {
+  const { autosave, cloud, advanceVersion, writes, read, gates } = await harness(t);
+  gates.failWrites = true;
+  read().drafts.JRE.rows[2].start[0] = '300';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  gates.failWrites = false;
+  cloud().drafts.JRE.rows[1].start[0] = '200';
+  advanceVersion(4);
+  autosave.reset({ id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352' });
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(writes.at(-1).baseVersion, 4);
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '200');
+  assert.equal(cloud().drafts.JRE.rows[2].start[0], '300');
+  assert.equal(read().drafts.JRE.rows[1].start[0], '200');
 });
 
 test('verification accepts schema defaults without ignoring raw reading differences', async (t) => {
@@ -408,9 +524,11 @@ test('a workspace reload cannot replace the concurrency token of a queued period
 });
 
 test('loading the account copy does not acknowledge values seeded while applying it', async (t) => {
-  const { autosave, cloud, advanceVersion, click, gates, status, writes } = await harness(t);
+  const { autosave, cloud, advanceVersion, click, gates, status, writes, read } = await harness(t);
   cloud().drafts.JRE.rows[0].start[0] = '999';
   advanceVersion(2);
+  read().drafts.JRE.rows[0].start[0] = '555';
+  autosave.changed();
   assert.equal(await autosave.verify(), false);
   gates.onApply = (workspace) => (workspace.drafts.JRE.rows[1].start[0] = '840');
   gates.holdWrite = true;

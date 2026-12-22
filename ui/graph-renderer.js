@@ -13,6 +13,7 @@ import { graphSegments } from '../graph-data.js';
 import { formatNumber } from '../numbers.js';
 import { periodLabel, graphYAxis } from '../graph-axis.js';
 import { svgNode } from './dom.js';
+import { addChartGradient, chartStats } from './chart-panel.js';
 const NS = 'http://www.w3.org/2000/svg';
 const COLORS = [
   '#165a9c',
@@ -24,7 +25,7 @@ const COLORS = [
   '#963c72',
   '#555555',
 ];
-const FONT = 'Arial, Helvetica, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const FONT = 'Inter, "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif';
 export function renderGraph(
   config,
   {
@@ -35,6 +36,7 @@ export function renderGraph(
     kind = 'daily',
     view = 'working',
     metricCatalog = graphMetrics(plant),
+    width: frameWidth,
   },
 ) {
   const language = getLanguage();
@@ -44,125 +46,6 @@ export function renderGraph(
     .filter(Boolean)
     .map((metric) => ({ ...metric, label: metricLabel(metric, language) }));
   const periods = records.filter((r) => !r.overlap && !r.superseded && !r.noValues && r.days > 0);
-  const chartWidth = Math.max(1000, periods.length * 32 + 180);
-  const positions = new Map(periods.map((r, i) => [r.startDate + '/' + r.endDate, i]));
-  const canvas = document.createElement('canvas'),
-    context = canvas.getContext('2d');
-  function width(text, size = 14, bold = false) {
-    context.font = (bold ? 'bold ' : '') + size + 'px ' + FONT;
-    return context.measureText(text).width;
-  }
-  function wrap(text, max, size = 14, bold = false) {
-    const lines = [];
-    let line = '';
-    for (const char of text) {
-      if (line && width(line + char, size, bold) > max) {
-        lines.push(line.trim());
-        line = '';
-      }
-      line += char;
-    }
-    if (line) lines.push(line.trim());
-    return lines.length ? lines : [''];
-  }
-  const titleLines = wrap(title, chartWidth - 100, 20, true);
-  const labelDepth =
-    Math.ceil(
-      Math.max(
-        40,
-        ...periods.map((p) => width(periodLabel(p.startDate, p.endDate), 14) * Math.SQRT1_2),
-      ),
-    ) + 20;
-  const top = 28 + titleLines.length * 24 + 20,
-    left = 85,
-    right = chartWidth - 45,
-    plotHeight = 240,
-    bottom = top + plotHeight;
-  const legend = [];
-  let lx = left,
-    ly = bottom + labelDepth + 36;
-  metrics.forEach((metric) => {
-    const lines = wrap(metric.label, 250, 13),
-      span = Math.min(285, Math.max(...lines.map((t) => width(t, 13))) + 42);
-    if (lx + span > right) {
-      lx = left;
-      ly += 42;
-    }
-    legend.push({ metric, x: lx, y: ly, lines });
-    lx += span + 20;
-  });
-  const legendBottom = ly + Math.max(1, ...legend.map((l) => l.lines.length)) * 16 + 32;
-  const stockNotes = metrics.some(
-    (metric) =>
-      !config.hiddenSeries?.includes(metric.key) &&
-      periods.some((p) => p.stockIncrease?.includes(metric.key)),
-  )
-    ? wrap(t('graphGasStockIncrease'), right - left, 13)
-    : [];
-  const height = legendBottom + (stockNotes.length ? (stockNotes.length + 1) * 18 : 0);
-  const svg = svgNode('svg', {
-    xmlns: NS,
-    viewBox: '0 0 ' + chartWidth + ' ' + height,
-    width: chartWidth,
-    height,
-    role: 'img',
-    'aria-label': title,
-    lang: language,
-    'font-family': FONT,
-    'data-plot-bounds': [left, top, right, bottom].join(','),
-  });
-  svg.append(svgNode('title', {}, title), svgNode('desc', {}, t('graphPlotDesc')));
-  svg.append(svgNode('rect', { width: chartWidth, height, fill: '#ffffff' }));
-  stockNotes.forEach((line, i) =>
-    svg.append(
-      svgNode(
-        'text',
-        {
-          x: left,
-          y: legendBottom + i * 18 + 4,
-          'font-size': 13,
-          fill: '#70420b',
-          'data-stock-note': '',
-        },
-        line,
-      ),
-    ),
-  );
-  titleLines.forEach((line, i) =>
-    svg.append(
-      svgNode(
-        'text',
-        {
-          x: chartWidth / 2,
-          y: 29 + i * 24,
-          'text-anchor': 'middle',
-          'font-size': 20,
-          'font-weight': 700,
-          fill: '#111111',
-        },
-        line,
-      ),
-    ),
-  );
-  svg.style.minWidth = Math.max(680, periods.length * 32 + 180) + 'px';
-  const multi = periods.some((r) => r.days > 1);
-  svg.append(
-    svgNode(
-      'text',
-      { x: chartWidth / 2, y: top - 16, 'text-anchor': 'middle', 'font-size': 13, fill: '#333333' },
-      t('graphDateRange', { start, end }) +
-        ' · ' +
-        t(
-          kind === 'nightShift'
-            ? 'graphNight'
-            : kind === 'workingHours'
-              ? 'graphAfter'
-              : 'graphDaily',
-        ) +
-        (multi ? ' · ' + t('graphMultiNote') : '') +
-        (view === 'checkpoint' ? ' · ' + t('graphCheckpointSource') : ''),
-    ),
-  );
   const segments = metrics
     .filter((metric) => !config.hiddenSeries?.includes(metric.key))
     .map((metric) => ({
@@ -179,7 +62,162 @@ export function renderGraph(
     ]),
     config.yAxis,
   );
-  if (!axis) return svg;
+  const minWidth = Math.max(252, periods.length * 28 + 90);
+  const chartWidth = Math.max(minWidth, frameWidth);
+  const positions = new Map(periods.map((r, i) => [r.startDate + '/' + r.endDate, i]));
+  const canvas = document.createElement('canvas'),
+    context = canvas.getContext('2d');
+  function width(text, size = 14, bold = false) {
+    context.font = (bold ? 'bold ' : '') + size + 'px ' + FONT;
+    return context.measureText(text).width;
+  }
+  function wrap(text, max, size = 14, bold = false) {
+    const lines = [];
+    let line = '';
+    for (const char of text) {
+      if (line && width(line + char, size, bold) > max) {
+        const space = line.lastIndexOf(' ');
+        const breakAt = space > 0 ? space : line.length;
+        lines.push(line.slice(0, breakAt).trim());
+        line = line.slice(breakAt).trimStart();
+      }
+      line += char;
+    }
+    if (line) lines.push(line.trim());
+    return lines.length ? lines : [''];
+  }
+  const titleLines = wrap(title, chartWidth - 74, 16, true);
+  const multi = periods.some((r) => r.days > 1);
+  const subtitle =
+    t('graphDateRange', { start, end }) +
+    ' · ' +
+    t(
+      kind === 'nightShift' ? 'graphNight' : kind === 'workingHours' ? 'graphAfter' : 'graphDaily',
+    ) +
+    (multi ? ' · ' + t('graphMultiNote') : '') +
+    (view === 'checkpoint' ? ' · ' + t('graphCheckpointSource') : '');
+  const subtitleLines = wrap(subtitle, chartWidth - 12, 11);
+  const tickLabels = axis?.ticks.map((value) =>
+    value >= 1e7 || (value > 0 && value < 0.0001) ? value.toExponential(2) : formatNumber(value, 8),
+  );
+  const boundsNote =
+    axis && config.yAxis?.mode === 'manual'
+      ? wrap(
+          t('graphManualBounds', {
+            min: formatNumber(axis.min, 8),
+            max: formatNumber(axis.max, 8),
+          }) + (axis.clipped ? ' · ' + t('graphOutside') : ''),
+          chartWidth - 12,
+          11,
+        )
+      : [];
+  const labelDepth =
+    Math.ceil(
+      Math.max(
+        40,
+        ...periods.map((p) => width(periodLabel(p.startDate, p.endDate), 12) * Math.SQRT1_2),
+      ),
+    ) + 10;
+  const top = 23 + titleLines.length * 20 + (subtitleLines.length + boundsNote.length) * 14,
+    left = Math.ceil(Math.max(65, ...(tickLabels ?? []).map((label) => width(label, 12) + 12))),
+    right = chartWidth - 27,
+    plotHeight = 168,
+    bottom = top + plotHeight;
+  const legend = [];
+  let lx = 9,
+    ly = bottom + labelDepth + 39,
+    legendRowLines = 1;
+  metrics.forEach((metric) => {
+    const lines = wrap(metric.label, Math.min(220, chartWidth - 61), 12),
+      span = Math.max(...lines.map((line) => width(line, 12))) + 34;
+    if (lx > 9 && lx + span > chartWidth - 6) {
+      lx = 9;
+      ly += legendRowLines * 15 + 12;
+      legendRowLines = 1;
+    }
+    legend.push({ metric, x: lx, y: ly, lines });
+    legendRowLines = Math.max(legendRowLines, lines.length);
+    lx += span + 10;
+  });
+  const legendBottom = ly + legendRowLines * 15 + 12;
+  const stockNotes = metrics.some(
+    (metric) =>
+      !config.hiddenSeries?.includes(metric.key) &&
+      periods.some((p) => p.stockIncrease?.includes(metric.key)),
+  )
+    ? wrap(t('graphGasStockIncrease'), chartWidth - 18, 12)
+    : [];
+  const gapNotes = wrap(
+    t('graphGapHint') + (records.some((r) => r.overlap) ? ' ' + t('graphOverlapNote') : ''),
+    chartWidth - 18,
+    11,
+  );
+  const height = legendBottom + stockNotes.length * 16 + gapNotes.length * 14;
+  const svg = svgNode('svg', {
+    xmlns: NS,
+    viewBox: '0 0 ' + chartWidth + ' ' + height,
+    width: chartWidth,
+    height,
+    role: 'img',
+    'aria-label': title,
+    lang: language,
+    'font-family': FONT,
+    'data-plot-bounds': [left, top, right, bottom].join(','),
+  });
+  svg.append(svgNode('title', {}, title), svgNode('desc', {}, t('graphPlotDesc')));
+  svg.append(svgNode('rect', { width: chartWidth, height, fill: '#ffffff' }));
+  function appendNote(lines, firstY, spacing, attributes) {
+    if (!lines.length) return;
+    const note = svgNode('text', attributes);
+    lines.forEach((line, index) =>
+      note.append(
+        svgNode(
+          'tspan',
+          { x: 6, y: firstY + index * spacing },
+          line + (index < lines.length - 1 ? ' ' : ''),
+        ),
+      ),
+    );
+    svg.append(note);
+  }
+  appendNote(stockNotes, legendBottom, 16, {
+    'font-size': 12,
+    fill: '#70420b',
+    'data-stock-note': '',
+  });
+  titleLines.forEach((line, i) =>
+    svg.append(
+      svgNode(
+        'text',
+        {
+          x: 6,
+          y: 18 + i * 20,
+          'font-size': 16,
+          'font-weight': 700,
+          fill: '#1d2e46',
+        },
+        line,
+      ),
+    ),
+  );
+  svg.style.minWidth = minWidth + 'px';
+  svg.append(
+    svgNode(
+      'text',
+      { x: chartWidth - 6, y: 18, 'text-anchor': 'end', 'font-size': 12, fill: '#536981' },
+      config.unit,
+    ),
+  );
+  subtitleLines.forEach((line, index) =>
+    svg.append(
+      svgNode(
+        'text',
+        { x: 6, y: 18 + titleLines.length * 20 + index * 14, 'font-size': 11, fill: '#536981' },
+        line,
+      ),
+    ),
+  );
+  if (!axis) return { svg, stats: chartStats([]) };
   const x = (period) =>
     left +
     (right - left) *
@@ -187,7 +225,7 @@ export function renderGraph(
         ? positions.get(period.startDate + '/' + period.endDate) / (periods.length - 1)
         : 0.5);
   const y = (value) => bottom - (plotHeight * (value - axis.min)) / (axis.max - axis.min);
-  for (const value of axis.ticks) {
+  axis.ticks.forEach((value, index) => {
     const py = y(value);
     svg.append(
       svgNode('line', {
@@ -195,20 +233,19 @@ export function renderGraph(
         y1: py,
         x2: right,
         y2: py,
-        stroke: '#d7dce0',
-        'stroke-width': 0.6,
+        stroke: '#c8d5e1',
+        'stroke-width': 1,
+        'stroke-dasharray': '2 3',
       }),
     );
     svg.append(
       svgNode(
         'text',
-        { x: left - 10, y: py + 4, 'text-anchor': 'end', 'font-size': 13, fill: '#222222' },
-        value >= 1e7 || (value > 0 && value < 0.0001)
-          ? value.toExponential(2)
-          : formatNumber(value, 8),
+        { x: left - 8, y: py + 4, 'text-anchor': 'end', 'font-size': 12, fill: '#425b74' },
+        tickLabels[index],
       ),
     );
-  }
+  });
   for (const period of periods) {
     const px = x(period);
     svg.append(
@@ -227,10 +264,10 @@ export function renderGraph(
         {
           x: px,
           y: bottom + 18,
-          transform: 'rotate(45 ' + px + ' ' + (bottom + 18) + ')',
-          'text-anchor': 'start',
-          'font-size': 14,
-          fill: '#222222',
+          transform: 'rotate(-45 ' + px + ' ' + (bottom + 18) + ')',
+          'text-anchor': 'end',
+          'font-size': 12,
+          fill: '#425b74',
           'data-period-label': '',
         },
         periodLabel(period.startDate, period.endDate),
@@ -241,24 +278,9 @@ export function renderGraph(
     svgNode('path', {
       d: 'M' + left + ' ' + top + ' V' + bottom + ' H' + right,
       fill: 'none',
-      stroke: '#222222',
+      stroke: '#a5b7c9',
       'stroke-width': 1,
     }),
-  );
-  const unitLabel = config.unit;
-  svg.append(
-    svgNode(
-      'text',
-      {
-        x: 25,
-        y: top + plotHeight / 2,
-        transform: 'rotate(-90 25 ' + (top + plotHeight / 2) + ')',
-        'text-anchor': 'middle',
-        'font-size': 14,
-        fill: '#111111',
-      },
-      unitLabel,
-    ),
   );
   svg.append(
     svgNode(
@@ -278,31 +300,31 @@ export function renderGraph(
     clip = svgNode('clipPath', { id: clipId });
   clip.append(svgNode('rect', { x: left, y: top, width: right - left, height: plotHeight }));
   defs.append(clip);
-  const plot = svgNode('g', { 'clip-path': 'url(#' + clipId + ')', 'data-plot': '' });
-  svg.append(defs, plot);
-  if (config.yAxis?.mode === 'manual')
-    svg.append(
-      svgNode(
-        'text',
-        {
-          x: left,
-          y: top - 2,
-          'font-size': 12,
-          fill: '#70420b',
-          'data-axis-note': '',
-        },
-        t('graphManualBounds', { min: formatNumber(axis.min, 8), max: formatNumber(axis.max, 8) }) +
-          (axis.clipped ? ' · ' + t('graphOutside') : ''),
-      ),
-    );
-  segments.forEach(({ metric, parts, gains }) => {
+  const clipPath = 'url(#' + clipId + ')';
+  const areas = svgNode('g', {
+    'clip-path': clipPath,
+    'data-chart-area': '',
+    'aria-hidden': 'true',
+  });
+  const plot = svgNode('g', { 'clip-path': clipPath, 'data-plot': '' });
+  svg.append(defs, areas, plot);
+  appendNote(boundsNote, top - 5 - boundsNote.length * 14, 14, {
+    'font-size': 11,
+    fill: '#70420b',
+    'data-axis-note': '',
+  });
+  const statSeries = segments.flatMap(({ metric, parts, gains }) => {
     const index = metrics.findIndex((m) => m.key === metric.key);
     const color = COLORS[index % COLORS.length],
       dash = ['none', '5 3', '2 3', '8 3 2 3', '10 4'][Math.floor(index / COLORS.length) % 5];
+    const area = [];
+    const values = parts.flat().map((p) => p.value);
     for (const part of parts) {
+      const line = smoothPath(part.map((p) => [x(p), y(p.value)]));
+      if (part.length > 1) area.push(`${line} L${x(part.at(-1))} ${bottom} H${x(part[0])} Z`);
       plot.append(
         svgNode('path', {
-          d: smoothPath(part.map((p) => [x(p), y(p.value)])),
+          d: line,
           fill: 'none',
           stroke: color,
           'stroke-width': 1.4,
@@ -311,6 +333,10 @@ export function renderGraph(
           'data-series': metric.key,
         }),
       );
+    }
+    if (area.length) {
+      const fill = addChartGradient(defs, clipId + '-area-' + index, color, top, bottom);
+      areas.append(svgNode('path', { d: area.join(' '), fill }));
     }
     for (const p of [...parts.flat(), ...gains]) {
       const gain = p.stockIncrease?.includes(metric.key);
@@ -357,6 +383,15 @@ export function renderGraph(
           ),
         );
     }
+    return [
+      { label: metric.label, color, values },
+      {
+        label: metric.label + ' · ' + t('graphStatStockIncrease'),
+        color,
+        values: gains.map((p) => p.value),
+        prefix: '+',
+      },
+    ];
   });
   metrics.forEach((metric, index) => {
     const item = legend[index],
@@ -374,16 +409,16 @@ export function renderGraph(
     group.append(
       svgNode('rect', {
         x: item.x - 6,
-        y: item.y - 21,
-        width: Math.max(...item.lines.map((line) => width(line, 13))) + 48,
-        height: Math.max(32, item.lines.length * 16 + 12),
+        y: item.y - 16,
+        width: Math.max(...item.lines.map((line) => width(line, 12))) + 38,
+        height: item.lines.length * 15 + 9,
         rx: 7,
         fill: '#ffffff',
       }),
       svgNode('line', {
         x1: item.x,
         y1: item.y - 4,
-        x2: item.x + 24,
+        x2: item.x + 18,
         y2: item.y - 4,
         stroke: color,
         'stroke-width': 1.4,
@@ -395,9 +430,9 @@ export function renderGraph(
         svgNode(
           'text',
           {
-            x: item.x + 32,
-            y: item.y + i * 16,
-            'font-size': 13,
+            x: item.x + 24,
+            y: item.y + i * 15,
+            'font-size': 12,
             fill: '#222222',
             'text-decoration': hidden ? 'line-through' : 'none',
           },
@@ -425,17 +460,16 @@ export function renderGraph(
         t('graphNoValues'),
       ),
     );
-  svg.append(
-    svgNode(
-      'text',
-      { x: left, y: height - 16, 'font-size': 11, fill: '#555555' },
-      t('graphGapHint') + (records.some((r) => r.overlap) ? ' ' + t('graphOverlapNote') : ''),
-    ),
-  );
-  return svg;
+  appendNote(gapNotes, legendBottom + stockNotes.length * 16, 14, {
+    'font-size': 11,
+    fill: '#536981',
+  });
+  return { svg, stats: chartStats(statSeries) };
 }
 function svgBlob(svg) {
   const copy = svg.cloneNode(true);
+  for (const decoration of copy.querySelectorAll('[data-chart-area], linearGradient'))
+    decoration.remove();
   for (const active of copy.querySelectorAll('.graph-point-active'))
     active.classList.remove('graph-point-active');
   for (const legend of copy.querySelectorAll('[data-graph-toggle]'))

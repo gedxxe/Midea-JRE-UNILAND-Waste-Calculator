@@ -1,4 +1,9 @@
 export const graphMessages = {
+  graphStatLast: ['Last', '最新', 'Terakhir'],
+  graphStatMin: ['Min', '最小值', 'Min'],
+  graphStatMax: ['Max', '最大值', 'Maks'],
+  graphStatAvg: ['Avg', '平均值', 'Rerata'],
+  graphStatStockIncrease: ['Stock increase', '库存增加', 'Kenaikan stok'],
   graphGasProjected: [
     '{count} gas values use matching saved shift readings and refills.',
     '{count} 个气体数值使用时间一致的已保存班次读数和补充记录。',

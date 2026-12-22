@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-07 afternoon by the Claude coordinator (v0.12.4 live, #139 merged, test unit commissioned). Update this file at the end of every coordinator session.
 
+## Update 2026-12-22 (Claude coordinator, v0.13.5-alpha)
+
+- Intranet server (10.96.98.248:8443) is primary since the Neon quota ran out on 2026-12-21; it runs v0.13.4-alpha (c114924). Merging `main` deploys there.
+- Field report: operators on shared accounts could not change the After-production date. Reproduced on c114924: a newer account copy from another device raised Review sync, and the date silently returned to its previous value. Fixed on `codex/v0.13.5-alpha` (field merge, empty NTP-dated slots, immediate merged write, explicit message when a real conflict blocks a date change). Lessons are in [guardrails](../policies/guardrails.md).
+- The same branch carries the header, footer and Grafana-style light chart changes. W5 (Codex) ran out of credits; the coordinator finished and audited it.
+- Flow-01 and flow-02 images for the UNILAND gas meters are built; field flashing is not confirmed.
+
 ## Update 2026-12-16 (Claude coordinator, LoraExperimental v0.2.0)
 
 - Branch `codex/v0.13.0-alpha` (0.13.0-alpha, LoRa Gateway support) is not merged. Owner approved deploying it to the IoT development project only.

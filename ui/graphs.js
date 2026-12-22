@@ -46,6 +46,15 @@ export function createGraphs({
     animateNext = false,
     view = 'charts',
     visibility = new WeakMap();
+  const cards = $('graph-cards');
+  const redraw = new WeakMap();
+  let gridWidth = 0;
+  new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    if (width === gridWidth || width === 0) return;
+    gridWidth = width;
+    for (const card of cards.children) redraw.get(card)?.();
+  }).observe(cards);
   const windowView = createGraphWindow($('graphs-dialog'), $('graph-filters'), $('graph-expand'));
   const kind = () => $('graph-kind').value;
   const key = (mode = kind(), version = 2) =>
@@ -371,7 +380,7 @@ export function createGraphs({
   function renderCards(animate = false) {
     $('graph-matrix').replaceChildren();
     const plant = factory();
-    $('graph-cards').replaceChildren();
+    cards.replaceChildren();
     (activeLayouts()[plant] || []).forEach((config, index) => {
       if (
         $('graph-department').value !== 'all' &&
@@ -540,6 +549,7 @@ export function createGraphs({
       controls.append(editActions);
       const frame = node('div', undefined, 'graph-frame');
       frame.tabIndex = 0;
+      const stats = node('div');
       const prompt = node('p', undefined, 'graph-prompt');
       const tableDetails = node('details', undefined, 'graph-data');
       tableDetails.append(node('summary', t('graphData')));
@@ -611,9 +621,10 @@ export function createGraphs({
         exports.push(button);
         formats.append(button);
       }
-      actions.append(download);
-      card.append(controls, frame, prompt, actions, tableDetails);
-      $('graph-cards').append(card);
+      // The chart leads the panel; editing sits at the end of its action row.
+      actions.append(download, controls);
+      card.append(frame, stats, prompt, actions, tableDetails);
+      cards.append(card);
       function draw() {
         const chosen = availableMetrics(plant).filter((m) => config.series.includes(m.key));
         const axisValid = validYAxis(config.yAxis);
@@ -634,6 +645,7 @@ export function createGraphs({
               ? t('graphAllHidden')
               : '';
         frame.replaceChildren();
+        stats.replaceChildren();
         svg = null;
         if (data && axisValid) {
           const presentation = {
@@ -642,7 +654,13 @@ export function createGraphs({
             hiddenSeries: [...hidden],
             metricCatalog: availableMetrics(plant),
           };
-          svg = renderGraph(presentation, { ...data, kind: kind() });
+          const plot = renderGraph(presentation, {
+            ...data,
+            kind: kind(),
+            width: frame.clientWidth,
+          });
+          svg = plot.svg;
+          stats.append(plot.stats);
           attachGraphInteraction(frame, svg, presentation, data.records, (key) => {
             if (hidden.has(key)) hidden.delete(key);
             else hidden.add(key);
@@ -688,8 +706,10 @@ export function createGraphs({
         table.append(body);
         tableWrap.append(table);
       }
-      draw();
+      redraw.set(card, draw);
     });
+    gridWidth = cards.clientWidth;
+    for (const card of cards.children) redraw.get(card)();
   }
   function open() {
     if (!user) return;
@@ -749,7 +769,7 @@ export function createGraphs({
     store();
     render();
     const card = $('graph-cards').lastElementChild;
-    card.querySelector('details').open = true;
+    card.querySelector('.graph-settings').open = true;
     card.scrollIntoView({ block: 'start' });
   });
   $('graphs-dialog').addEventListener('close', () => {

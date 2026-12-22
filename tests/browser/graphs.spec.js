@@ -257,8 +257,8 @@ test('graphs show gaps and period warnings and clear old data after an empty ref
   const first = page.locator('.graph-card').first();
   await expect(first.locator('circle[data-series="w1"]')).toHaveCount(2);
   await first.locator('.graph-data summary').click();
-  await expect(first.locator('table')).toContainText('2 days');
-  await expect(first.locator('table')).toContainText('Overlapping period: not plotted');
+  await expect(first.locator('.graph-data table')).toContainText('2 days');
+  await expect(first.locator('.graph-data table')).toContainText('Overlapping period: not plotted');
   failed = true;
   await page.locator('#graph-refresh').click();
   await expect(page.locator('#graph-status')).toContainText('No account records');
@@ -314,9 +314,9 @@ test('imported consumption stays labelled and a newer release does not overwrite
   const first = page.locator('.graph-card').first();
   await expect(first.locator('circle')).toHaveCount(2);
   await first.locator('.graph-data summary').click();
-  await expect(first.locator('table')).toContainText('Excel history');
-  await expect(first.locator('table')).toContainText('synthetic.xlsx');
-  await expect(first.locator('table')).toContainText('2 days');
+  await expect(first.locator('.graph-data table')).toContainText('Excel history');
+  await expect(first.locator('.graph-data table')).toContainText('synthetic.xlsx');
+  await expect(first.locator('.graph-data table')).toContainText('2 days');
   await page.locator('[data-close-dialog="graphs-dialog"]').click();
   const draft = await page.locator('#report-preview').inputValue();
   const version = await page.locator('#app-version').textContent();
@@ -727,6 +727,12 @@ test('smooth graphs share exact tooltips, keep gaps, toggle legends and export w
   const first = page.locator('.graph-card').first(),
     frame = first.locator('.graph-frame');
   await expect(first.locator('svg [data-plot] path').first()).toHaveAttribute('d', /C/);
+  await expect(first.locator('[data-chart-area] path').first()).toHaveAttribute('d', /Z M.*Z/);
+  const gradientIds = await page
+    .locator('.graph-card linearGradient')
+    .evaluateAll((gradients) => gradients.map((gradient) => gradient.id));
+  expect(gradientIds.length).toBeGreaterThan(4);
+  expect(new Set(gradientIds).size).toBe(gradientIds.length);
   const original = await first
     .locator('circle[data-series="w1"]')
     .first()
@@ -762,6 +768,7 @@ test('smooth graphs share exact tooltips, keep gaps, toggle legends and export w
   expect(svg).not.toContain('graph-crosshair');
   expect(svg).not.toContain('tabindex');
   expect(svg).not.toContain('graph-point-active');
+  expect(svg).not.toContain('linearGradient');
   expect(svg).toContain('stroke-width="1.4"');
   for (const key of ['w1', 'w2', 'w3', 'w4'])
     await first.locator('[data-graph-toggle="' + key + '"]').click();

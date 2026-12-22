@@ -73,6 +73,9 @@ export function createDraftAutosave({
     firstDirty = 0,
     lastAttempt = 0,
     retry = 30000,
+    rebases = 0,
+    // The account workspace as stored at `version`, normalized; the merge base for a rebase.
+    serverCopy = null,
     state = 'draftIdle',
     localAt = null,
     accountAt = null,
@@ -336,6 +339,107 @@ export function createDraftAutosave({
     if (!Number.isSafeInteger(saved.version) || saved.version < 0) throw Error('INVALID_ACK');
     return saved;
   }
+  // Rebase this tab onto a newer account copy written by another tab or device, field by
+  // field against the last copy this tab had acknowledged for each period. Edits to
+  // different readings merge; the same reading changed differently on both sides, a
+  // deleted account copy, or a period without a known baseline stays an explicit conflict.
+  function normalized(workspace) {
+    try {
+      return restoreWorkspace(JSON.stringify({ ...workspace, autosaveLayout: 1 }));
+    } catch {
+      return null;
+    }
+  }
+  function rebase(saved) {
+    if (!saved.workspace || saved.version === version) return false;
+    const acknowledged = serverCopy?.version === version ? serverCopy.workspace : null;
+    // A queued period keeps its own token until its stored copy is merged and verified.
+    if (periods.some((draft) => !bases.has(periodKey(draft)))) return false;
+    // Compare normalized copies so schema defaults are not mistaken for edits.
+    const remoteCopy = normalized(saved.workspace),
+      local = normalized(read());
+    if (!remoteCopy || !local) return false;
+    const merged = structuredClone(local),
+      seeds = [],
+      adopted = [];
+    try {
+      for (const collection of WORKSPACE_COLLECTIONS)
+        for (const plant of ['JRE', 'UNILAND']) {
+          const mine = local[collection]?.[plant],
+            theirs = remoteCopy[collection]?.[plant],
+            key = periodKey(mine);
+          const known = acknowledged?.[collection]?.[plant];
+          // A slot this tab did not change (or never dated and left empty) takes the
+          // account copy as it is, including another device's move to a new period.
+          if (
+            sameWorkspace(mine, theirs) ||
+            (known && sameWorkspace(mine, known)) ||
+            (!key && !hasEnteredData(mine))
+          ) {
+            if (theirs) merged[collection][plant] = structuredClone(theirs);
+            if (periodKey(theirs)) adopted.push([periodKey(theirs), theirs]);
+            continue;
+          }
+          if (!key) return false;
+          if (key === periodKey(theirs)) {
+            // Prefer the account copy this tab last confirmed; a period document can differ
+            // from it (for example an empty period row). Stored baselines may predate the
+            // current layout, so normalize them like both copies.
+            const base =
+              periodKey(known) === key
+                ? known
+                : bases.has(key)
+                  ? restorePeriodDraft(bases.get(key))
+                  : null;
+            if (!base) return false;
+            merged[collection][plant] = mergePeriodEdits(theirs, base, mine);
+            adopted.push([key, theirs]);
+          } else if (!periodKey(theirs) && hasEnteredData(theirs)) {
+            // Undated account readings exist only in this slot; never replace them.
+            return false;
+          } else if (bases.has(key)) seeds.push([key, bases.get(key)]);
+          else if (hasEnteredData(mine)) return false;
+          // Otherwise this slot is only an empty period this tab dated (for example from
+          // NTP at sign-in). It keeps its date; dated account readings stay in their own
+          // period record on the server, so nothing is lost.
+        }
+    } catch {
+      return false;
+    }
+    // Queued periods are merged with their stored copy before the next write.
+    for (const draft of periods) {
+      const key = periodKey(draft);
+      if (key && bases.has(key)) seeds.push([key, bases.get(key)]);
+    }
+    if (!sameWorkspace(merged, local)) {
+      apply({ ...merged, reportLinks: read().reportLinks }, { merged: true });
+      previous = structuredClone(read());
+    }
+    for (const [key, draft] of adopted) bases.set(key, structuredClone(draft));
+    for (const [key, seed] of seeds)
+      if (!navigationSeeds.has(key)) navigationSeeds.set(key, structuredClone(seed));
+    const queued = new Set(periods.map(periodKey));
+    updateReferences(saved.records?.filter(({ key }) => !queued.has(key)));
+    version = saved.version;
+    serverCopy = { version, workspace: remoteCopy };
+    workspaceSaved = true;
+    accountAt = timestamp(saved.updated_at);
+    conflict = false;
+    dirty =
+      seeds.length > 0 ||
+      periods.length > 0 ||
+      saved.workspace.autosaveLayout !== 1 ||
+      !saved.workspace.workingHours ||
+      !saved.workspace.nightShifts ||
+      !sameWorkspace({ ...remoteCopy, reportLinks: read().reportLinks }, read());
+    if (dirty) firstDirty ||= performance.now();
+    else {
+      lastSynced = raw();
+      localSaved();
+    }
+    backup();
+    return true;
+  }
   async function initialize() {
     const identity = epoch;
     if (conflict) {
@@ -354,9 +458,14 @@ export function createDraftAutosave({
       const restored = saved.workspace && restoreWorkspace(JSON.stringify(saved.workspace));
       const same = restored && sameWorkspace({ ...restored, autosaveLayout: 1 }, read());
       if (dirty && !same && saved.version !== version) {
-        conflict = true;
-        status('draftConflict');
-        return false;
+        if (!rebase(saved)) {
+          conflict = true;
+          status('draftConflict');
+          return false;
+        }
+        ready = true;
+        status(dirty ? 'draftPending' : 'draftSynced');
+        return true;
       }
       if (saved.workspace)
         for (const collection of WORKSPACE_COLLECTIONS)
@@ -370,6 +479,8 @@ export function createDraftAutosave({
       // Matching active data does not acknowledge queued periods. Retry their original
       // token so the server verifies the whole batch before advancing it.
       if (!dirty || !periods.length) version = saved.version;
+      if (version === saved.version)
+        serverCopy = { version, workspace: saved.workspace && normalized(saved.workspace) };
       ready = true;
       if (same && !periods.length && !navigationSeeds.size) dirty = false;
       if (
@@ -511,6 +622,7 @@ export function createDraftAutosave({
         if (!Number.isSafeInteger(result.version) || result.version < version)
           throw Error('INVALID_ACK');
         version = result.version;
+        serverCopy = { version, workspace: normalized(workspace) };
         workspaceSaved = true;
         accountAt = timestamp(result.updated_at);
         lastSynced = sent;
@@ -545,6 +657,7 @@ export function createDraftAutosave({
         dirty = !sameRaw(raw(), sent) || periods.length > 0;
         firstDirty = dirty ? performance.now() : 0;
         retry = 30000;
+        rebases = 0;
         if (!dirty) {
           periodSequence = null;
           localSaved();
@@ -556,6 +669,25 @@ export function createDraftAutosave({
         return !dirty;
       } catch (error) {
         if (identity !== epoch) return false;
+        if (error.message === 'DRAFT_CONFLICT' && rebases < 3) {
+          rebases++;
+          try {
+            const saved = await remote();
+            if (identity !== epoch) return false;
+            if (rebase(saved)) {
+              if (!dirty) {
+                status('draftSynced');
+                return true;
+              }
+              // Write the merged copy now, so one Save or period change completes.
+              status('draftPending');
+              return work();
+            }
+          } catch {
+            /* Report the original conflict below. */
+          }
+          if (identity !== epoch) return false;
+        }
         const configChanged = error.message === 'METER_CONFIG_CHANGED';
         if (configChanged && !meterRecovery) {
           meterRecovery = true;
@@ -672,6 +804,7 @@ export function createDraftAutosave({
     recoveryBroken = false;
     lastSynced = '';
     version = 0;
+    serverCopy = null;
     firstDirty = 0;
     lastAttempt = -Infinity;
     retry = 30000;
@@ -972,6 +1105,12 @@ export function createDraftAutosave({
         status('draftPending');
         return false;
       }
+      // One rebase per verification; a further change by another device is verified next time.
+      if (saved.version !== acknowledged && rebase(saved)) {
+        if (dirty) return (await flushAll()) && identity === epoch;
+        status('draftSynced');
+        return true;
+      }
       if (
         !saved.workspace ||
         saved.version !== acknowledged ||
@@ -1045,5 +1184,6 @@ export function createDraftAutosave({
       previous = structuredClone(read());
     },
     pending: () => dirty || periods.length > 0,
+    conflicted: () => conflict,
   };
 }

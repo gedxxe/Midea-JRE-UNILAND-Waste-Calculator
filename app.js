@@ -753,7 +753,9 @@ autosave = createDraftAutosave({
     nightShifts,
     reportLinks: accounts.getLinks(),
   }),
-  apply(workspace) {
+  apply(workspace, { merged = false } = {}) {
+    // A background merge of another device's edits must not move the operator's caret.
+    const focus = merged ? focusedField() : null;
     drafts = workspace?.drafts || { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') };
     workingHours = workspace?.workingHours || emptyWorkingHours();
     nightShifts = workspace?.nightShifts || emptyNightShifts();
@@ -764,6 +766,7 @@ autosave = createDraftAutosave({
     periodOrigin = null;
     $('undo-change').hidden = true;
     mountPlant();
+    if (focus) restoreFocusedField(focus);
   },
   localSaved: () => {
     dirty = false;
@@ -869,7 +872,15 @@ function navigatePeriods(targets, install) {
           mountPlant();
           changed(true);
         });
-        if (!done && owner === accounts.getUser()?.id) mountPlant();
+        if (!done && owner === accounts.getUser()?.id) {
+          mountPlant();
+          // A sync conflict blocks moving to another period; say so instead of silently
+          // restoring the previous date, and offer the two copies.
+          if (autosave.conflicted()) {
+            toast(t('draftConflictNavigate'));
+            $('sync-menu').open = true;
+          }
+        }
       } catch {
         if (owner === accounts.getUser()?.id) mountPlant();
         toast(t('draftOffline'));
@@ -937,6 +948,39 @@ function changeWork(date, startTime, endTime) {
   changed(true);
   toast(t('periodReadingsMoved'));
 }
+function focusedField() {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return null;
+  const { row, meter, side } = field.dataset;
+  const selector = field.id
+    ? '#' + CSS.escape(field.id)
+    : row !== undefined && meter !== undefined && side
+      ? `input[data-row="${CSS.escape(row)}"][data-meter="${CSS.escape(meter)}"][data-side="${CSS.escape(side)}"]`
+      : null;
+  if (!selector) return null;
+  let start = null,
+    end = null;
+  try {
+    start = field.selectionStart;
+    end = field.selectionEnd;
+  } catch {
+    /* Inputs without a text selection keep focus only. */
+  }
+  return { selector, start, end };
+}
+
+function restoreFocusedField({ selector, start, end }) {
+  const field = document.querySelector(selector);
+  if (!field || field.disabled) return;
+  field.focus({ preventScroll: true });
+  if (start === null) return;
+  try {
+    field.setSelectionRange(start, end);
+  } catch {
+    /* The restored field does not support a selection. */
+  }
+}
+
 function mountPlant() {
   const keepDateEntry = hasPendingDate() && dateEntryContext === currentDateContext();
   if (!keepDateEntry) dateEntries.forEach((entry) => entry.reset());
@@ -1556,7 +1600,18 @@ $('clear-plant').addEventListener('click', () => {
     }),
   );
   setCurrent(cleared);
-  changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
+  // Clear shared gas, Water and flow observations the same way as electricity, so the
+  // matching Daily, After-production or Night reading does not refill them.
+  const utilityEdits = [];
+  for (const side of ['start', 'end']) {
+    utilityEdits.push({ kind: 'water', side });
+    if (plant === 'JRE') utilityEdits.push({ kind: 'airCompressor', side });
+    cleared.gas.entries.forEach((_, index) => {
+      for (const field of ['reading', 'temperature'])
+        utilityEdits.push({ kind: 'gas', index, side, field });
+    });
+  }
+  changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig), utilityEdits);
   mountPlant();
   toast(t('cleared', { plant }));
 });

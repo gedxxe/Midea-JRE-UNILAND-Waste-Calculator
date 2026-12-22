@@ -11,6 +11,7 @@ import {
   formatIotReading,
 } from '../iot-contract.js';
 import { gaugeFraction, nextGaugeScale, retainGasSample } from '../iot-gauge.js';
+import { addChartGradient, chartStats } from './chart-panel.js';
 
 const alarmLabels = {
   pressure_low: 'iotGasPressureLow',
@@ -36,6 +37,7 @@ export function iotGasMetric(readings, key) {
 }
 
 let gaugeIds = 0;
+let historyIds = 0;
 const gaugeCalm = () =>
   document.hidden ||
   matchMedia('(prefers-reduced-motion: reduce)').matches ||
@@ -352,10 +354,7 @@ function historyChart(data, kind, hours, width) {
     role: 'img',
     'aria-label': label,
   });
-  chart.append(
-    svgNode('text', { x: 10, y: 16 }, unit),
-    svgNode('text', { x: right, y: 16, 'text-anchor': 'end' }, 'WIB'),
-  );
+  chart.append(svgNode('text', { x: right, y: 16, 'text-anchor': 'end' }, unit + ' · WIB'));
   for (const tick of axis.ticks) {
     const py = y(tick);
     chart.append(
@@ -393,6 +392,8 @@ function historyChart(data, kind, hours, width) {
     );
   }
   let path = '';
+  let areaPath = '';
+  let segmentStart = 0;
   values.forEach((value, i) => {
     if (hourly) {
       const bar = svgNode('g', { 'data-nm3': value ?? 'gap' });
@@ -411,11 +412,21 @@ function historyChart(data, kind, hours, width) {
       chart.append(bar);
     } else if (value !== null) {
       const adjacent = i > 0 && values[i - 1] !== null;
-      path += (adjacent ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(value).toFixed(2);
+      const point = (adjacent ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(value).toFixed(2);
+      path += point;
+      if (!adjacent) segmentStart = i;
+      if (adjacent || values[i + 1] != null) areaPath += point;
+      if (adjacent && values[i + 1] == null)
+        areaPath += `L${x(i).toFixed(2)} ${bottom}H${x(segmentStart).toFixed(2)}Z`;
       if (!adjacent && values[i + 1] == null)
         chart.append(svgNode('circle', { cx: x(i), cy: y(value), r: 2.5, class: 'iot-gas-bar' }));
     }
   });
+  if (areaPath) {
+    const defs = svgNode('defs');
+    const fill = addChartGradient(defs, 'iot-trend-' + ++historyIds, '#245abe', top, bottom);
+    chart.append(defs, svgNode('path', { d: areaPath, fill, 'aria-hidden': 'true' }));
+  }
   if (path) chart.append(svgNode('path', { d: path, class: 'iot-gas-trend-line' }));
   const cursor = svgNode('line', {
     y1: top,
@@ -480,7 +491,11 @@ function historyChart(data, kind, hours, width) {
     });
     hit.addEventListener('click', point);
   }
-  return [chart, tip];
+  return [
+    chart,
+    tip,
+    chartStats([{ color: hourly ? 'var(--teal)' : '#245abe', values: recorded }]),
+  ];
 }
 
 function rangeSection(kind, values, selection, change) {

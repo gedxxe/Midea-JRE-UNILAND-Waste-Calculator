@@ -22,10 +22,10 @@ const empty = () =>
   });
 const cell = (page, side = 'start') =>
   page.locator('.meter-input[data-row="0"][data-meter="0"][data-side="' + side + '"]');
-async function setup(page) {
+async function setup(page, { workspace = null } = {}) {
   const state = {
-    workspace: null,
-    version: 0,
+    workspace,
+    version: workspace ? 1 : 0,
     writes: 0,
     reports: 0,
     offline: false,
@@ -168,7 +168,9 @@ async function setup(page) {
     return r.fulfill({ json: { ...p, records: graphRecords(rows, p.plant) } });
   });
   await page.goto('/');
-  await expect(page.locator('#save-status')).toHaveText('Autosave is ready.');
+  await expect(page.locator('#save-status')).toHaveText(
+    workspace ? /All changes saved|Autosave is ready/ : 'Autosave is ready.',
+  );
   return state;
 }
 test('partial entries autosave, restore on reload and repeated Save only verifies the same document', async ({
@@ -221,6 +223,120 @@ test('partial autosaves populate monitoring and monthly table without a manual c
   ).toHaveCount(1);
   await expect(page.locator('#graph-warnings')).toContainText('incomplete');
 });
+test('another device editing different readings merges without a conflict and keeps the caret', async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await cell(page).fill('100');
+  await page.clock.runFor(3100);
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  state.workspace = structuredClone(state.workspace);
+  state.workspace.drafts.JRE.rows[0].end[0] = '130';
+  state.version++;
+  const second = page.locator('.meter-input[data-row="1"][data-meter="0"][data-side="start"]');
+  await second.fill('200');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  await expect(cell(page, 'end')).toHaveValue('130');
+  await expect(second).toHaveValue('200');
+  await expect(second).toBeFocused();
+  await page.keyboard.type('5');
+  await expect(second).toHaveValue('2005');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('100');
+  expect(state.workspace.drafts.JRE.rows[0].end[0]).toBe('130');
+  expect(state.workspace.drafts.JRE.rows[1].start[0]).toBe('2005');
+  await expect(page.locator('#draft-keep-local')).toBeHidden();
+});
+test('a date change after another device saved a different reading merges and moves the period', async ({
+  page,
+}) => {
+  // Field report 2026-12-22: on a shared operator account the After-production date could not
+  // be changed. The account copy still had undated empty slots that this tab had dated from NTP.
+  const initial = empty();
+  initial.drafts.JRE.startDate = '2026-09-23';
+  initial.drafts.JRE.endDate = '2026-09-24';
+  initial.drafts.JRE.rows[0].start[0] = '100';
+  const state = await setup(page, { workspace: initial });
+  // The other device edits another reading of the same daily period.
+  state.workspace = structuredClone(state.workspace);
+  state.workspace.drafts.JRE.rows[1].start[0] = '555';
+  state.version++;
+  const third = page.locator('.meter-input[data-row="2"][data-meter="0"][data-side="start"]');
+  await third.fill('77');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await page.locator('#work-date').fill('2026-09-20');
+  await page.clock.runFor(1000);
+  await expect(page.locator('#save-status')).not.toContainText('Another tab or device');
+  await expect(page.locator('#work-date')).toHaveValue('2026-09-20');
+  await page.keyboard.press('Control+s');
+  await expect.poll(() => state.workspace.workingHours.JRE.startDate).toBe('2026-09-20');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  expect(state.workspace.drafts.JRE.rows[1].start[0]).toBe('555');
+  expect(state.workspace.drafts.JRE.rows[2].start[0]).toBe('77');
+});
+
+test('Clear empties shared gas readings in the other recording mode as it does electricity', async ({
+  page,
+}) => {
+  // Field question 2026-12-22: Clear emptied kWh but the gas reading came back.
+  const initial = empty();
+  initial.drafts.JRE.startDate = '2026-09-23';
+  initial.drafts.JRE.endDate = '2026-09-24';
+  await setup(page, { workspace: initial });
+  const r32 = (side) => page.locator(`[data-gas="R32"] [data-gas-point="${side}"]`);
+  await cell(page).fill('100');
+  await cell(page, 'end').fill('110');
+  await page.locator('[data-gas-enable="R32"]').check();
+  await r32('start').fill('587');
+  await r32('end').fill('550');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await page.clock.runFor(1000);
+  await page.locator('[data-gas-enable="R32"]').check();
+  const shared = [await r32('start').inputValue(), await r32('end').inputValue()];
+  expect(shared.some((value) => ['587', '550'].includes(value))).toBe(true);
+  page.once('dialog', (d) => d.accept());
+  await page.locator('#clear-plant').click();
+  await page.locator('[data-gas-enable="R32"]').check();
+  await expect(cell(page)).toHaveValue('');
+  await expect(r32('start')).toHaveValue('');
+  await expect(r32('end')).toHaveValue('');
+  await page.locator('#reading-mode').selectOption('daily');
+  await page.clock.runFor(1000);
+  const daily = [await r32('start').inputValue(), await r32('end').inputValue()];
+  // Only the observation shared with After production is cleared in Daily.
+  expect(daily.filter((value) => value === '').length).toBe(
+    shared.filter((value) => value !== '').length,
+  );
+});
+
+test('a date change during a real sync conflict explains why and offers both copies', async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await cell(page).fill('111');
+  await page.clock.runFor(3100);
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  state.workspace = structuredClone(state.workspace);
+  state.workspace.drafts.JRE.rows[0].start[0] = '222';
+  state.version++;
+  await cell(page).fill('120');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toContainText('Another tab or device');
+  const before = await page.locator('#start-date').inputValue();
+  await page.locator('#start-date').fill('2026-09-10');
+  await page.clock.runFor(1000);
+  await expect(page.locator('#toast')).toContainText(
+    'Choose which copy to keep before changing the date.',
+  );
+  await expect(page.locator('#sync-menu')).toHaveAttribute('open', '');
+  await expect(page.locator('#draft-keep-local')).toBeVisible();
+  await expect(page.locator('#start-date')).toHaveValue(before);
+  await expect(cell(page)).toHaveValue('120');
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('222');
+});
+
 test('newer account draft conflicts preserve both server data and local partial input', async ({
   page,
 }) => {

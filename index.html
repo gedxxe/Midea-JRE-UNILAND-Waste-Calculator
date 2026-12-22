@@ -150,8 +150,7 @@
       <header class="site-header app-header">
         <a class="brand" href="/" aria-label="Midea Daily Energy Report"
           ><img src="/asset/Midea.webp" alt="Midea" /><span class="brand-divider"></span
-          ><span data-i18n="workspaceBrand">Energy workspace</span
-          ><span class="brand-sub">JRE · UNILAND</span></a
+          ><span data-i18n="workspaceBrand">Energy workspace</span></a
         >
         <div class="header-tools">
           <label class="language-control"
@@ -1002,25 +1001,24 @@
               </section>
             </aside>
           </div>
-          <footer class="site-footer">
-            <span
-              ><span data-i18n="privacy"
-                >Draft readings sync automatically to your account. Reports are saved when you
-                choose Save report.</span
-              ></span
-            ><button id="forget-draft" class="text-button" data-i18n="forget">
+          <footer class="release-footer">
+            <button
+              id="forget-draft"
+              type="button"
+              class="button secondary danger"
+              data-i18n="forget"
+            >
               Delete saved draft
             </button>
+            <details id="build-details">
+              <summary>
+                <span id="app-version">Alpha</span>
+                <span class="build-disclosure">· <span data-i18n="build">Build details</span></span>
+              </summary>
+              <pre id="build-info"></pre>
+            </details>
+            <span class="release-credit">Engineered with ❤️ by gede</span>
           </footer>
-        </div>
-        <div class="release-footer">
-          <span>made in &lt;3 by gede</span>
-          <details id="build-details">
-            <summary>
-              <span id="app-version">Alpha</span> · <span data-i18n="build">Build details</span>
-            </summary>
-            <pre id="build-info"></pre>
-          </details>
         </div>
       </main>
       <dialog id="iot-dialog" class="page-view" aria-labelledby="iot-title">
