@@ -30,7 +30,7 @@ Correct a wrong version with a new version. Do not delete rows or drop the table
 ## Versions
 
 - Version 0 is made from `schema.js` and is never stored. It has no effective time.
-- Versions 1 and up are rows in `meter_config_versions`, one series for each factory. A trigger refuses update and delete. `meter_config_audit` records attempts, results and failures without the password or the document.
+- Versions 1 and up are rows in `meter_config_versions`, one series for each factory. A trigger refuses update and delete. `meter_config_audit` records attempts, results and failures without the password or the document. Without an admin session, one address can record 60 requests in 15 minutes; further ones get 429 and are not recorded.
 - The effective time has minute precision and is at least 2026-12-05 00:00 WIB. Each version must be later than the one before.
 - The version of a period is the last one with an effective time at or before the period **start**, in WIB. A combined period uses its first start, also when a new version begins inside it. A draft without dates uses version 0.
 

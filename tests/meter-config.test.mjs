@@ -37,6 +37,8 @@ import {
   restoreDraftBackup,
 } from '../storage.js';
 import { shareElectricityEdits } from '../observations.js';
+import { usersApiHandler } from '../api/users.js';
+import { tokenHash } from '../server/auth.js';
 import { positiveMeterConfig } from './fixtures/meter-config-positive.mjs';
 import { createMeterConfigClient } from '../ui/meter-config-client.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
@@ -1333,5 +1335,100 @@ test('only the exact active power-engineer admin with a settled password may edi
         error.status === 403 &&
         error.code === 'METER_CONFIG_FORBIDDEN',
     );
+  }
+});
+
+test('requests without an admin session have a limit per address on permanent audit rows', async () => {
+  const origin = 'https://meter.example';
+  const env = {
+    AUTH_SECRET: 'synthetic'.repeat(5),
+    APP_ORIGIN: origin,
+    METER_CONFIG_ENABLED: 'true',
+  };
+  const token = (letter) => letter.repeat(43);
+  const users = Object.fromEntries(
+    ['admin', 'operator'].map((role) => [
+      tokenHash(token(role[0])),
+      { id: role, username: role, role, active: true, must_change_password: false },
+    ]),
+  );
+  function setup({ limitFails = false } = {}) {
+    const hits = new Map();
+    const audits = [];
+    const db = {
+      async query(sql, params) {
+        if (sql.includes('to_regclass')) return { rows: [{ present: true }] };
+        if (sql.includes('FROM meter_app.sessions')) return { rows: [users[params[0]]] };
+        if (sql.includes('INSERT INTO meter_app.rate_limits')) {
+          if (limitFails) throw Error('synthetic database failure');
+          hits.set(params[0], (hits.get(params[0]) || 0) + 1);
+          return { rows: [{ hits: hits.get(params[0]) }] };
+        }
+        assert.match(sql, /INSERT INTO meter_app\.meter_config_audit/);
+        audits.push(params[5]);
+        return { rows: [] };
+      },
+    };
+    const handler = usersApiHandler(() => db, env);
+    return {
+      audits,
+      async post({ role, address = '192.0.2.1', from = origin, body = {} } = {}) {
+        const headers = {};
+        const res = {
+          setHeader: (name, value) => (headers[name] = value),
+          getHeader: (name) => headers[name],
+          end(value) {
+            this.body = JSON.parse(value);
+          },
+        };
+        await handler(
+          {
+            method: 'POST',
+            url: '/api/users?meterConfig=publish',
+            socket: { remoteAddress: address },
+            headers: {
+              origin: from,
+              'content-type': 'application/json',
+              ...(role && {
+                cookie: '__Host-meter_session=' + token(role[0]),
+                'x-meter-user': role,
+              }),
+            },
+            body,
+          },
+          res,
+        );
+        return [res.statusCode, res.body.error, headers['Retry-After']];
+      },
+    };
+  }
+  const refusals = [
+    [{ from: 'https://other.example' }, [403, 'ORIGIN_REJECTED', undefined]],
+    [{ body: '{' }, [400, 'INVALID_INPUT', undefined]],
+    [{}, [401, 'LOGIN_REQUIRED', undefined]],
+    [{ role: 'operator' }, [403, 'METER_CONFIG_FORBIDDEN', undefined]],
+  ];
+  for (const [request, refusal] of refusals) {
+    const { post, audits } = setup();
+    for (let i = 0; i < 60; i++) assert.deepEqual(await post(request), refusal);
+    assert.equal(audits.length, 120);
+    assert.deepEqual(audits.slice(-2), ['attempt', 'rejected']);
+    for (let i = 0; i < 3; i++) assert.deepEqual(await post(request), [429, 'RATE_LIMITED', '900']);
+    assert.equal(audits.length, 120);
+    // The admin at the same address, and other addresses, keep their answers and their audit.
+    for (const own of [{}, { from: 'https://other.example' }, { body: '{' }])
+      assert.notEqual((await post({ ...own, role: 'admin' }))[0], 429);
+    assert.equal(audits.length, 126);
+    assert.deepEqual(await post({ ...request, address: '192.0.2.2' }), refusal);
+
+    const failing = setup({ limitFails: true });
+    const logged = console.error;
+    console.error = () => {};
+    try {
+      assert.deepEqual(await failing.post(request), [503, 'SERVICE_UNAVAILABLE', undefined]);
+    } finally {
+      console.error = logged;
+    }
+    assert.equal(failing.audits.length, 0);
   }
 });
