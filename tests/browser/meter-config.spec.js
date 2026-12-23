@@ -633,6 +633,70 @@ test.describe('a draft moved to before the start of its version', () => {
       .toBe('4321');
   });
 
+  for (const [then, date] of [
+    ['the same date', '2026-12-10'],
+    ['another date of version 1', '2026-12-09'],
+  ])
+    for (const quickly of [false, true])
+      test(`a cleared start date and then ${then} loses no reading, ${quickly ? 'quickly' : 'slowly'}`, async ({
+        page,
+      }) => {
+        const { resolver, name, config } = positiveMeterConfig('JRE');
+        const draft = daily('2026-12-10', '2026-12-12', config);
+        const state = await opened(page, { drafts: { drafts: draft }, resolver });
+        const before = structuredClone(state.workspace.drafts.JRE.rows);
+        const left = () => state.periods.get('JRE:daily:2026-12-10:2026-12-12').draft.rows;
+        const added = page.getByRole('textbox', { name: `${name}, meter 1, Start reading` });
+        await expect(added).toHaveValue('1000');
+        await page.locator('#start-date').fill('');
+        await expect(added).toHaveCount(0);
+        if (!quickly) {
+          await saved(page, state);
+          expect(state.workspace.drafts.JRE.meterConfigVersion).toBeUndefined();
+          expect(left()).toEqual(before);
+          state.posts.length = 0;
+        }
+        await page.locator('#start-date').fill(date);
+        await expect(added).toHaveCount(1);
+        await saved(page, state);
+        expect(state.workspace.drafts.JRE).toMatchObject({
+          startDate: date,
+          meterConfigVersion: 1,
+        });
+        expect(left()).toEqual(before);
+        // Back at the first date every reading is there, whatever was opened in between.
+        if (date !== '2026-12-10') {
+          state.posts.length = 0;
+          await page.locator('#start-date').fill('2026-12-10');
+          await expect(added).toHaveValue('1000', { timeout: 8000 });
+          await saved(page, state);
+        }
+        expect(state.workspace.drafts.JRE.rows).toEqual(before);
+        expect(left()).toEqual(before);
+      });
+
+  test('a cleared work date and then the same date loses no reading', async ({ page }) => {
+    const state = await opened(
+      page,
+      { drafts: { workingHours: work('2026-12-10', V1), nightShifts: night('2026-12-10', V1) } },
+      'workingHours',
+    );
+    const rows = () =>
+      ['workingHours', 'nightShifts'].map((c) => structuredClone(state.workspace[c].JRE.rows));
+    const before = rows();
+    await page.locator('#work-date').fill('');
+    await saved(page, state);
+    expect(state.workspace.workingHours.JRE.meterConfigVersion).toBeUndefined();
+    state.posts.length = 0;
+    await page.locator('#work-date').fill('2026-12-10');
+    await saved(page, state);
+    expect(state.workspace.workingHours.JRE).toMatchObject({
+      startDate: '2026-12-10',
+      meterConfigVersion: 1,
+    });
+    expect(rows()).toEqual(before);
+  });
+
   for (const quickly of [false, true])
     test(`a stored version 0 period opens when both dates change ${quickly ? 'quickly' : 'slowly'}`, async ({
       page,

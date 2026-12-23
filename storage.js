@@ -539,9 +539,12 @@ export function emptyPeriodBaseline(draft, lookup) {
 
 export function prepareMeterDraftEdit(draft, catalog) {
   const time = observationTime(draft, 'start');
-  if (!validDate(draft.startDate) || !validTime(time)) return { draft, changed: false };
   const source = meterConfigForDraft(draft, catalog.get);
-  const target = catalog.resolve(draft.plantKey, `${draft.startDate}T${time}+07:00`);
+  // The server expects version 0 for a draft without a valid start.
+  const target =
+    validDate(draft.startDate) && validTime(time)
+      ? catalog.resolve(draft.plantKey, `${draft.startDate}T${time}+07:00`)
+      : catalog.get(draft.plantKey, 0);
   if (source.version === target.version) return { draft, changed: false };
   return { draft: remapMeterDraft(draft, source, target), changed: true, source, target };
 }

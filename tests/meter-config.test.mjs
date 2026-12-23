@@ -806,7 +806,7 @@ for (const factory of ['JRE', 'UNILAND']) {
     assert.equal(position(builtin, addedId), -1);
     assert.equal(builtin.document.rows[position(builtin, archivedId)].archived, false);
 
-    for (const startDate of ['2026-12-04']) {
+    for (const startDate of ['2026-12-04', '', 'not a date']) {
       const input = { ...structuredClone(draft), startDate };
       const prior = structuredClone(input);
       const moved = prepareMeterDraftEdit(input, resolver);
@@ -827,7 +827,7 @@ for (const factory of ['JRE', 'UNILAND']) {
       assert.equal(prepareMeterDraftEdit(moved.draft, resolver).changed, false);
     }
     assert.equal(prepareMeterDraftEdit(draft, resolver).changed, false);
-    for (const startDate of [date, '2026-12-04'])
+    for (const startDate of [date, '2026-12-04', ''])
       assert.throws(
         () => prepareMeterDraftEdit({ ...draft, startDate, meterConfigVersion: 9 }, resolver),
         RangeError,
