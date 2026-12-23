@@ -27,6 +27,7 @@ import {
 } from './gas.js';
 import { createWorkingHoursDraft, createNightShiftDraft } from './engine.js';
 
+// Electricity readings shared by exact factory, date and time.
 const identity = (value) =>
   scaledReading(value) === null ? value.trim() : scaledReading(value).toString();
 function coordinates(draft, lookup) {
@@ -193,6 +194,7 @@ export function columnEdits(draft, sides = ['start', 'end'], suppliedRows, looku
   );
 }
 
+// Gas, Water and flow readings shared the same way.
 export const UTILITY_LAYOUT = 1;
 export const hasUtilityData = (d) =>
   d.utilities.some((v) => v.value.trim() || v.note.trim()) ||
@@ -477,6 +479,7 @@ export function moveUtilityPeriod(target, previous, sources) {
   return target;
 }
 
+// After production and Night as a pair.
 const samePoint = (a, side, b, key) => {
   const stamp = sharedObservationStamp(a, side);
   return Boolean(stamp && stamp === sharedObservationStamp(b, key));

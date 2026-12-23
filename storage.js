@@ -342,6 +342,7 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
   return next;
 }
 
+// Saved periods: keys, queue and merge.
 export const PERIOD_BATCH_SIZE = 8;
 export const WORKSPACE_COLLECTIONS = ['drafts', 'workingHours', 'nightShifts'];
 
@@ -546,6 +547,7 @@ export function prepareMeterDraftEdit(draft, catalog) {
   return { draft: remapMeterDraft(draft, source, target), changed: true, source, target };
 }
 
+// Backup files.
 export const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 const LEGACY_MAX_BYTES = 256 * 1024;
 const FORMAT = 'midea-energy-draft-backup';

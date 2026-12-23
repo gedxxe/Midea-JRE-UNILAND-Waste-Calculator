@@ -7,6 +7,7 @@ import { adminPost, audit, limit, lockUser, secretToken, tokenHash } from './aut
 import { getPool, transaction } from './db.js';
 import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
 
+// Request validation.
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 const decimal = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const nodeId = (value) => integer(value, 2, 128);
@@ -95,6 +96,7 @@ export function validateGatewayAction(body) {
   return body;
 }
 
+// Queries shared with the device API.
 export const gatewayEnabled = (env) => env.IOT_GATEWAY_ENABLED === '1';
 
 export async function gatewayReady(db, env) {
@@ -183,6 +185,7 @@ export async function listGateways(db, user, includeArchived) {
   }));
 }
 
+// Gateway actions and handlers.
 const gatewayFields =
   'gateway_id,display_name,location,active,archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz';
 const cardFields = 'd.device_id,d.plant,d.meter_id,d.meter_profile,d.display_name,d.location';

@@ -141,6 +141,7 @@ export function buildBuiltinMeterConfig(factory) {
   };
 }
 
+// Upgrades of editable drafts from earlier meter layouts.
 export const JRE_METER_LAYOUT = 8;
 export const UNILAND_METER_LAYOUT = 4;
 export const JRE_LAYOUT6_FACTORS = { 2: [1, 40] };
@@ -330,6 +331,7 @@ export function migrateMeterLayout(input, config) {
   return next;
 }
 
+// Versions: canonical text, hash, resolver and draft views.
 const factories = ['JRE', 'UNILAND'];
 const floor = '2026-12-05T00:00+07:00';
 const documentLimit = 192 * 1024;
@@ -751,6 +753,7 @@ export function remapMeterDraft(draft, sourceConfig, targetConfig) {
   return next;
 }
 
+// Validation of a proposed version.
 const candidateKeys = ['factory', 'baseVersion', 'effectiveFrom', 'reason', 'document'];
 const documentKeys = ['schema', 'factory', 'rows', 'report', 'worksheet', 'graph', 'excel'];
 const rowKeys = [
@@ -1193,6 +1196,7 @@ export function validateMeterConfig(candidate, { head, history = [], nowWIB } = 
     : { document, issues, warnings, diff: meterConfigDiff(previous, document) };
 }
 
+// Excel columns: letters and moves.
 export function columnLetter(number) {
   if (!Number.isInteger(number) || number < 1 || number > 16384)
     throw new RangeError('Excel column is outside A–XFD');

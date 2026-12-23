@@ -51,6 +51,7 @@ export function graphYAxis(values, axis = { mode: 'auto' }) {
   };
 }
 
+// Departments, metrics and default charts.
 export const DEPARTMENTS = {
   branch: ['Branch', '厂区'],
   injection: ['Injection Molding', '注塑'],
