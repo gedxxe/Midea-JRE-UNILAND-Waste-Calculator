@@ -60,7 +60,7 @@ Without the page: `node --env-file=.env.local scripts/iot-device.mjs create OWNE
 ## Connect a Client through a Gateway
 
 1. Create or open the card of the meter, with the IDs of the Client's Wi-Fi header, and set the location.
-2. Choose **Add Gateway**, enter ID, name and location, and download `gateway_credentials.json`. Upload it in the Gateway dashboard under **Website**. The Gateway needs Wi-Fi access to the website; for a private CA use its USB command `website-ca`, and `website-ca-clear` to return to public CAs. Gateway images from before commit `86098a3` accept no port in the address. [Gateway manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/COMMISSIONING.md).
+2. Choose **Add Gateway**, enter ID, name and location, and download `gateway_credentials.json`. Upload it in the Gateway dashboard under **Website**. The Gateway needs Wi-Fi access to the website; for a private CA use its USB command `website-ca`, and `website-ca-clear` to return to public CAs. Gateway images from before commit `86098a3` accept no port in the address. [Gateway manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/MANUAL.md#adaptive-gateway-uplink).
 3. In the Gateway dashboard choose **Add Client** and pick the card. Download the LoRa file from the meter card and import it into the Client.
 4. Expected result: the Gateway card lists the node with name, location, signal and a matching fingerprint. The fingerprint is pending until the node has reported it. A different fingerprint means that the node carries the identity of another card.
 

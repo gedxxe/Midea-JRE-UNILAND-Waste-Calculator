@@ -58,7 +58,7 @@ npm start
 - Put a proxy with HTTPS (Caddy, nginx, IIS) before the Node port and keep that port private. The proxy passes host and scheme and adds the client address as the last entry of `X-Forwarded-For`.
 - On a serverless platform, publish `dist`, run `api/` and copy the rewrites and headers of [vercel.json](../vercel.json).
 - The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.
-- USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/COMMISSIONING.md)).
+- USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/MANUAL.md#adaptive-gateway-uplink)).
 
 Check after every deployment:
 
@@ -79,9 +79,9 @@ Check after every deployment:
 2. Run `npm run verify`, `npm run security:audit`, `npm run test:integration` with `TEST_DATABASE_URL` of a disposable database, and `npm run test:e2e`. The browser tests use one worker because they share the clipboard.
 3. Open a pull request. The job **Quality gate** needs all of them on the exact commit; [what CI runs](../agentic/operations.md#release). Evidence is kept for seven days. Never weaken a test to pass it.
 4. After the merge that the owner allowed, `main` is deployed by the connected hosts. Do the checks above on each.
-5. Tag a tested milestone and keep its release branch. Never move a tag, force push or delete release history. The first baseline is v0.1.0-alpha at `8e5bb21aa97344dff5d1c29826f71566b6f870f2`.
+5. Tag the head of the merged branch as `vX.Y.Z-alpha`, push the tag, then delete the branch. To get an old version: `git switch --detach vX.Y.Z-alpha`. Never move or delete a tag, force push or delete release history. The first baseline is v0.1.0-alpha at `8e5bb21aa97344dff5d1c29826f71566b6f870f2`.
 
-GitHub settings to check: pull request and Quality gate required for `main`, conversations resolved, `main`, release branches and tags protected.
+GitHub settings to check: pull request and Quality gate required for `main`, conversations resolved, `main` and the version tags protected.
 
 ### Roll back
 

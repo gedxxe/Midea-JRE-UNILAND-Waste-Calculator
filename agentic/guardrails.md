@@ -26,7 +26,7 @@ An approval covers one action. It does not extend to the next one.
 
 ### Never
 
-- Force push, rewrite `main`, amend or rebase pushed commits, replace tags, delete release branches.
+- Force push, rewrite `main`, amend or rebase pushed commits, move or delete tags, delete a branch before its tag is on GitHub.
 - Bypass required checks, enable global auto-merge, weaken a test to make it pass.
 - Show equipment notes before login. Give anyone but the active admin `power-engineer` the right to change the meter configuration; every submit needs the password and a warning confirmation.
 - Work around a denied permission. Report it.

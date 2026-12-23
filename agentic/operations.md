@@ -51,6 +51,13 @@ gh pr merge <n> --merge --match-head-commit <reviewed full sha>
 ```
 
 7. Read `/build-info.json` on the intranet server and on Vercel; `version` and `commit` must match the merge. Check `/api/time` and the changed function. If you cannot reach a server, say so and ask the owner to look.
+8. Turn the branch into a tag, for a branch without a version `archive/<branch>` instead. Delete the branch only after GitHub shows the tag on the same commit:
+
+```sh
+git tag -a v<version> <reviewed full sha> -m "v<version>" && git push origin v<version>
+git ls-remote --tags origin "v<version>^{}"
+git push origin --delete codex/v<version> && git branch -D codex/v<version>
+```
 
 Dependabot opens pull requests every week. They need the same check and a review; they are not merged automatically.
 
@@ -94,8 +101,8 @@ Audit every change of the interface on screenshots, at 1440x900 and 390x844, wit
 
 ## Firmware hand-off
 
-- `gedxxe/esp32-modbus-energy` is the Client, the station at the meter. Read its `AGENTS.md`, `agentic/README.md` and `agentic/workflows/current-state.md` first. Building, flashing and serial commands are there.
-- `gedxxe/esp32-modbus-energy-gateway` is the Gateway from LoRa to the website. Read its `AGENTS.md` and `docs/COMMISSIONING.md` first.
+- `gedxxe/esp32-modbus-energy` is the Client, the station at the meter. Read its `AGENTS.md` and `agentic/current-state.md` first. Building, flashing and serial commands are in its `agentic/operations.md`.
+- `gedxxe/esp32-modbus-energy-gateway` is the Gateway from LoRa to the website. Read its `AGENTS.md` and `agentic/current-state.md` first.
 - `gedxxe/Midea-UNILAND-FlowMeter` is a reference sketch for the gas meter.
 
 Rules between the repositories:
@@ -105,5 +112,5 @@ Rules between the repositories:
 - **Cross-check.** `node tools/test-iot-gas-contract.cjs` in the Client repository runs its encoder against the validator of a website checkout.
 - **Changed wire format:** both sides, a time in which old and new work together, and the owner's yes.
 - **Hand over** the contract section, an example message with synthetic values, the expected answer, and what the website already accepts. Do not change firmware from a website task.
-- Firmware branches are called `LoraExperimentalvX.Y.Z` in both repositories. A bench run before a visit takes 15 to 25 minutes: first the checks that decide whether data can be lost; the rest is listed as open.
+- Firmware branches are called `LoraExperimentalvX.Y.Z` in both repositories and become a tag of the same name after the merge. A bench run before a visit takes 15 to 25 minutes: first the checks that decide whether data can be lost; the rest is listed as open.
 - An image holds the key of one station. Never put it on another device.
