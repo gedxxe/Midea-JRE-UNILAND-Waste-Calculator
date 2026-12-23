@@ -14,7 +14,7 @@ Public example deployment / 公开部署示例 / Contoh deployment publik · [Op
 
 ## English
 
-**v0.13.5-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.6-alpha** · JRE / UNILAND · made in <3 by gede
 
 Use this alpha reporting tool to record cumulative readings, check consumption and copy the factory report. Ask your administrator for an account. Review the figures before sharing them.
 
@@ -34,7 +34,7 @@ Smart Meter Reading supports a single meter card across Wi-Fi and Adaptive-LoRa 
 
 - **Smart Meter Reading** shows registered power and flow meters. Use **Gas readings** for live standard flow and hourly consumption. Uploaded readings stay separate from reports and graphs. [Meter monitoring](docs/iot.md).
 - **Graphs** opens the working copy, checkpoint or monthly view. Use **Review periods** to see why points are missing or overlap. A combined period keeps one total unless compatible recorded daily readings cover it. [Graphs](docs/graphs.md).
-- Use the language selector for English, 简体中文 or Indonesia. Copied reports retain the official headings. Open **Quick guide** to practice the workflow. [Quick guide](docs/guide.md).
+- Use the language selector for English, 简体中文 or Indonesia. Copied reports retain the official headings. Open **Quick guide** to see each step highlighted on the real page. [Quick guide](docs/guide.md).
 
 ### Maintain the application
 
@@ -56,7 +56,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ## 简体中文
 
-**v0.13.5-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.6-alpha** · JRE / UNILAND · made in <3 by gede
 
 这是用于记录累计读数、核对用量和复制工厂报告的试用工具。请向管理员申请账号，分享前核对数据。
 
@@ -69,7 +69,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ### 查看读数和图表
 
-**智能仪表读数**按电表和流量计显示已注册设备。打开气体流量读数可查看实时标况流量和每小时用量。设备上传数据与人工报告分开。**图表**提供工作副本、保存版本和月度视图，时段检查会列出缺失和重叠。切换语言不会改变复制的正式报告。[设备监视](docs/iot.md) · [图表](docs/graphs.md) · [快速指南](docs/guide.md)。
+**智能仪表读数**按电表和流量计显示已注册设备。打开气体流量读数可查看实时标况流量和每小时用量。设备上传数据与人工报告分开。**图表**提供工作副本、保存版本和月度视图，时段检查会列出缺失和重叠。切换语言不会改变复制的正式报告。**快速指南**会在实际页面上逐步标出各项操作。[设备监视](docs/iot.md) · [图表](docs/graphs.md) · [快速指南](docs/guide.md)。
 
 ### 开发与发布
 
@@ -81,7 +81,7 @@ Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIR
 
 ## Indonesia
 
-**v0.13.5-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.6-alpha** · JRE / UNILAND · made in <3 by gede
 
 Gunakan alat pelaporan alpha ini untuk mencatat pembacaan kumulatif, memeriksa konsumsi, dan menyalin laporan pabrik. Minta akun kepada admin. Periksa angka sebelum membagikan laporan.
 
@@ -94,7 +94,7 @@ Gunakan alat pelaporan alpha ini untuk mencatat pembacaan kumulatif, memeriksa k
 
 ### Pantau meter dan grafik
 
-**Pembacaan Smart Meter** mengelompokkan meter listrik dan meter aliran. Buka pembacaan gas untuk melihat aliran standar langsung dan pemakaian per jam. Data perangkat terpisah dari laporan operator. **Grafik** menyediakan tampilan salinan kerja, versi tersimpan, dan tabel bulanan. Tinjau periode untuk memeriksa data yang hilang atau tumpang tindih. Mengganti bahasa tidak mengubah teks laporan resmi. [Pemantauan meter](docs/iot.md) · [Grafik](docs/graphs.md) · [Panduan singkat](docs/guide.md).
+**Pembacaan Smart Meter** mengelompokkan meter listrik dan meter aliran. Buka pembacaan gas untuk melihat aliran standar langsung dan pemakaian per jam. Data perangkat terpisah dari laporan operator. **Grafik** menyediakan tampilan salinan kerja, versi tersimpan, dan tabel bulanan. Tinjau periode untuk memeriksa data yang hilang atau tumpang tindih. Mengganti bahasa tidak mengubah teks laporan resmi. **Panduan singkat** menandai setiap langkah langsung di halaman. [Pemantauan meter](docs/iot.md) · [Grafik](docs/graphs.md) · [Panduan singkat](docs/guide.md).
 
 ### Kembangkan dan rilis
 

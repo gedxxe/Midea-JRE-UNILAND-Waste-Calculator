@@ -1,136 +1,104 @@
 // Loaded with the optional guide, not with the reporting workspace.
-// English, Simplified Chinese, Indonesian. Illustrations contain no account data.
+// English, Simplified Chinese, Indonesian. Control names match the labels shown in each
+// language. Each Points entry is one line per bullet ('\n' separated).
 export const guideMessages = {
-  guideLabel: ['QUICK GUIDE', '快速指南', 'PANDUAN SINGKAT'],
-  guideStep: [
-    'Step {step} of {total}',
-    '第 {step} 步，共 {total} 步',
-    'Langkah {step} dari {total}',
-  ],
+  guideLabel: ['Quick guide', '快速指南', 'Panduan singkat'],
+  guideStep: ['{step} of {total}', '第 {step} 步，共 {total} 步', '{step} dari {total}'],
   guideBack: ['Back', '上一步', 'Kembali'],
   guideNext: ['Next', '下一步', 'Lanjut'],
   guideFinish: ['Done', '完成', 'Selesai'],
-  guidePause: ['Pause animation', '暂停动画', 'Jeda animasi'],
-  guideResume: ['Resume animation', '继续动画', 'Lanjutkan animasi'],
-  guideDemo: [
-    'Illustration only. Your readings stay unchanged.',
-    '仅为示意，不会更改读数。',
-    'Hanya ilustrasi. Reading kamu tetap sama.',
+  guideMissing: [
+    'This part is not shown right now. It appears with the matching factory or reading mode.',
+    '此部分当前未显示，切换到对应的工厂或记录模式后会出现。',
+    'Bagian ini sedang tidak tampil. Bagian ini muncul pada pabrik atau mode reading yang sesuai.',
   ],
-  guidePreview: ['Preview', '示意', 'Ilustrasi'],
-  guideWhere: ['Find it: {place}', '位置：{place}', 'Lokasi: {place}'],
-  guidePeriodTitle: ['Choose the reading period', '选择抄表时段', 'Pilih periode reading'],
-  guidePeriodBody: [
-    'Choose JRE or UNILAND, then the dates and actual reading times. 24 HOURS compares morning to next morning; AFTER PRODUCTION compares morning to evening; NIGHT SHIFT compares evening to next morning. The report belongs to the start date. Only exact matching observations are shared.',
-    '选择 JRE 或 UNILAND，再设置日期和实际抄表时间。24 HOURS 为早晨至次日早晨；AFTER PRODUCTION 为早晨至傍晚；NIGHT SHIFT 为傍晚至次日早晨。报告归属开始日期，仅共享日期和时间完全相同的读数。',
-    'Pilih JRE atau UNILAND, lalu tanggal dan waktu reading sebenarnya. 24 HOURS membandingkan pagi ke pagi berikutnya; AFTER PRODUCTION pagi ke sore; NIGHT SHIFT sore ke pagi berikutnya. Tanggal laporan mengikuti tanggal awal. Reading dibagikan hanya jika tanggal dan waktunya cocok persis.',
+
+  guidePlantTitle: [
+    'Choose the factory and reading mode',
+    '选择工厂和记录模式',
+    'Pilih pabrik dan mode reading',
   ],
-  guidePeriodPlace: [
-    'Factory tabs and Reading mode, above the table.',
-    '表格上方的工厂标签及 Reading mode。',
-    'Tab pabrik dan Reading mode, di atas tabel.',
+  guidePlantPoints: [
+    'Pick JRE or UNILAND. The number shows complete rows out of all rows.\n24 HOURS: 08:00 to next 08:00. AFTER PRODUCTION: 08:00 to 17:00. NIGHT SHIFT: 17:00 to next 08:00.\nA reading with the same date and time is shared between modes, so you enter it once.',
+    '选择 JRE 或 UNILAND，数字表示已完成的行数/总行数。\n24 HOURS：08:00 至次日 08:00。AFTER PRODUCTION：08:00 至 17:00。NIGHT SHIFT：17:00 至次日 08:00。\n日期和时间相同的读数在各模式间共用，只需填写一次。',
+    'Pilih JRE atau UNILAND. Angkanya menunjukkan baris lengkap dari total baris.\n24 HOURS: 08:00 sampai 08:00 besok. AFTER PRODUCTION: 08:00 sampai 17:00. NIGHT SHIFT: 17:00 sampai 08:00 besok.\nReading dengan tanggal dan jam yang sama dipakai bersama antar mode, jadi cukup diisi sekali.',
   ],
+
+  guideDatesTitle: ['Set the dates', '设置日期', 'Atur tanggal'],
+  guideDatesPoints: [
+    '24 HOURS uses a Start and End date. AFTER PRODUCTION and NIGHT SHIFT use one Shift date with reading times. The report uses the start date.\nUse latest period sets yesterday to today from the network clock. For a weekend, open Weekend / combined period.\nIn 24 HOURS, moving both dates forward one day turns the old End readings into the new Start.',
+    '24 HOURS 使用开始日期和结束日期。AFTER PRODUCTION 和 NIGHT SHIFT 使用一个班次日期和抄表时间。报告使用开始日期。\n使用最近周期 会按网络时间设为昨天至今天。周末请打开 周末 / 合并时段。\n在 24 HOURS 中，两个日期同时向后移一天时，原结束读数会成为新的开始读数。',
+    '24 HOURS memakai Tanggal awal dan Tanggal akhir. AFTER PRODUCTION dan NIGHT SHIFT memakai satu Tanggal shift dengan jam reading. Laporan memakai tanggal awal.\nGunakan periode terakhir mengisi kemarin sampai hari ini dari jam jaringan. Untuk weekend, buka Weekend / periode gabungan.\nDi 24 HOURS, jika kedua tanggal maju satu hari, reading Akhir yang lama menjadi Awal yang baru.',
+  ],
+
   guideTableTitle: [
-    'Enter what the meters show',
-    '填写电表实际读数',
-    'Isi angka yang terlihat di meter',
+    'Type what each meter shows',
+    '填写电表显示的数字',
+    'Ketik angka yang tampil di meter',
   ],
-  guideTableBody: [
-    'Enter cumulative Start and End readings. Ratios and branch deductions are applied automatically; individual usage appears below End. Decimal comma or dot is accepted. Leave unfinished cells blank; use - only for unavailable readings. Moving dates keeps readings only at matching dates and times.',
-    '填写累计开始和结束读数。倍率及支路扣除自动计算，单表用量显示在结束读数下方。支持小数点或小数逗号。未完成项留空，仅用 - 表示无法读取。修改时段时只保留日期和时间匹配的读数。',
-    'Isi reading kumulatif Start dan End. Ratio dan pengurangan cabang dihitung otomatis; konsumsi individual terlihat di bawah End. Boleh koma atau titik desimal. Biarkan yang belum selesai kosong; gunakan - hanya untuk reading yang tidak tersedia. Perubahan tanggal mempertahankan reading pada tanggal dan waktu yang cocok saja.',
+  guideTablePoints: [
+    'Enter the cumulative number from the meter in Start and End. Ratios are applied for you and the usage appears under End.\nLeave a cell blank if it is not read yet. Type - only when a meter cannot be read.\nTab goes to the next column, Enter to the next row. Find equipment and Incomplete / check help you find gaps.',
+    '在开始和结束中填写电表累计读数。倍率自动计算，用量显示在结束读数下方。\n尚未抄表的格子留空。只有无法读取时才填 -。\nTab 跳到下一列，Enter 跳到下一行。搜索设备 和 未完成 / 待检查 可帮助找到缺漏。',
+    'Isi angka kumulatif meter di Awal dan Akhir. Ratio dihitung otomatis dan pemakaian tampil di bawah Akhir.\nBiarkan kosong jika belum dibaca. Ketik - hanya jika meter tidak bisa dibaca.\nTab pindah ke kolom berikutnya, Enter ke baris berikutnya. Cari equipment dan Belum lengkap / periksa membantu mencari yang kurang.',
   ],
-  guideTablePlace: ['Meter readings table.', 'Meter readings 表格。', 'Tabel Meter readings.'],
-  guideImportTitle: [
-    'Paste readings when you have them',
-    '已有读数可直接粘贴',
-    'Import jika sudah punya teks reading',
+
+  guideImportTitle: ['Paste a reading list', '粘贴读数清单', 'Tempel daftar reading'],
+  guideImportPoints: [
+    'Import readings fills Start or End from a dated list, for example from chat or the blank template.\nNothing changes until the whole text is valid.\nFields left as ____ are skipped, so they are not filled from the text.',
+    '导入读数 可用带日期的清单（例如聊天记录或空白模板）填写开始或结束列。\n整段文字验证通过前，表格不会改变。\n保留 ____ 的项目会被跳过，不会从文字中填写。',
+    'Impor reading mengisi Awal atau Akhir dari daftar bertanggal, misalnya dari chat atau template kosong.\nTabel tidak berubah sampai seluruh teks valid.\nIsian yang dibiarkan ____ dilewati, jadi tidak diisi dari teks.',
   ],
-  guideImportBody: [
-    'Choose Start or End, paste a dated reading list, then Apply readings. Leave unknown fields as ____ or blank; existing values stay only at the same date and time. Invalid text changes nothing. Each column keeps its pending text while this dialog is open. Use Blank reading template for offline recording.',
-    '选择开始或结束列，粘贴带日期的读数清单后填入。未知项保留 ____ 或空白，仅保留同日期、时间的已有值。验证失败不更改表格。弹窗打开时分别保留两列未应用的文字。空白模板可供离线记录。',
-    'Pilih Awal atau Akhir, tempel daftar reading bertanggal, lalu Terapkan reading. Biarkan ____ atau kosong untuk reading belum diketahui; nilai lama hanya dipertahankan pada tanggal dan jam yang sama. Teks tidak valid tidak mengubah tabel. Teks tiap kolom disimpan terpisah selama dialog terbuka. Template kosong bisa dipakai untuk pencatatan offline.',
+
+  guideRawTitle: ['Share raw readings', '分享原始读数', 'Bagikan reading mentah'],
+  guideRawPoints: [
+    'Export Raw Table Data copies the Start or End column as text: electricity, gas, Water and refills, without any calculation.\nBlank reading template gives an empty list to fill on paper or in chat. Paste it back with Import readings.',
+    '导出原始表格数据 会把开始或结束列复制为文字：电、气体、水和补充记录，不做任何计算。\n空白读数模板 提供空白清单，可在纸上或聊天中填写，再用 导入读数 粘贴回来。',
+    'Ekspor Data Mentah Tabel menyalin kolom Awal atau Akhir sebagai teks: listrik, gas, Water dan refill, tanpa perhitungan.\nTemplate reading kosong berisi daftar kosong untuk diisi di kertas atau chat. Tempel kembali dengan Impor reading.',
   ],
-  guideImportPlace: [
-    'Import readings near the table title; blank template beside raw export.',
-    '表格标题旁的 导入读数；原始导出旁的空白模板。',
-    'Impor reading dekat judul tabel; template kosong di samping ekspor raw.',
-  ],
+
   guideUtilitiesTitle: [
-    'Record gas and Water per period',
-    '按时段记录燃气和水',
-    'Catat gas dan Water per periode',
+    'Record gas, Water and compressed air',
+    '记录气体、水和压缩空气',
+    'Catat gas, Water dan udara tekan',
   ],
-  guideUtilitiesBody: [
-    'Choose the period, then enter raw stock and refill observations. Each observation is converted to kg first; R32 needs temperature. Water uses cumulative m³ End minus Start. Matching endpoints are shared; refill lists and manual totals stay with their period.',
-    '选择时段，填写库存原始读数及补充前后读数，逐次换算为 kg；R32 需温度。水用量为累计 m³ 结束减开始。相同时间的端点读数共用；补充列表和手填用量属于本时段。',
-    'Pilih periode, lalu isi stok mentah dan reading sebelum/sesudah refill. Konversi tiap observasi ke kg dahulu; R32 perlu suhu. Water memakai m³ kumulatif End dikurangi Start. Endpoint yang sama dipakai bersama; refill dan total manual tetap per periode.',
+  guideUtilitiesPoints: [
+    'Tick Calculate from tank readings, then enter each tank level at the start and end of the period and before and after every refill. The website converts them to kg. Without the tick, type the consumption directly.\nWater and Air Compressor (JRE) use the cumulative meter: End minus Start.\nA stock increase without a refill shows +kg in amber. Check the reading and any missing refill.',
+    '勾选 根据储罐读数计算，再填写时段开始和结束时的储罐读数，以及每次补充前后的读数，网站会换算为 kg。不勾选时直接填写用量。\n水和空压机（JRE）使用累计表：结束减开始。\n没有补充但库存增加时会以琥珀色显示 +kg，请检查读数和是否漏记补充。',
+    'Centang Hitung dari reading tangki, lalu isi level tiap tangki di awal dan akhir periode serta sebelum dan sesudah tiap refill. Website mengubahnya ke kg. Tanpa centang, ketik konsumsinya langsung.\nWater dan Air Compressor (JRE) memakai meter kumulatif: Akhir dikurangi Awal.\nStok yang naik tanpa refill tampil +kg berwarna kuning. Periksa reading dan refill yang terlewat.',
   ],
-  guideUtilitiesPlace: [
-    'Gas consumption, then Water below the electricity table in every period.',
-    '每个时段的电表表格下方依次为气体用量和水。',
-    'Gas consumption lalu Water di bawah tabel listrik pada setiap periode.',
+
+  guideNextDayTitle: ['Move to the next period', '进入下一时段', 'Pindah ke periode berikutnya'],
+  guideNextDayPoints: [
+    'Next day → opens the next period. In 24 HOURS the End readings become the new Start. In AFTER PRODUCTION and NIGHT SHIFT it opens the next shift date.\nClear empties this page. Readings shared with other modes at the same date and time are cleared too.\nUndo change appears after a change and brings the previous page back.',
+    '下一天 → 打开下一时段。24 HOURS 中，结束读数成为新的开始读数；AFTER PRODUCTION 和 NIGHT SHIFT 中则打开下一个班次日期。\n清空 会清空本页。与其他模式共用的相同日期和时间读数也会被清空。\n更改后会出现 撤销更改，可恢复之前的页面。',
+    'Lanjut hari berikutnya → membuka periode berikutnya. Di 24 HOURS, reading Akhir menjadi Awal yang baru. Di AFTER PRODUCTION dan NIGHT SHIFT, tombol ini membuka tanggal shift berikutnya.\nKosongkan mengosongkan halaman ini. Reading yang dipakai bersama mode lain pada tanggal dan jam yang sama ikut kosong.\nBatalkan perubahan muncul setelah ada perubahan dan mengembalikan halaman sebelumnya.',
   ],
-  guideSaveTitle: [
-    'Know where your draft is saved',
-    '确认草稿保存位置',
-    'Periksa status simpan draft',
+
+  guideCheckTitle: ['Check the result', '检查结果', 'Periksa hasil'],
+  guideCheckPoints: [
+    'Check data lists missing or unusual readings. Look at it before copying.\nReport contents chooses 24 HOURS, AFTER PRODUCTION, NIGHT SHIFT or a combination.',
+    '检查数据 会列出缺失或异常的读数，复制前请先查看。\n报告内容 可选择 24 HOURS、AFTER PRODUCTION、NIGHT SHIFT 或组合。',
+    'Periksa data menampilkan reading yang kurang atau tidak wajar. Lihat dulu sebelum menyalin.\nIsi laporan memilih 24 HOURS, AFTER PRODUCTION, NIGHT SHIFT atau gabungannya.',
   ],
-  guideSaveBody: [
-    'Incomplete readings are allowed in drafts. A tab copy is kept immediately; account autosave waits 30 seconds idle or 120 seconds of continuous editing. Check the account save status before leaving. Save stores unfinished work as a draft and complete work as a report. Download a private draft backup for extra recovery; resolve conflicts explicitly.',
-    '草稿允许未完成读数。标签页副本立即保存，账户自动保存等待空闲 30 秒或连续编辑 120 秒。离开前检查账户保存状态。Save 将未完成内容保存为草稿，完整内容保存为报告。可下载私人草稿备份；冲突需明确选择处理。',
-    'Draft boleh belum lengkap. Salinan tab disimpan langsung; autosave akun menunggu 30 detik diam atau 120 detik edit terus. Periksa status simpan akun sebelum keluar. Save menyimpan isian belum lengkap sebagai draft, dan isian lengkap sebagai laporan. Unduh backup draft pribadi untuk pemulihan; pilih penyelesaian konflik secara jelas.',
+
+  guideReportTitle: ['Copy the report', '复制报告', 'Salin laporan'],
+  guideReportPoints: [
+    'Copy report copies the factory report text.\nCopy combined copies JRE and UNILAND together.\nCopy Excel row copies the values for the Daily Monitoring sheet; paste them into the row with the right date.',
+    '复制报告 复制工厂报告文字。\n复制合并报告 同时复制 JRE 和 UNILAND。\n复制 Excel 行 复制 Daily Monitoring 表格的数值，请粘贴到对应日期的行。',
+    'Salin laporan menyalin teks laporan pabrik.\nSalin gabungan menyalin JRE dan UNILAND sekaligus.\nSalin baris Excel menyalin nilai untuk sheet Daily Monitoring; tempel di baris dengan tanggal yang benar.',
   ],
-  guideSavePlace: [
-    'Save controls at the top; Draft backup and restore below.',
-    '顶部保存控件；下方的 Draft backup and restore。',
-    'Kontrol Save di atas; Draft backup and restore di bawah.',
+
+  guideSaveTitle: ['Saving is automatic', '自动保存', 'Penyimpanan otomatis'],
+  guideSavePoints: [
+    'Every change is saved to your account, even when readings are incomplete. The status shows Saving…, Saved, Sync pending or Offline.\nSave (Ctrl+S) checks that your account copy is up to date. It does not create another copy.\nReview sync means another device changed the same field. Open the status and choose Load saved draft or Keep this draft.',
+    '每次更改都会保存到您的账户，读数不完整也会保存。状态显示 正在保存…、已保存、等待同步 或 离线。\n保存（Ctrl+S）会确认账户中的副本是最新的，不会另外创建副本。\n检查同步 表示另一台设备更改了同一字段。打开状态菜单，选择 载入已保存草稿 或 保留此草稿。',
+    'Setiap perubahan tersimpan ke akun, walaupun reading belum lengkap. Statusnya Menyimpan…, Tersimpan, Menunggu sinkronisasi atau Offline.\nSimpan (Ctrl+S) memastikan salinan di akun sudah terbaru. Tidak membuat salinan baru.\nPeriksa sinkronisasi berarti perangkat lain mengubah isian yang sama. Buka status lalu pilih Muat draft tersimpan atau Gunakan draft ini.',
   ],
-  guideCopyTitle: [
-    'Choose raw readings or a finished report',
-    '选择原始读数或完整报告',
-    'Pilih reading raw atau laporan jadi',
+
+  guidePagesTitle: ['Other pages', '其他页面', 'Halaman lain'],
+  guidePagesPoints: [
+    'Smart Meter Reading shows live power and gas flow meters. It does not fill this table.\nGraphs show consumption by date from your saved readings. Historian lists saved reports.\nOpen this guide again any time with Quick guide.',
+    '智能仪表读数 显示实时电表和气体流量表，不会填写此表格。\n图表 按日期显示已保存读数的用量。历史报告 列出已保存的报告。\n随时可通过 快速指南 再次打开本指南。',
+    'Pembacaan Smart Meter menampilkan meter listrik dan aliran gas secara langsung. Halaman itu tidak mengisi tabel ini.\nGrafik menampilkan pemakaian per tanggal dari reading tersimpan. Historian berisi laporan tersimpan.\nBuka panduan ini lagi kapan saja lewat Panduan singkat.',
   ],
-  guideCopyBody: [
-    'Export Raw Table Data copies one cumulative reading column with ratios, without consumption or utilities. Results & report checks calculated usage and offers five report combinations. Complete the required periods before copying a finished report. Entries autosave to history; Save verifies the current server copy without creating another record.',
-    'Export Raw Table Data 复制一列累计读数及倍率，不含用量或公用工程。Results & report 检查计算结果，并提供五种报告组合。复制完整报告前需补齐所需时段。输入会自动保存至历史，保存按钮核实当前服务器数据，不创建额外副本。',
-    'Export Raw Table Data menyalin satu kolom reading kumulatif beserta ratio, tanpa konsumsi atau utilities. Results & report memeriksa hasil dan menyediakan lima kombinasi laporan. Lengkapi periode yang diperlukan sebelum copy laporan jadi. Isian otomatis tersimpan ke histori; Simpan memverifikasi data server tanpa membuat salinan baru.',
-  ],
-  guideCopyPlace: [
-    'Raw export below the table; Results & report beside it or below on mobile.',
-    '表格下方原始导出；Results & report 位于旁边，手机上位于下方。',
-    'Ekspor raw di bawah tabel; Results & report di sampingnya atau di bawah pada ponsel.',
-  ],
-  guideHistoryTitle: ['Reopen saved records', '查看已保存记录', 'Buka kembali laporan tersimpan'],
-  guideHistoryBody: [
-    'Historian shows reports saved to your account. Filter by factory and period type, then inspect the original saved output. Loading readings opens an editable copy using the current rules; it does not rewrite the saved output. Saving a correction creates a revision. Drafts remain separate from report history.',
-    'Historian 显示本账户保存的报告。按工厂及时段类型筛选，查看原始已存输出。加载读数会按当前规则打开可编辑副本，不会改写已存输出。保存更正会生成修订。草稿与报告历史分开。',
-    'Historian menampilkan laporan milik akunmu. Filter pabrik dan jenis periode, lalu periksa output asli tersimpan. Memuat reading membuka salinan edit dengan aturan terbaru, tanpa menulis ulang output lama. Menyimpan koreksi membuat revisi. Draft terpisah dari histori laporan.',
-  ],
-  guideHistoryPlace: [
-    'Historian in the Account panel.',
-    'Account 面板中的 Historian。',
-    'Historian di panel Account.',
-  ],
-  guideGraphsTitle: [
-    'Build graphs from saved history',
-    '用已存历史生成图表',
-    'Buat grafik dari histori tersimpan',
-  ],
-  guideGraphsBody: [
-    'Graphs uses latest account autosaves, manual-only reports and approved imported history. Incomplete periods show available values. Choose factory, period type, dates and series. Split charts as needed; every recorded period keeps its date label. Copy a high-resolution image or download PNG/SVG. Optional Y-axis bounds change the view only, never the saved values.',
-    'Graphs 使用账户最新自动保存、仅有手动版本的报告及已批准导入的历史。未完成时段显示可用值。选择工厂、时段类型、日期和系列，按需拆分图表；每个记录时段保留日期标签。可复制高清图片或下载 PNG/SVG。自定义 Y 轴只影响显示，不改变已存值。',
-    'Graphs memakai autosave akun terbaru, laporan yang hanya memiliki checkpoint manual, dan histori impor yang disetujui. Periode belum lengkap tetap menampilkan nilai yang tersedia. Pilih pabrik, jenis periode, tanggal dan seri. Pisahkan grafik sesuai kebutuhan; setiap periode tetap berlabel tanggal. Copy gambar resolusi tinggi atau unduh PNG/SVG. Batas sumbu Y hanya mengubah tampilan, bukan nilai tersimpan.',
-  ],
-  guideGraphsPlace: [
-    'Graphs in the Account panel.',
-    'Account 面板中的 Graphs。',
-    'Graphs di panel Account.',
-  ],
-  guideMockReading: ['End reading', '结束读数', 'Reading akhir'],
-  guideMockApply: ['Apply readings', '应用读数', 'Terapkan reading'],
-  guideMockSave: ['Save draft', '保存草稿', 'Simpan draft'],
-  guideMockCopy: ['Copy report', '复制报告', 'Copy laporan'],
-  guideMockOpen: ['Open report', '打开报告', 'Buka laporan'],
-  guideMockGraph: ['Copy graph', '复制图表', 'Copy grafik'],
 };

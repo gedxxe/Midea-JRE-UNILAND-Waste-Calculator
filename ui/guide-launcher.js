@@ -54,7 +54,12 @@ export function createGuideLauncher({ toast }) {
     try {
       const loaded = await load();
       if (epoch !== generation || !owner) return;
-      if (loaded.open(button)) markSeen();
+      // Hide the invitation before the tour measures the page, so the layout does not shift
+      // under it. The loading line is for screen readers only and takes no space.
+      loaded.open(button, () => {
+        status.textContent = '';
+        markSeen();
+      });
     } catch {
       if (epoch === generation && owner) toast(t('guideLoadFailed'));
     } finally {

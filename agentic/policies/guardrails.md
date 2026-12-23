@@ -35,6 +35,13 @@ These bugs reached operators more than once. Check every rule before touching au
 - Unit harnesses do not run NTP defaulting, shared-reading seeding or real keyboard date entry. Every autosave or date fix needs a browser test of the real flow (edit, switch mode, change date) on desktop and mobile, a run of the test against the production commit to show it fails there, and a run of the full autosave suites.
 - A test that seems to pass can hide a bug behind an earlier guard. When a guard is relaxed, rerun the whole autosave and drafts suites and read any newly passing or newly failing conflict test.
 
+## Quick guide and overlays (lessons from 2026-12-22)
+
+- The Quick guide points at real controls (`GUIDE_STEPS` in `ui/guide.js`). When a control is renamed, moved or removed, update the step's selectors and its text in all three languages in the same PR; `tests/browser/guide.spec.js` fails otherwise. Never describe a control the interface no longer has.
+- A route change closes every open `<dialog>` (`ui/navigation.js`). Anything opened while leaving a page view must wait until the route is back on the report.
+- `workspace.css` styles every signed-in dialog (white surface, radius, shadow) with selector weight (0,1,2). A full-screen or transparent dialog needs an id selector to override it.
+- Check overlays visually with real screenshots on desktop and phone; a passing assertion did not show the first version's white, empty highlight.
+
 ## Git
 
 - No force push, no amend or rebase of pushed commits, no rewriting main, no deleting release branches, no replacing tags.
