@@ -1141,3 +1141,30 @@ test('revisiting a populated date loads stored readings before autosave and pres
   expect(writes.at(-1).periodVersions['JRE:daily:2026-10-29:2026-10-30']).toBe(8);
   await expect(page.locator('#save-draft')).toHaveCount(0);
 });
+
+test('opening a record with blank cells keeps the same readings of the shift', async ({ page }) => {
+  const initial = dailyWorkspace(createDraft('JRE', '2026-10-01', '2026-10-02'));
+  const shift = createWorkingHoursDraft('JRE', '2026-10-06');
+  shift.rows[0].start[0] = '110';
+  initial.workingHours.JRE = shift;
+  const state = await setup(page, { workspace: initial });
+  const record = createDraft('JRE', '2026-10-05', '2026-10-06');
+  record.rows[0].start[0] = '100';
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  state.documents.clear();
+  state.documents.set(periodKey(record), {
+    id: '0d8ed4b6-5c2b-4f18-b91e-c051dfca530e',
+    snapshot: reportSnapshot(record, { allowPartial: true }),
+    checkpoints: [],
+  });
+  await page.locator('#open-history').click();
+  await page.locator('#history-list button').first().click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#use-history').click();
+  await expect(cell(page)).toHaveValue('100');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  expect(state.workspace.workingHours.JRE.rows[0].start[0]).toBe('110');
+  await expect(cell(page, 0, 'end')).toHaveValue('110');
+});

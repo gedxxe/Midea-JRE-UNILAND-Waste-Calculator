@@ -85,7 +85,7 @@ function provenance(target, source, lookup) {
     ];
   }
 }
-function valueAt(draft, field, side) {
+export function valueAt(draft, field, side) {
   return field.index === undefined
     ? draft.rows[field.ri][side][field.mi]
     : draft.additionalReadings?.[field.index]?.[side] || '';
