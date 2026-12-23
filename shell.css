@@ -1,6 +1,6 @@
 /* Application shell, requested 2026-12-08: a proportionate brand bar, a sticky tab bar and
    full-width pages instead of floating windows. Loaded last; signed-in workspace only.
-   The sign-in screen keeps its own header styles in logo.css. */
+   The sign-in screen keeps its own header styles in signin.css. */
 
 body:not(.login-page) #application-surface {
   /* Aligns the header with the page content (.workspace: max 1440 px, 28/20/14 px padding). */

@@ -77,7 +77,7 @@ Root modules hold logic that the browser and, for many of them, the server use. 
 - `migrations/`: numbered SQL with stored checksums. Add a file, never edit one.
 - `scripts/`: build, checks, local server, database and device tools. `assets.mjs` lists every public and runtime file.
 - `tests/`: unit tests; `browser/` Playwright; `integration/` PostgreSQL; `fixtures/` synthetic data.
-- CSS: `style.css`, `workspace.css`, `shell.css` signed-in pages; `welcome.css`, `effects.css`; `iot.css`, `guide.css`, `meter-config-editor.css`.
+- CSS: `style.css`, `workspace.css`, `shell.css` signed-in pages; `panels.css` sync panels and confirmation; `signin.css` welcome, sign-in, glass, buttons and digits; `iot.css`, `guide.css`, `meter-config-editor.css`.
 - `docs/` product documents; `agentic/` process of the AI team.
 
 Data path: the table changes the draft in `app.js`; `engine.js` calculates; `ui/drafts.js` saves; `server/drafts.js` checks owner and version and stores; graphs and Historian read stored data. Device messages go to `/api/iot-ingest` and tables of their own, never into drafts or reports (`D1`).

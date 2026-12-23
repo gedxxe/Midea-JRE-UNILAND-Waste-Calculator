@@ -61,7 +61,7 @@ Meter nodes and Gateways use a separate path with separate tables. Their reading
 - **Welcome and sign-in:** `welcome`, `welcome-tech`, `welcome-ascii`, `welcome-magnet`, `signin-specular`, `glass-surface`, `dialog-motion`
 - **Motion:** `panel-effects`, `counter`
 
-Styles: `style.css` holds the shared controls, `workspace.css` the signed-in work area, `shell.css` the header and tabs, `welcome.css` welcome and sign-in, `effects.css` glass, buttons and digits. `iot.css`, `guide.css` and `meter-config-editor.css` belong to their page.
+Styles: `style.css` holds the shared controls, `workspace.css` the signed-in work area, `shell.css` the header and tabs, `panels.css` the sync panels and the confirmation window, `signin.css` welcome, sign-in, glass, buttons and digits. `iot.css`, `guide.css` and `meter-config-editor.css` belong to their page.
 
 Translations: `i18n/index.js` selects the language, `catalog.js` holds the general texts, the other files the texts of their area.
 
