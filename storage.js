@@ -543,7 +543,6 @@ export function prepareMeterDraftEdit(draft, catalog) {
   const source = meterConfigForDraft(draft, catalog.get);
   const target = catalog.resolve(draft.plantKey, `${draft.startDate}T${time}+07:00`);
   if (source.version === target.version) return { draft, changed: false };
-  if (source.version > target.version) throw Error('METER_CONFIG_CHANGED');
   return { draft: remapMeterDraft(draft, source, target), changed: true, source, target };
 }
 
