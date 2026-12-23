@@ -1,35 +1,31 @@
-import { test, expect, modernWorkspace } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockNoTime,
+  pageErrors,
+  dailyWorkspace,
+} from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 
-const user = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'guide-test',
-  role: 'operator',
-  mustChangePassword: false,
-};
+const user = testUser('guide-test');
 async function setup(page, identity = user) {
-  const state = { user: identity, writes: 0, lazy: [], errors: [] };
-  page.on('pageerror', (error) => state.errors.push(error.message));
+  const state = { user: identity, writes: 0, lazy: [], errors: pageErrors(page) };
   page.on('request', (r) => {
     if (/\/(?:guide.css|guide.js|i18n\/guide.js)$/.test(r.url())) state.lazy.push(r.url());
   });
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/auth', (r) => {
-    if (r.request().method() === 'POST' && r.request().postDataJSON().action === 'logout')
-      state.user = null;
-    return r.fulfill({ json: { available: true, user: state.user } });
+  await mockNoTime(page);
+  await mockUser(page, (body) => {
+    if (body?.action === 'logout') state.user = null;
+    return state.user;
   });
   await page.route('**/api/drafts', (r) => {
     if (r.request().method() === 'POST') state.writes++;
     return r.fulfill({
       json: {
         version: 1,
-        workspace: modernWorkspace({
-          version: 4,
-          drafts: { JRE: exampleDraft('JRE'), UNILAND: exampleDraft('UNILAND') },
-        }),
+        workspace: dailyWorkspace(exampleDraft('JRE'), exampleDraft('UNILAND')),
       },
     });
   });
@@ -379,8 +375,7 @@ test('logout/account changes close the guide and cancel a delayed open', async (
   state.user = user;
   await page.reload();
   await expect(page.locator('#open-guide')).toBeVisible();
-  let release;
-  const held = new Promise((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers();
   await page.route('**/guide.css', async (r) => {
     await held;
     await r.continue();

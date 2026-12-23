@@ -1,23 +1,25 @@
-import { test, expect, openSignIn } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockNoTime,
+  pageErrors,
+  openSignIn,
+  hideTab,
+  expectNoSidewaysScroll,
+  submitSignIn,
+} from './fixtures.js';
 import { LANGUAGE_KEY } from '../../i18n/index.js';
 
-const account = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'welcome-operator',
-  role: 'operator',
-  mustChangePassword: false,
-};
+const account = testUser('welcome-operator');
 async function setup(page, options = {}) {
   let user = options.user || null;
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/api/time', (route) =>
-    route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/auth', (route) => {
-    if (route.request().method() === 'POST')
-      user = route.request().postDataJSON().action === 'login' ? account : null;
-    return route.fulfill({ json: { available: true, user } });
+  const errors = pageErrors(page);
+  await mockNoTime(page);
+  await mockUser(page, (body) => {
+    if (body) user = body.action === 'login' ? account : null;
+    return user;
   });
   return errors;
 }
@@ -275,10 +277,7 @@ test('ASCII rendering obeys resolution, frame bounds, pause, visibility, prefere
   await still();
   await page.click('#pause-welcome');
   await active();
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  await hideTab(page);
   await still();
   await page.evaluate(() => {
     delete document.hidden;
@@ -317,9 +316,7 @@ test('ASCII lifecycle recreates Back views and stops behind login and authentica
     await active();
   }
   await openSignIn(page);
-  await page.fill('#login-username', account.username);
-  await page.fill('#login-password', 'Synthetic password for welcome');
-  await page.click('#login-submit');
+  await submitSignIn(page, account.username);
   await expect(page.locator('#report-workspace')).toBeVisible();
   await still();
   page.once('dialog', (dialog) => dialog.accept());
@@ -357,9 +354,7 @@ for (const failure of ['module', 'canvas', 'webgl'])
     } else await expect(page.locator('#energy-title')).toHaveCSS('opacity', '1');
     await expect(page.locator('#login-form')).toBeHidden();
     await openSignIn(page);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic password for welcome');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#report-workspace')).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -377,9 +372,7 @@ test('reduced motion and interrupted circle reveals leave a usable form without 
     await page.setViewportSize(size);
     for (const language of ['en', 'zh-CN', 'id']) {
       await page.selectOption('#welcome-language', language);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      await expectNoSidewaysScroll(page);
       await openSignIn(page);
       await expect(page.locator('#application-surface')).not.toHaveClass('welcome-revealing');
       await expect(page.locator('#login-username')).toBeFocused();
@@ -453,10 +446,7 @@ test('pausing before decoration finishes loading keeps the complete title visibl
   page,
 }) => {
   await setup(page);
-  let release;
-  const hold = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise: hold, resolve: release } = Promise.withResolvers();
   await page.route('**/ui/welcome-tech.js', async (route) => {
     await hold;
     await route.continue();
@@ -505,19 +495,11 @@ test('ASCII remains a single controller when both text and magnet modules fail',
 
 // welcome motion
 {
-  const account = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'motion-operator',
-    role: 'operator',
-    mustChangePassword: false,
-  };
+  const account = testUser('motion-operator');
   async function setup(page) {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
-    await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
+    const errors = pageErrors(page);
+    await mockNoTime(page);
+    await mockUser(page, null);
     return errors;
   }
   test('Back contracts the same circle, keeps both surfaces inert and preserves form values', async ({
@@ -565,11 +547,7 @@ test('ASCII remains a single controller when both text and magnet modules fail',
       await expect(page.locator('#application-surface')).toHaveClass('welcome-revealing');
       if (interruption === 'resize') await page.setViewportSize({ width: 720, height: 500 });
       else if (interruption === 'reduced') await page.emulateMedia({ reducedMotion: 'reduce' });
-      else if (interruption === 'hidden')
-        await page.evaluate(() => {
-          Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-          document.dispatchEvent(new Event('visibilitychange'));
-        });
+      else if (interruption === 'hidden') await hideTab(page);
       else
         await page.locator('#welcome-hero').evaluate((el) => {
           el.dataset.motion = 'off';
@@ -601,9 +579,7 @@ test('ASCII remains a single controller when both text and magnet modules fail',
     });
     await page.goto('/app');
     await openSignIn(page);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic test password');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#signin-transition')).toBeVisible();
     await page.locator('#back-welcome').evaluate((el) => el.click());
     await expect(page.locator('#application-surface')).toHaveAttribute('inert', '');
@@ -694,10 +670,8 @@ test('ASCII remains a single controller when both text and magnet modules fail',
 
 test.describe('welcome startup', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
-    await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
+    await mockNoTime(page);
+    await mockUser(page, null);
   });
 
   for (const [language, title] of [
@@ -798,10 +772,7 @@ test.describe('welcome startup', () => {
   test('a delayed background cannot hold the title animation or sign-in hostage', async ({
     page,
   }) => {
-    let release;
-    const held = new Promise((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers();
     await page.route('**/ui/welcome-ascii.js', async (r) => {
       await held;
       await r.continue();
@@ -821,10 +792,7 @@ test.describe('welcome startup', () => {
   test('a stalled title falls back once and a late response cannot restart the intro', async ({
     page,
   }) => {
-    let release;
-    const held = new Promise((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers();
     await page.route('**/ui/welcome-tech.js', async (r) => {
       await held;
       await r.continue();
@@ -864,34 +832,26 @@ test.describe('welcome startup', () => {
   test('late effect imports cannot reopen welcome or disturb an authenticated workspace', async ({
     page,
   }) => {
-    const user = {
-      id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-      username: 'startup-operator',
-      role: 'operator',
-      mustChangePassword: false,
-    };
+    const user = testUser('startup-operator');
     let signedIn = false,
       release;
     const held = new Promise((resolve) => {
       release = resolve;
     });
-    await page.route('**/api/auth', (r) => {
-      if (r.request().method() === 'POST') signedIn = r.request().postDataJSON().action === 'login';
-      return r.fulfill({ json: { available: true, user: signedIn ? user : null } });
+    await mockUser(page, (body) => {
+      if (body) signedIn = body.action === 'login';
+      return signedIn ? user : null;
     });
     for (const name of ['welcome-tech', 'welcome-ascii'])
       await page.route('**/ui/' + name + '.js', async (r) => {
         await held;
         await r.continue();
       });
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    const errors = pageErrors(page);
     try {
       await page.goto('/app');
       await openSignIn(page);
-      await page.fill('#login-username', user.username);
-      await page.fill('#login-password', 'Synthetic startup password');
-      await page.click('#login-submit');
+      await submitSignIn(page, user.username);
       await expect(page.locator('#report-workspace')).toBeVisible();
       release();
       await page.evaluate(() =>
@@ -919,16 +879,9 @@ test.describe('welcome startup', () => {
 });
 
 test.describe('signin effects', () => {
-  const account = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'test-operator',
-    role: 'operator',
-    mustChangePassword: false,
-  };
+  const account = testUser('test-operator');
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/time', (route) =>
-      route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
+    await mockNoTime(page);
   });
 
   test('a right-hand glass form and greeting adapt to narrow screens in three languages', async ({
@@ -937,9 +890,7 @@ test.describe('signin effects', () => {
     await page.addInitScript(() => {
       Math.random = () => 0;
     });
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({ json: { available: true, user: null } }),
-    );
+    await mockUser(page, null);
     await page.goto('/');
     await openSignIn(page);
     await expect(page.locator('#energy-title')).toBeHidden();
@@ -962,9 +913,7 @@ test.describe('signin effects', () => {
           expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThanOrEqual(2);
         }
         await expect(page.locator('#signin-greeting-label')).toHaveAccessibleName(/👋/);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
+        await expectNoSidewaysScroll(page);
         await page.locator('#login-username').focus();
         await page.keyboard.press('Tab');
         await expect(page.locator('#login-password')).toBeFocused();
@@ -991,12 +940,9 @@ test.describe('signin effects', () => {
   test('blocked greeting storage, unavailable segmentation and a failed font leave readable native sign-in', async ({
     page,
   }) => {
-    const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    const errors = pageErrors(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({ json: { available: true, user: null } }),
-    );
+    await mockUser(page, null);
     await page.route('**/asset/fonts/**', (route) => route.abort());
     await page.addInitScript(() => {
       const read = Storage.prototype.getItem,
@@ -1031,9 +977,7 @@ test.describe('signin effects', () => {
   test('greetings stay stable while typing and navigating, change on refresh, and stop motion immediately', async ({
     page,
   }) => {
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({ json: { available: true, user: null } }),
-    );
+    await mockUser(page, null);
     await page.addInitScript(() => {
       Math.random = () => 0;
     });
@@ -1077,8 +1021,7 @@ test.describe('signin effects', () => {
   test('lattice follows a pending request, clears on failure and fades into the authenticated workspace', async ({
     page,
   }) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    const errors = pageErrors(page);
     let respond,
       calls = 0;
     await page.route('**/api/auth', async (route) => {
@@ -1092,9 +1035,7 @@ test.describe('signin effects', () => {
     });
     await page.goto('/');
     await openSignIn(page);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic test password');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#signin-transition')).toBeVisible();
     await expect(page.locator('.lattice-loader')).toHaveAttribute('data-status', 'working');
     await expect(page.locator('#report-workspace')).toBeHidden();
@@ -1123,18 +1064,13 @@ test.describe('signin effects', () => {
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     let user = null;
-    await page.route('**/api/auth', (route) => {
-      if (route.request().method() === 'POST') {
-        const action = route.request().postDataJSON().action;
-        user = { ...account, mustChangePassword: action === 'login' };
-      }
-      return route.fulfill({ json: { available: true, user } });
+    await mockUser(page, (body) => {
+      if (body) user = { ...account, mustChangePassword: body.action === 'login' };
+      return user;
     });
     await page.goto('/');
     await openSignIn(page);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic test password');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#password-required')).toBeVisible();
     await expect(page.locator('#report-workspace')).toBeHidden();
     await expect(page.locator('#signin-transition')).toBeHidden();
@@ -1146,11 +1082,8 @@ test.describe('signin effects', () => {
   test('lost WebGL context leaves a dark static fallback, and Back creates a fresh background', async ({
     page,
   }) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({ json: { available: true, user: null } }),
-    );
+    const errors = pageErrors(page);
+    await mockUser(page, null);
     await page.goto('/');
     const canvas = page.locator('.energy-ascii-canvas');
     await expect(canvas).toHaveAttribute('data-ready', 'true');
@@ -1181,9 +1114,7 @@ test.describe('signin effects', () => {
     });
     await page.goto('/');
     await openSignIn(page);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic test password');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#signin-transition')).toBeVisible();
     await page.click('#back-welcome');
     await expect(page.locator('#signin-transition')).toBeHidden();
@@ -1196,8 +1127,7 @@ test.describe('signin effects', () => {
   });
 
   test('missing loader markup cannot prevent native authentication', async ({ page }) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    const errors = pageErrors(page);
     await page.addInitScript(() => {
       const observer = new MutationObserver(() => {
         const overlay = document.getElementById('signin-transition');
@@ -1209,44 +1139,30 @@ test.describe('signin effects', () => {
       observer.observe(document, { childList: true, subtree: true });
     });
     let user = null;
-    await page.route('**/api/auth', (route) => {
-      if (route.request().method() === 'POST') user = account;
-      return route.fulfill({ json: { available: true, user } });
+    await mockUser(page, (body) => {
+      if (body) user = account;
+      return user;
     });
     await page.goto('/');
     await openSignIn(page);
     await expect(page.locator('#signin-transition')).toHaveCount(0);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic test password');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#report-workspace')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });
 
 test.describe('glass surface', () => {
-  const account = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'glass-operator',
-    role: 'operator',
-    mustChangePassword: false,
-  };
+  const account = testUser('glass-operator');
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: { available: true, user: r.request().method() === 'POST' ? account : null },
-      }),
-    );
+    await mockNoTime(page);
+    await mockUser(page, (body) => (body ? account : null));
   });
 
   test('glass template has icon-only close, reversible native motion and bounded resource lifetime', async ({
     page,
   }, info) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    const errors = pageErrors(page);
     await page.addInitScript(() => {
       window.glassUrls = new Set();
       window.cspViolations = [];
@@ -1330,8 +1246,7 @@ test.describe('glass surface', () => {
   });
 
   test('missing optional glass keeps native templates and sign-in usable', async ({ page }) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    const errors = pageErrors(page);
     await page.route('**/ui/glass-surface.js', (r) => r.abort('failed'));
     await page.goto('/');
     await page.locator('#welcome-hero [data-open-raw-template]').click();
@@ -1344,9 +1259,7 @@ test.describe('glass surface', () => {
     await expect(dialog).toBeHidden();
     await openSignIn(page);
     await expect(page.locator('.account-card')).toHaveClass(/energy-glass/);
-    await page.fill('#login-username', account.username);
-    await page.fill('#login-password', 'Synthetic test password');
-    await page.click('#login-submit');
+    await submitSignIn(page, account.username);
     await expect(page.locator('#report-workspace')).toBeVisible();
     await expect(page.locator('.account-card')).not.toHaveClass(/energy-glass/);
     expect(errors).toEqual([]);
@@ -1398,8 +1311,6 @@ test.describe('glass surface', () => {
       viewport = page.viewportSize();
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    await expectNoSidewaysScroll(page);
   });
 });

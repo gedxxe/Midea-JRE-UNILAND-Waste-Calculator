@@ -1,4 +1,18 @@
-import { test, expect, modernWorkspace } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockNoTime,
+  mockDrafts,
+  pageErrors,
+  cell,
+  modernWorkspace,
+  periodWorkspace,
+  clipboardText,
+  importText,
+} from './fixtures.js';
 import { reportPeriods } from '../fixtures/report-periods.mjs';
 import {
   layout2Draft,
@@ -16,19 +30,12 @@ import { periodKey, workspaceDrafts, sameWorkspace } from '../../storage.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import { observationTime } from '../../reading-period.js';
 
-const cell = (page, row, side = 'start', meter = 0) =>
-  page.locator(`.meter-input[data-row="${row}"][data-side="${side}"][data-meter="${meter}"]`);
 async function setup(page, legacy = false, date = '2026-09-16') {
   const j = reportPeriods('JRE', date),
     u = reportPeriods('UNILAND', date);
   const state = {
     version: 1,
-    workspace: {
-      version: 4,
-      drafts: { JRE: j[0], UNILAND: u[0] },
-      workingHours: { JRE: j[1], UNILAND: u[1] },
-      nightShifts: { JRE: j[2], UNILAND: u[2] },
-    },
+    workspace: periodWorkspace(j, u),
   };
   if (legacy)
     for (const collection of ['drafts', 'workingHours', 'nightShifts'])
@@ -41,49 +48,10 @@ async function setup(page, legacy = false, date = '2026-09-16') {
               ? layout3JreDraft
               : layout2Draft
       )(state.workspace[collection].JRE);
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
-  });
-  await page.route('**/api/auth', (r) =>
-    r.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'jre-meter-test',
-          role: 'operator',
-          mustChangePassword: false,
-        },
-      },
-    }),
-  );
-  await page.route('**/api/time', (r) =>
-    r.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 8, 16, 10),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        stratum: 2,
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-      },
-    }),
-  );
-  await page.route('**/api/drafts', (r) => {
-    if (r.request().method() === 'POST') {
-      state.workspace = r.request().postDataJSON().workspace;
-      state.version++;
-    }
-    return r.fulfill({
-      json: {
-        workspace: modernWorkspace(state.workspace),
-        version: state.version,
-        updated_at: '2026-09-16T10:00:00Z',
-      },
-    });
-  });
+  const errors = pageErrors(page, { console: true });
+  await mockUser(page, testUser('jre-meter-test'));
+  await mockTime(page, Date.UTC(2026, 8, 16, 10));
+  await mockDrafts(page, state, { view: modernWorkspace, updated_at: '2026-09-16T10:00:00Z' });
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   return { state, errors };
@@ -110,10 +78,7 @@ test('new Outdoor slot shares the evening baseline, saves incomplete input and k
   await cell(page, 2, 'end', 2).fill('0010.250002');
   await expect(page.locator('[data-meter-usage="2-2"] strong')).toHaveText('5.00 kWh');
   const old = layout6JreDraft(state.workspace.nightShifts.JRE);
-  await page.locator('#open-import').click();
-  await page.locator('#import-side').selectOption('end');
-  await page.locator('#import-text').fill(legacyText(old, 'end'));
-  await page.locator('#apply-import').click();
+  await importText(page, legacyText(old, 'end'));
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expect(cell(page, 2, 'end', 2)).toHaveValue('0010.250002');
   await page.keyboard.press('Control+s');
@@ -276,10 +241,7 @@ test('layout 4 adds a blank direct Forklift meter and shares only exact observat
   await page.locator('#reading-mode').selectOption('daily');
   const old = layout4JreDraft(reportPeriods()[0]);
   const apply = async () => {
-    await page.locator('#open-import').click();
-    await page.locator('#import-side').selectOption('end');
-    await page.locator('#import-text').fill(legacyText(old, 'end'));
-    await page.locator('#apply-import').click();
+    await importText(page, legacyText(old, 'end'));
     await expect(page.locator('#import-dialog')).toBeHidden();
   };
   await apply();
@@ -354,10 +316,7 @@ test('legacy imports preserve only matching-date Vacuum Box and Repair readings 
   const old = layout2Draft(reportPeriods()[0]);
   old.rows[4].end[0] = '1011';
   const apply = async (side, text) => {
-    await page.locator('#open-import').click();
-    await page.locator('#import-side').selectOption(side);
-    await page.locator('#import-text').fill(text);
-    await page.locator('#apply-import').click();
+    await importText(page, text, side);
     await expect(page.locator('#import-dialog')).toBeHidden();
   };
   for (const side of ['start', 'end']) {
@@ -484,10 +443,7 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
   await expect(cell(page, 15, 'end', 2)).toHaveValue('2000');
   const old = layout3JreDraft(reportPeriods()[0]);
   const apply = async () => {
-    await page.locator('#open-import').click();
-    await page.locator('#import-side').selectOption('end');
-    await page.locator('#import-text').fill(legacyText(old, 'end'));
-    await page.locator('#apply-import').click();
+    await importText(page, legacyText(old, 'end'));
     await expect(page.locator('#import-dialog')).toBeHidden();
   };
   await apply();
@@ -502,8 +458,6 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
 
 // jre warehouse
 {
-  const cell = (page, side) =>
-    page.locator('.meter-input[data-row="31"][data-side="' + side + '"][data-meter="0"]');
   async function setup(page, date, legacy = false) {
     const j = reportPeriods('JRE', date),
       u = reportPeriods('UNILAND', date);
@@ -513,47 +467,15 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
     });
     const state = {
       version: 1,
-      workspace: {
-        version: 4,
-        drafts: { JRE: j[0], UNILAND: u[0] },
-        workingHours: { JRE: j[1], UNILAND: u[1] },
-        nightShifts: { JRE: j[2], UNILAND: u[2] },
-      },
+      workspace: periodWorkspace(j, u),
     };
     if (legacy)
       for (const key of ['drafts', 'workingHours', 'nightShifts'])
         state.workspace[key].JRE = layout5JreDraft(state.workspace[key].JRE);
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'warehouse-test',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
-    );
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
-    await page.route('**/api/drafts', (r) => {
-      if (r.request().method() === 'POST') {
-        state.workspace = r.request().postDataJSON().workspace;
-        state.version++;
-      }
-      return r.fulfill({
-        json: {
-          workspace: modernWorkspace(state.workspace),
-          version: state.version,
-          updated_at: '2026-10-25T12:00:00Z',
-        },
-      });
-    });
+    const errors = pageErrors(page);
+    await mockUser(page, testUser('warehouse-test'));
+    await mockNoTime(page);
+    await mockDrafts(page, state, { view: modernWorkspace, updated_at: '2026-10-25T12:00:00Z' });
     await page.goto('/');
     await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
     return { state, errors };
@@ -578,9 +500,9 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
         const text = await page.locator('#report-preview').inputValue();
         expect(text).toContain('32. Warehouse Lighting: ' + usage + ' kWh');
         expect(text).toContain('26. Warehouse Area: ' + net + ' kWh');
-        await cell(page, 'end').scrollIntoViewIfNeeded();
-        const a = await cell(page, 'start').boundingBox(),
-          b = await cell(page, 'end').boundingBox();
+        await cell(page, 31, 'end').scrollIntoViewIfNeeded();
+        const a = await cell(page, 31, 'start').boundingBox(),
+          b = await cell(page, 31, 'end').boundingBox();
         expect(Math.abs(a.y - b.y)).toBeLessThan(2);
       }
     }
@@ -593,7 +515,7 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
       /32\. Warehouse Lighting: 12 \(Ratio 40\)$/,
     );
     await page.locator('[data-close-dialog="raw-export-dialog"]').click();
-    await cell(page, 'end').fill('');
+    await cell(page, 31, 'end').fill('');
     await expect(page.locator('#copy-report')).toBeDisabled();
     await expect(page.locator('tr[data-row="25"] .energy > span')).toHaveText('-');
     await page.keyboard.press('Control+s');
@@ -602,7 +524,7 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
     expect(state.workspace.drafts.JRE.rows[31].end).toEqual(['']);
     await page.reload();
     await page.locator('#search-meter').fill('Warehouse');
-    await expect(cell(page, 'end')).toHaveValue('');
+    await expect(cell(page, 31, 'end')).toHaveValue('');
     expect(errors).toEqual([]);
   });
   test('layout5 boundary report remains zero, keeps the real Oct25 reading and carries it forward', async ({
@@ -610,23 +532,23 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
   }) => {
     const { errors } = await setup(page, '2026-10-24', true);
     await page.locator('#search-meter').fill('Warehouse');
-    await expect(cell(page, 'start')).toHaveValue('0');
-    await expect(cell(page, 'end')).toHaveValue('');
+    await expect(cell(page, 31, 'start')).toHaveValue('0');
+    await expect(cell(page, 31, 'end')).toHaveValue('');
     await expect(page.locator('tr[data-row="31"] .energy > span')).toHaveText('0');
     await expect(page.locator('tr[data-row="25"] .energy > span')).toHaveText('400.00');
-    await cell(page, 'end').fill('10');
+    await cell(page, 31, 'end').fill('10');
     await expect(page.locator('#report-preview')).toHaveValue(/32\. Warehouse Lighting: 0 kWh/);
     await page.locator('#start-date').fill('2026-10-25');
     await page.locator('#end-date').fill('2026-10-26');
-    await expect(cell(page, 'start')).toHaveValue('10');
-    await expect(cell(page, 'end')).toHaveValue('');
+    await expect(cell(page, 31, 'start')).toHaveValue('10');
+    await expect(cell(page, 31, 'end')).toHaveValue('');
     await expect(page.locator('tr[data-row="31"] .energy > span')).toHaveText('-');
     await page.keyboard.press('Control+s');
     await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
     await page.reload();
     await page.locator('#search-meter').fill('Warehouse');
-    await expect(cell(page, 'start')).toHaveValue('10');
-    await expect(cell(page, 'end')).toHaveValue('');
+    await expect(cell(page, 31, 'start')).toHaveValue('10');
+    await expect(cell(page, 31, 'end')).toHaveValue('');
     expect(errors).toEqual([]);
   });
 }
@@ -634,8 +556,7 @@ test('layout 3 Piping upgrades with a blank third meter and old imports preserve
 test('UNILAND legacy draft keeps equipment identities, manual utilities and water during upgrade', async ({
   page,
 }, info) => {
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  const errors = pageErrors(page);
   const old = exampleDraft('UNILAND');
   delete old.meterLayout;
   old.rows = PLANT_SCHEMAS.UNILAND.rows
@@ -646,31 +567,13 @@ test('UNILAND legacy draft keeps equipment identities, manual utilities and wate
   old.utilities[1].value = '12.5';
   old.utilities[4].value = '25.5';
   old.utilities[6].value = '3.5';
-  let workspace = { version: 4, drafts: { JRE: exampleDraft('JRE'), UNILAND: old } },
-    version = 1;
-  await page.route('**/api/auth', (route) =>
-    route.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'test-operator',
-          role: 'operator',
-          mustChangePassword: false,
-        },
-      },
-    }),
-  );
-  await page.route('**/api/time', (route) =>
-    route.fulfill({ status: 503, json: { error: 'NTP_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/drafts', (route) => {
-    if (route.request().method() === 'POST') {
-      workspace = route.request().postDataJSON().workspace;
-      version++;
-    }
-    return route.fulfill({ json: { workspace, version } });
-  });
+  const state = {
+    version: 1,
+    workspace: { version: 4, drafts: { JRE: exampleDraft('JRE'), UNILAND: old } },
+  };
+  await mockUser(page, testUser('test-operator'));
+  await mockNoTime(page);
+  await mockDrafts(page, state);
   await page.goto('/');
   await page.locator('[data-plant="UNILAND"]').click();
   await expect(page.locator('.meter-input')).toHaveCount(96);
@@ -700,31 +603,16 @@ test('UNILAND legacy draft keeps equipment identities, manual utilities and wate
   await page.locator('#search-meter').fill('Piping');
   await page.locator('.meter-input[data-row="12"]').first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('uniland-piping.png') });
-  expect(workspace.drafts.UNILAND.meterLayout).toBe(4);
+  expect(state.workspace.drafts.UNILAND.meterLayout).toBe(4);
   expect(errors).toEqual([]);
 });
 
 test('JRE additional readings persist, follow dates and add only report notes across languages', async ({
   page,
 }, info) => {
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/api/time', (route) =>
-    route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/auth', (route) =>
-    route.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'test-operator',
-          role: 'operator',
-          mustChangePassword: false,
-        },
-      },
-    }),
-  );
+  const errors = pageErrors(page);
+  await mockNoTime(page);
+  await mockUser(page, testUser('test-operator'));
   await page.goto('/');
   await expect(page.locator('#report-workspace')).toBeVisible();
   await page.locator('[data-plant="UNILAND"]').click();
@@ -774,11 +662,7 @@ for (const plant of ['JRE', 'UNILAND'])
   test(
     plant + ' stock increase stays visible, copyable and saveable across languages and reload',
     async ({ page, context }, info) => {
-      const errors = [];
-      page.on('pageerror', (e) => errors.push(e.message));
-      page.on('console', (m) => {
-        if (m.type() === 'error') errors.push(m.text());
-      });
+      const errors = pageErrors(page, { console: true });
       const point = (reading) => ({ reading, temperature: '' });
       const draft = exampleDraft(plant);
       draft.gas.entries[2] = {
@@ -792,31 +676,8 @@ for (const plant of ['JRE', 'UNILAND'])
         version: 4,
         drafts: { JRE: exampleDraft('JRE'), UNILAND: exampleDraft('UNILAND'), [plant]: draft },
       };
-      await page.route('**/api/auth', (r) =>
-        r.fulfill({
-          json: {
-            available: true,
-            user: {
-              id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-              username: 'gas-test',
-              role: 'operator',
-              mustChangePassword: false,
-            },
-          },
-        }),
-      );
-      await page.route('**/api/time', (r) =>
-        r.fulfill({
-          json: {
-            unixMs: Date.UTC(2026, 8, 16, 1),
-            source: 'time.cloudflare.com',
-            protocol: 'NTP',
-            stratum: 2,
-            sampleAgeMs: 0,
-            uncertaintyMs: 5,
-          },
-        }),
-      );
+      await mockUser(page, testUser('gas-test'));
+      await mockTime(page, Date.UTC(2026, 8, 16, 1));
       let version = 1,
         reads = 0;
       await page.route('**/api/drafts', (r) => {
@@ -846,13 +707,7 @@ for (const plant of ['JRE', 'UNILAND'])
       await expect(page.locator('#report-preview')).toHaveValue(expected);
       await expect(page.locator('#copy-report')).toBeEnabled();
       await page.locator('#copy-report').click();
-      await expect
-        .poll(() =>
-          page.evaluate(async () =>
-            (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'),
-          ),
-        )
-        .toBe(expected);
+      await expect.poll(() => clipboardText(page)).toBe(expected);
       for (const [lang, label] of [
         ['zh-CN', '测得库存增加'],
         ['id', 'Kenaikan stok terukur'],
@@ -957,22 +812,8 @@ async function setupR32(
       revision: 1,
     }));
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/api/auth', (r) =>
-    r.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'r32-test',
-          role: 'operator',
-          mustChangePassword: false,
-        },
-      },
-    }),
-  );
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
+  await mockUser(page, testUser('r32-test'));
+  await mockNoTime(page);
   await page.route('**/api/drafts*', (r) => {
     const key = new URL(r.request().url()).searchParams.get('period');
     if (key)

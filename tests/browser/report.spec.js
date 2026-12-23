@@ -1,13 +1,22 @@
 import { unilandInput } from '../fixtures/uniland-input.mjs';
 import { exportRawReading } from '../../raw-export.js';
-import { test, expect } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockDrafts,
+  cell,
+  clipboardText,
+  expectNoSidewaysScroll,
+  importText,
+} from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 import { createDraft, calculateDraft, generateFullIndonesiaReport } from '../../engine.js';
 import { legacyDraft, legacyText } from '../fixtures/legacy-layout.mjs';
 import { PLANT_SCHEMAS } from '../../schema.js';
 
-const cell = (page, row = 0, side = 'start', meter = 0) =>
-  page.locator(`.meter-input[data-row="${row}"][data-side="${side}"][data-meter="${meter}"]`);
 const errors = new WeakMap();
 test.beforeEach(async ({ page }) => {
   errors.set(page, []);
@@ -16,31 +25,8 @@ test.beforeEach(async ({ page }) => {
     if (message.type() === 'error' && !message.text().includes('503'))
       errors.get(page).push(message.text());
   });
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 8, 22, 1, 0),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 3,
-      },
-    }),
-  );
-  await page.route('**/api/auth', (route) =>
-    route.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'test-operator',
-          role: 'operator',
-          mustChangePassword: false,
-        },
-      },
-    }),
-  );
+  await mockTime(page, Date.UTC(2026, 8, 22, 1, 0));
+  await mockUser(page, testUser('test-operator'));
   await page.goto('/');
   await expect(page.locator('#clock-status')).toHaveText('NTP synchronized');
 });
@@ -127,15 +113,8 @@ test('legacy meters move once and show individual usage without hover, with unch
   page,
 }, info) => {
   const old = legacyDraft();
-  let workspace = { version: 4, drafts: { JRE: old, UNILAND: exampleDraft('UNILAND') } },
-    version = 1;
-  await page.route('**/api/drafts', (route) => {
-    if (route.request().method() === 'POST') {
-      workspace = route.request().postDataJSON().workspace;
-      version++;
-    }
-    return route.fulfill({ json: { workspace, version } });
-  });
+  const workspace = { version: 4, drafts: { JRE: old, UNILAND: exampleDraft('UNILAND') } };
+  await mockDrafts(page, { version: 1, workspace });
   await page.reload();
   await expect(cell(page, 3, 'start', 5)).toHaveValue('30.03');
   await expect(cell(page, 15, 'start', 1)).toHaveValue('20.02');
@@ -165,10 +144,7 @@ test('legacy meters move once and show individual usage without hover, with unch
   await expect(page.locator('[data-meter-usage="15-1"]')).toContainText('- kWh');
   await expect(page.locator('tr[data-row="19"] .energy > span')).toHaveText('110.00');
   await expect(page.locator('tr[data-row="15"] .energy > span')).toHaveText('-');
-  await page.locator('#open-import').click();
-  await page.locator('#import-side').selectOption('end');
-  await page.locator('#import-text').fill(legacyText(old, 'end'));
-  await page.locator('#apply-import').click();
+  await importText(page, legacyText(old, 'end'));
   await expect(page.locator('#report-preview')).toHaveValue(report);
   await page.keyboard.press('Control+s');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
@@ -273,14 +249,10 @@ test('legacy water consumption remains visible without fabricated readings and c
 }) => {
   const d = exampleDraft('JRE');
   d.utilities[4] = { value: '42.5', note: 'Existing consumption' };
-  await page.route('**/api/drafts', (r) =>
-    r.fulfill({
-      json: {
-        version: 1,
-        workspace: { version: 4, drafts: { JRE: d, UNILAND: exampleDraft('UNILAND') } },
-      },
-    }),
-  );
+  await mockDrafts(page, {
+    version: 1,
+    workspace: { version: 4, drafts: { JRE: d, UNILAND: exampleDraft('UNILAND') } },
+  });
   await page.reload();
   await expect(page.locator('#water-legacy')).toContainText('42.5 m³');
   await expect(page.locator('#water-readings')).toBeHidden();
@@ -297,18 +269,7 @@ test('latest period and manual dates move readings by date in either edit order,
   page,
 }, info) => {
   test.setTimeout(60000); // Two plants, both edit orders and reloads now await period reads.
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 9, 5, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 3,
-      },
-    }),
-  );
+  await mockTime(page, Date.UTC(2026, 9, 5, 1));
   await page.reload();
   for (const plant of ['JRE', 'UNILAND']) {
     await page.locator(`[data-plant="${plant}"]`).click();
@@ -416,14 +377,10 @@ test('gap signs match the panel, percentage and copied report across languages',
   });
   d.rows[0].end = ['1100'];
   d.rows[7].end = ['1120'];
-  await page.route('**/api/drafts', (route) =>
-    route.fulfill({
-      json: {
-        version: 1,
-        workspace: { version: 4, drafts: { JRE: d, UNILAND: exampleDraft('UNILAND') } },
-      },
-    }),
-  );
+  await mockDrafts(page, {
+    version: 1,
+    workspace: { version: 4, drafts: { JRE: d, UNILAND: exampleDraft('UNILAND') } },
+  });
   await page.reload();
   for (const [reading, sign] of [
     ['1120', '+20.00'],
@@ -439,13 +396,7 @@ test('gap signs match the panel, percentage and copied report across languages',
       expect(report).toContain(`Gap: ${sign} kWh`);
       expect(report).toContain(`Gap: ${sign}%`);
       await page.locator('#copy-report').click();
-      await expect
-        .poll(() =>
-          page.evaluate(async () =>
-            (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'),
-          ),
-        )
-        .toBe(report);
+      await expect.poll(() => clipboardText(page)).toBe(report);
       if (reading === '1120' && language === 'en') {
         await page.locator('#derived-two').scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath('positive-gap.png') });
@@ -469,9 +420,7 @@ test('an old account draft drops obsolete compressor ratio warnings and keeps ze
         'Air Compressor 1#, meter 1: input ratio 40, template ratio 1. Using the template ratio.',
     },
   ];
-  await page.route('**/api/drafts', (route) =>
-    route.fulfill({ json: { version: 1, workspace: { version: 4, drafts } } }),
-  );
+  await mockDrafts(page, { version: 1, workspace: { version: 4, drafts } });
   await page.reload();
   await expect(cell(page, 11)).toHaveValue(drafts.JRE.rows[11].start[0]);
   await expect(cell(page, 11, 'end')).toHaveValue(drafts.JRE.rows[11].start[0]);
@@ -574,11 +523,7 @@ test('combined report and Excel output match the factory engine, including date 
     generateFullIndonesiaReport(jre, uniland),
   );
   await page.locator('#copy-report').click();
-  await expect
-    .poll(() =>
-      page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n')),
-    )
-    .toBe(generateFullIndonesiaReport(jre, uniland));
+  await expect.poll(() => clipboardText(page)).toBe(generateFullIndonesiaReport(jre, uniland));
   await page.locator('#copy-worksheet').click();
   await expect
     .poll(() =>
@@ -681,9 +626,7 @@ test('version, attribution, public allowlist, and responsive layout are visible'
   expect((await request.get('/server/ntp.js')).status()).toBe(404);
   for (const language of ['en', 'zh-CN', 'id']) {
     await page.locator('#language-select').selectOption(language);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    await expectNoSidewaysScroll(page);
     await expect(page.locator('#language-select')).toBeVisible();
   }
   await page.screenshot({ path: testInfo.outputPath('page.png'), fullPage: true });
@@ -706,11 +649,7 @@ test('raw export copies one dated reading column independently of consumption an
     const raw = exportRawReading(draft, 'end').text;
     await expect(page.locator('#raw-export-preview')).toHaveValue(raw);
     await page.locator('#copy-raw-export').click();
-    await expect
-      .poll(() =>
-        page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n')),
-      )
-      .toBe(raw);
+    await expect.poll(() => clipboardText(page)).toBe(raw);
     if (plant === 'JRE')
       await page.screenshot({ path: testInfo.outputPath('raw-export.png'), fullPage: true });
     await page.locator('#raw-export-side').selectOption('start');
@@ -731,9 +670,7 @@ test('raw export copies one dated reading column independently of consumption an
       await page.locator('#open-raw-export').click();
       await page.locator('#raw-export-scope').selectOption('electricity');
       await expect(page.locator('#raw-export-preview')).toHaveValue(raw);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      await expectNoSidewaysScroll(page);
       await page.locator('[data-close-dialog="raw-export-dialog"]').click();
     }
   }
@@ -910,10 +847,7 @@ test('UNILAND raw import accepts triples and two labs, preserves dated Trafo and
   await page.locator('#load-example').click();
   const draft = exampleDraft('UNILAND');
   const text = unilandInput(draft, 'end');
-  await page.locator('#open-import').click();
-  await page.locator('#import-side').selectOption('end');
-  await page.locator('#import-text').fill(text);
-  await page.locator('#apply-import').click();
+  await importText(page, text);
   await expect(page.locator('#import-dialog')).not.toBeVisible();
   await expect(page.locator('#toast')).toContainText('Imported 45 readings.');
   await expect(page.locator('#toast')).toContainText('same date and time');

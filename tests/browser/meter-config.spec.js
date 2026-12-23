@@ -1,4 +1,15 @@
-import { test, expect } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockNoTime,
+  mockDrafts,
+  pageErrors,
+  cell,
+  mockCatalog,
+} from './fixtures.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../../engine.js';
 import {
   periodKey,
@@ -15,63 +26,38 @@ import {
 } from '../../server/meter-config-store.js';
 import { planPeriodAutosaves } from '../../server/period-autosaves.js';
 
+// The app reads the catalog only for an account that has canEditMeterConfig, true or false.
+const operator = (username, id) => testUser(username, { id, canEditMeterConfig: false });
+const withVersion1 = ({ resolver }) => ({
+  JRE: [resolver.get('JRE', 0), resolver.get('JRE', 1)],
+  UNILAND: [resolver.get('UNILAND', 0)],
+});
+const savedCopy = (JRE) => ({
+  version: 1,
+  workspace: restoreWorkspace(
+    JSON.stringify({
+      version: 4,
+      autosaveLayout: 1,
+      drafts: { JRE, UNILAND: createDraft('UNILAND') },
+    }),
+  ),
+});
+const builtin = createMeterConfigResolver();
+const builtinOnly = { JRE: [builtin.get('JRE', 0)], UNILAND: [builtin.get('UNILAND', 0)] };
+
 test('opening a period adopts the version in force without a dialog and keeps readings', async ({
   page,
 }) => {
   const fixture = positiveMeterConfig('JRE');
-  const user = {
-    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    username: 'synthetic-operator',
-    role: 'operator',
-    mustChangePassword: false,
-    canEditMeterConfig: false,
-  };
-  let version = 1;
-  let workspace = restoreWorkspace(
-    JSON.stringify({
-      version: 4,
-      autosaveLayout: 1,
-      drafts: {
-        JRE: createDraft('JRE', '2026-12-06', '2026-12-07'),
-        UNILAND: createDraft('UNILAND'),
-      },
-    }),
-  );
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 11, 7, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        stratum: 3,
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-      },
-    }),
-  );
-  await page.route('**/api/drafts', (route) => {
-    if (route.request().method() === 'POST') {
-      workspace = route.request().postDataJSON().workspace;
-      version++;
-    }
-    return route.fulfill({ json: { version, workspace, records: [] } });
-  });
-  await page.route('**/api/users?**', (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    const factory = params.get('factory');
-    expect(route.request().headers()['x-meter-user']).toBe(user.id);
-    const index = { enabled: true, catalog: 'test-catalog', heads: { JRE: 1, UNILAND: 0 } };
-    const versions =
-      factory === 'JRE'
-        ? [fixture.resolver.get(factory, 0), fixture.config]
-        : [fixture.resolver.get('UNILAND', 0)];
-    return route.fulfill({
-      json: factory ? { ...index, factory, versions, nextAfter: null } : index,
-      headers: { ETag: '"test-catalog"' },
-    });
+  const user = operator('synthetic-operator', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  const state = savedCopy(createDraft('JRE', '2026-12-06', '2026-12-07'));
+  const errors = pageErrors(page);
+  await mockUser(page, user);
+  await mockTime(page, Date.UTC(2026, 11, 7, 1));
+  await mockDrafts(page, state, { records: [] });
+  await mockCatalog(page, 'test-catalog', withVersion1(fixture), {
+    before: (request) => expect(request.headers()['x-meter-user']).toBe(user.id),
+    headers: { ETag: '"test-catalog"' },
   });
   const prompts = [];
   page.on('dialog', async (dialog) => {
@@ -87,13 +73,13 @@ test('opening a period adopts the version in force without a dialog and keeps re
     page.getByRole('textbox', { name: `${fixture.originalName}, meter 1, Start reading` }),
   ).toHaveCount(0);
   await expect(page.getByText(fixture.notes, { exact: true })).toBeVisible();
-  await expect.poll(() => workspace.drafts.JRE.meterConfigVersion).toBe(1);
+  await expect.poll(() => state.workspace.drafts.JRE.meterConfigVersion).toBe(1);
   await renamed.fill('123.450');
   await expect(renamed).toHaveValue('123.450');
   const added = page.getByRole('textbox', { name: `${fixture.name}, meter 1, Start reading` });
   await added.fill('11.002');
   await expect(added).toHaveValue('11.002');
-  await expect.poll(() => workspace.drafts.JRE.rows[0].start[0]).toBe('11.002');
+  await expect.poll(() => state.workspace.drafts.JRE.rows[0].start[0]).toBe('11.002');
   expect(prompts).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -102,87 +88,27 @@ test('a saved draft that predates a published version is remapped on open, keepi
   page,
 }) => {
   const fixture = positiveMeterConfig('JRE');
-  const user = {
-    id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-    username: 'synthetic-operator',
-    role: 'operator',
-    mustChangePassword: false,
-    canEditMeterConfig: false,
-  };
-  let version = 1;
+  const user = operator('synthetic-operator', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
   const stored = createDraft('JRE', '2026-12-06', '2026-12-07');
   stored.rows[2].start[0] = '123.4';
-  let workspace = restoreWorkspace(
-    JSON.stringify({
-      version: 4,
-      autosaveLayout: 1,
-      drafts: { JRE: stored, UNILAND: createDraft('UNILAND') },
-    }),
-  );
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 11, 7, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        stratum: 3,
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-      },
-    }),
-  );
-  await page.route('**/api/drafts', (route) => {
-    if (route.request().method() === 'POST') {
-      workspace = route.request().postDataJSON().workspace;
-      version++;
-    }
-    return route.fulfill({ json: { version, workspace, records: [] } });
-  });
-  await page.route('**/api/users?**', (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    const factory = params.get('factory');
-    const index = { enabled: true, catalog: 'notice-catalog', heads: { JRE: 1, UNILAND: 0 } };
-    const versions =
-      factory === 'JRE'
-        ? [fixture.resolver.get(factory, 0), fixture.config]
-        : [fixture.resolver.get('UNILAND', 0)];
-    return route.fulfill({
-      json: factory ? { ...index, factory, versions, nextAfter: null } : index,
-    });
-  });
+  const state = savedCopy(stored);
+  await mockUser(page, user);
+  await mockTime(page, Date.UTC(2026, 11, 7, 1));
+  await mockDrafts(page, state, { records: [] });
+  await mockCatalog(page, 'notice-catalog', withVersion1(fixture));
   await page.goto('/');
   await expect(page.locator('.meter-config-status')).toBeHidden();
   await expect(page.getByText(fixture.name, { exact: true }).first()).toBeVisible();
-  await expect.poll(() => workspace.drafts.JRE.meterConfigVersion).toBe(1);
-  expect(JSON.stringify(workspace.drafts.JRE.rows)).toContain('123.4');
+  await expect.poll(() => state.workspace.drafts.JRE.meterConfigVersion).toBe(1);
+  expect(JSON.stringify(state.workspace.drafts.JRE.rows)).toContain('123.4');
 });
 
 test('the reading table and totals stay hidden while the catalog loads', async ({ page }) => {
   const fixture = positiveMeterConfig('JRE');
-  const user = {
-    id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-    username: 'synthetic-operator',
-    role: 'operator',
-    mustChangePassword: false,
-    canEditMeterConfig: false,
-  };
-  let release;
-  const gate = new Promise((resolve) => (release = resolve));
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/users?**', async (route) => {
-    await gate;
-    const params = new URL(route.request().url()).searchParams;
-    const factory = params.get('factory');
-    const index = { enabled: true, catalog: 'gate-catalog', heads: { JRE: 1, UNILAND: 0 } };
-    const versions =
-      factory === 'JRE'
-        ? [fixture.resolver.get(factory, 0), fixture.config]
-        : [fixture.resolver.get('UNILAND', 0)];
-    return route.fulfill({
-      json: factory ? { ...index, factory, versions, nextAfter: null } : index,
-    });
-  });
+  const user = operator('synthetic-operator', 'ffffffff-ffff-4fff-8fff-ffffffffffff');
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  await mockUser(page, user);
+  await mockCatalog(page, 'gate-catalog', withVersion1(fixture), { before: () => gate });
   await page.goto('/');
   const status = page.locator('.meter-config-status');
   await expect(status).toBeVisible();
@@ -196,41 +122,24 @@ test('the reading table and totals stay hidden while the catalog loads', async (
 test('the power engineer loads the built editor and stylesheet only when opening it', async ({
   page,
 }) => {
-  const user = {
+  const user = testUser('power-engineer', {
     id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-    username: 'power-engineer',
     role: 'admin',
-    mustChangePassword: false,
     canEditMeterConfig: true,
-  };
+  });
   const assets = new Set([
     '/ui/meter-config-editor.js',
     '/i18n/meter-config.js',
     '/meter-config-editor.css',
   ]);
   const requests = [];
-  const errors = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (assets.has(path)) requests.push(path);
   });
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/users?**', (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    const factory = params.get('factory');
-    const index = { enabled: true, catalog: 'synthetic-editor', heads: { JRE: 0, UNILAND: 0 } };
-    return route.fulfill({
-      json: factory
-        ? {
-            ...index,
-            factory,
-            versions: [createMeterConfigResolver().get(factory, 0)],
-            nextAfter: null,
-          }
-        : index,
-    });
-  });
+  const errors = pageErrors(page);
+  await mockUser(page, user);
+  await mockCatalog(page, 'synthetic-editor', builtinOnly);
   await page.goto('/');
   await page.locator('#account-session summary').click();
   const open = page.getByRole('button', { name: 'Meter configuration' });
@@ -248,32 +157,14 @@ test('the power engineer loads the built editor and stylesheet only when opening
 test('the editor entry stays visible while a slow catalog loads and opens once it arrives', async ({
   page,
 }) => {
-  const user = {
+  const user = testUser('power-engineer', {
     id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-    username: 'power-engineer',
     role: 'admin',
-    mustChangePassword: false,
     canEditMeterConfig: true,
-  };
-  let release;
-  const gate = new Promise((resolve) => (release = resolve));
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/users?**', async (route) => {
-    await gate;
-    const params = new URL(route.request().url()).searchParams;
-    const factory = params.get('factory');
-    const index = { enabled: true, catalog: 'slow-editor', heads: { JRE: 0, UNILAND: 0 } };
-    return route.fulfill({
-      json: factory
-        ? {
-            ...index,
-            factory,
-            versions: [createMeterConfigResolver().get(factory, 0)],
-            nextAfter: null,
-          }
-        : index,
-    });
   });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  await mockUser(page, user);
+  await mockCatalog(page, 'slow-editor', builtinOnly, { before: () => gate });
   await page.goto('/');
   await page.locator('#account-session summary').click();
   const open = page.locator('#open-meter-config');
@@ -290,33 +181,23 @@ test('the editor entry stays visible while a slow catalog loads and opens once i
 });
 
 test('operators never see the editor entry', async ({ page }) => {
-  const user = {
-    id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-    username: 'operator',
-    role: 'operator',
-    mustChangePassword: false,
-    canEditMeterConfig: false,
-  };
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
+  const user = operator('operator', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+  await mockUser(page, user);
   await page.goto('/');
   await page.locator('#account-session summary').click();
   await expect(page.locator('#open-meter-config')).toBeHidden();
 });
 
 test.describe('step up confirm', () => {
-  const editor = {
+  const editor = testUser('power-engineer', {
     id: '25f00cef-87a7-4366-a915-40febce0c8fe',
-    username: 'power-engineer',
     role: 'admin',
-    mustChangePassword: false,
     canEditMeterConfig: true,
-  };
+  });
 
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({ json: { available: true, user: editor } }),
-    );
-    await page.route('**/api/time', (route) => route.fulfill({ status: 503, json: {} }));
+    await mockUser(page, editor);
+    await mockNoTime(page);
     await page.route('**/api/reports**', (route) => route.fulfill({ json: { reports: [] } }));
     await page.goto('/');
     await expect(page.locator('#report-workspace')).toBeVisible();
@@ -447,13 +328,7 @@ test.describe('a draft moved to before the start of its version', () => {
   ]);
   const V0 = border.get('JRE', 0);
   const V1 = border.get('JRE', 1);
-  const user = {
-    id: 'abababab-abab-4bab-8bab-abababababab',
-    username: 'synthetic-operator',
-    role: 'operator',
-    mustChangePassword: false,
-    canEditMeterConfig: false,
-  };
+  const user = operator('synthetic-operator', 'abababab-abab-4bab-8bab-abababababab');
   const all = (workspace) =>
     WORKSPACE_COLLECTIONS.flatMap((c) => ['JRE', 'UNILAND'].map((p) => workspace?.[c]?.[p])).filter(
       Boolean,
@@ -479,7 +354,7 @@ test.describe('a draft moved to before the start of its version', () => {
     const state = {
       version: 1,
       posts: [],
-      errors: [],
+      errors: pageErrors(page),
       periods: new Map(stored.map((d) => [periodKey(d), { version: 1, draft: d }])),
       workspace: {
         version: 4,
@@ -531,10 +406,9 @@ test.describe('a draft moved to before the start of its version', () => {
       });
       return list;
     };
-    page.on('pageerror', (error) => state.errors.push(error.message));
     page.on('dialog', (dialog) => dialog.accept());
-    await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
-    await page.route('**/api/time', (r) => r.fulfill({ status: 503, json: {} }));
+    await mockUser(page, user);
+    await mockNoTime(page);
     await page.route('**/api/drafts', async (route) => {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON();
@@ -575,24 +449,13 @@ test.describe('a draft moved to before the start of its version', () => {
         json: { key, draft: row?.draft ?? null, version: row?.version ?? 0 },
       });
     });
-    await page.route('**/api/users?**', (route) => {
-      const factory = new URL(route.request().url()).searchParams.get('factory');
-      const index = { enabled: true, catalog: 'border', heads: { JRE: 1, UNILAND: 0 } };
-      const versions =
-        factory === 'JRE'
-          ? [0, 1].map((v) => resolver.get('JRE', v))
-          : [resolver.get('UNILAND', 0)];
-      return route.fulfill({
-        json: factory ? { ...index, factory, versions, nextAfter: null } : index,
-      });
-    });
+    await mockCatalog(page, 'border', withVersion1({ resolver }));
     await page.goto('/');
     await expect(page.locator('.table-scroll')).toBeVisible();
     return state;
   }
 
-  const indoor = (page, side) =>
-    page.locator(`input[data-row="1"][data-meter="0"][data-side="${side}"]`);
+  const indoor = (page, side) => cell(page, 1, side);
   const work = (date, config, from = 2000, to = 2010) =>
     filled(createWorkingHoursDraft('JRE', date, '08:00', '17:00', config), from, to);
   const night = (date, config, from = 2010, to = 2020) =>
@@ -627,7 +490,7 @@ test.describe('a draft moved to before the start of its version', () => {
     await expect(indoor(page, 'start')).toHaveValue('77');
     // The other factory saves too.
     await page.locator('[data-plant="UNILAND"]').click();
-    await page.locator('input[data-row="0"][data-meter="0"][data-side="start"]').fill('4321');
+    await cell(page).fill('4321');
     await expect
       .poll(() => state.workspace.drafts.UNILAND.rows[0].start[0], { timeout: 12000 })
       .toBe('4321');

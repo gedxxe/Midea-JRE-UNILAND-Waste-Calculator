@@ -69,6 +69,30 @@ const ids = [];
 const names = [];
 const password = 'Test-only initial passphrase 123';
 
+const dbRows = async (sql, params) => (await db.query(sql, params)).rows;
+const dbRow = async (sql, params) => (await dbRows(sql, params))[0];
+// The latest autosaved period of an account that has one.
+const savedPeriod = async (actor) =>
+  (await dbRow('SELECT snapshot FROM meter_app.period_autosaves WHERE owner_id=$1', [actor.id]))
+    .snapshot;
+const saveDrafts = (actor, workspace, baseVersion, more = {}) =>
+  call('/api/drafts', { actor, body: { workspace, baseVersion, ...more } });
+const addDevice = (id, owner, key, { profile = 'fort', plant = 'JRE' } = {}) =>
+  db.query(
+    'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
+    [id, owner.id, plant, 'meter_1', profile, tokenHash(key)],
+  );
+const assertStatus = async (status, request) => assert.equal((await request).status, status);
+// The runtime role runs the statement and the database must refuse it with this error code.
+const assertRefused = (code, sql, params) =>
+  assert.rejects(runtime.query(sql, params), (error) => error.code === code);
+const assertWorkspaceRefused = (actor, workspace) =>
+  assertRefused(
+    '23514',
+    'UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1',
+    [actor.id, JSON.stringify(workspace)],
+  );
+
 test('JRE air flow autosaves incomplete readings in every mode and rollback writers cannot discard them', async () => {
   for (const draft of reportPeriods('JRE', '2026-11-12')) {
     const actor = await autosaveActor();
@@ -84,29 +108,15 @@ test('JRE air flow autosaves incomplete readings in every mode and rollback writ
     });
     delete initial.water;
     initial.airCompressor = { start: '0010.', end: '' };
-    const first = await call('/api/drafts', {
-      actor,
-      body: { workspace: autosaveWorkspace(initial), baseVersion: 0 },
-    });
+    const first = await saveDrafts(actor, autosaveWorkspace(initial), 0);
     assert.equal(first.status, 200);
-    const firstRow = (
-      await db.query('SELECT snapshot FROM meter_app.period_autosaves WHERE owner_id=$1', [
-        actor.id,
-      ])
-    ).rows[0].snapshot;
+    const firstRow = await savedPeriod(actor);
     assert.equal(firstRow.draft.airCompressor.start, '0010.');
     assert.equal(firstRow.complete, false);
     const workspace = autosaveWorkspace(draft);
-    const saved = await call('/api/drafts', {
-      actor,
-      body: { workspace, baseVersion: first.value.version },
-    });
+    const saved = await saveDrafts(actor, workspace, first.value.version);
     assert.equal(saved.status, 200);
-    const record = (
-      await db.query('SELECT snapshot FROM meter_app.period_autosaves WHERE owner_id=$1', [
-        actor.id,
-      ])
-    ).rows[0].snapshot;
+    const record = await savedPeriod(actor);
     assert.deepEqual(record.draft.airCompressor, draft.airCompressor);
     assert.equal(record.output.airCompressor.value, '5.000001');
     const report = await call('/api/reports', {
@@ -117,12 +127,10 @@ test('JRE air flow autosaves incomplete readings in every mode and rollback writ
     const oldCheckpoint = structuredClone(report.value.snapshot);
     oldCheckpoint.draft.meterLayout = 7;
     delete oldCheckpoint.draft.airCompressor;
-    await assert.rejects(
-      runtime.query(
-        'INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot) VALUES($1,2,$2,$3::jsonb)',
-        [report.value.id, actor.id, JSON.stringify(oldCheckpoint)],
-      ),
-      (e) => e.code === '23514',
+    await assertRefused(
+      '23514',
+      'INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot) VALUES($1,2,$2,$3::jsonb)',
+      [report.value.id, actor.id, JSON.stringify(oldCheckpoint)],
     );
     let active = (await call('/api/drafts', { actor })).value;
     const oldWorkspace = structuredClone(active.workspace);
@@ -131,41 +139,18 @@ test('JRE air flow autosaves incomplete readings in every mode and rollback writ
       delete oldWorkspace[collection].JRE.airCompressor;
       oldWorkspace[collection].JRE.utilities = oldWorkspace[collection].JRE.utilities.slice(0, 5);
     }
-    assert.equal(
-      (
-        await call('/api/drafts', {
-          actor,
-          body: { workspace: oldWorkspace, baseVersion: active.version },
-        })
-      ).status,
-      409,
-    );
-    await assert.rejects(
-      runtime.query('UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1', [
-        actor.id,
-        JSON.stringify(oldWorkspace),
-      ]),
-      (e) => e.code === '23514',
-    );
-    await assert.rejects(
-      runtime.query('UPDATE meter_app.period_autosaves SET snapshot=$2::jsonb WHERE owner_id=$1', [
-        actor.id,
-        JSON.stringify(oldCheckpoint),
-      ]),
-      (e) => e.code === '23514',
+    await assertStatus(409, saveDrafts(actor, oldWorkspace, active.version));
+    await assertWorkspaceRefused(actor, oldWorkspace);
+    await assertRefused(
+      '23514',
+      'UPDATE meter_app.period_autosaves SET snapshot=$2::jsonb WHERE owner_id=$1',
+      [actor.id, JSON.stringify(oldCheckpoint)],
     );
     draft.airCompressor.end = '';
     active = (await call('/api/drafts', { actor })).value;
-    const partial = await call('/api/drafts', {
-      actor,
-      body: { workspace: autosaveWorkspace(draft), baseVersion: active.version },
-    });
+    const partial = await saveDrafts(actor, autosaveWorkspace(draft), active.version);
     assert.equal(partial.status, 200);
-    const after = (
-      await db.query('SELECT snapshot FROM meter_app.period_autosaves WHERE owner_id=$1', [
-        actor.id,
-      ])
-    ).rows[0].snapshot;
+    const after = await savedPeriod(actor);
     assert.deepEqual(after.draft.airCompressor, { start: '0010.000001', end: '' });
     assert.equal(after.complete, false);
     assert.equal(after.output.airCompressor.ratio, '');
@@ -213,32 +198,23 @@ test('gas watch, live upserts and hourly history use restricted storage and pres
     readings: { active_energy_kwh: '1.123456' },
   };
   const powerSnapshot = async () =>
-    (
-      await db.query(
-        `SELECT to_jsonb(d) AS device, to_jsonb(r) AS reading FROM meter_app.iot_devices d
+    await dbRows(
+      `SELECT to_jsonb(d) AS device, to_jsonb(r) AS reading FROM meter_app.iot_devices d
      JOIN meter_app.iot_readings r USING(device_id) WHERE d.device_id=$1`,
-        [power],
-      )
-    ).rows;
+      [power],
+    );
   const operatorSnapshot = async () =>
-    (
-      await db.query(
-        `SELECT jsonb_build_array(
+    await dbRows(`SELECT jsonb_build_array(
        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM meter_app.working_drafts t),
        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM meter_app.period_autosaves t),
        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM meter_app.reports t)
-     ) AS snapshots`,
-      )
-    ).rows;
+     ) AS snapshots`);
   try {
     for (const [id, profile] of [
       [gas, 'gas-turbine'],
       [power, 'fort'],
     ])
-      await db.query(
-        'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
-        [id, owner.id, plant, 'meter_1', profile, tokenHash(bearer)],
-      );
+      await addDevice(id, owner, bearer, { profile, plant });
     for (const body of [gasHeartbeat(gas), gasLive(gas, hour)]) {
       const disabled = await upload(body);
       assert.equal(disabled.status, 503, body.event_type);
@@ -288,37 +264,30 @@ test('gas watch, live upserts and hourly history use restricted storage and pres
         reading: powerBeforeGas[0].reading,
       },
     ]);
-    assert.equal(
-      (await upload({ ...powerEvent, device_id: gas, meter_profile: 'gas-turbine' })).status,
+    await assertStatus(
       400,
+      upload({ ...powerEvent, device_id: gas, meter_profile: 'gas-turbine' }),
     );
     assert.equal((await watch(stranger)).status, 404);
     assert.equal((await latest(stranger)).status, 404);
     assert.equal((await watch(viewer, power)).status, 404);
     assert.equal((await call('/api/iot-watch', { body: { device_id: gas } })).status, 401);
-    assert.equal(
-      (
-        await call('/api/iot-watch', {
-          actor: viewer,
-          body: { device_id: gas },
-          headers: { Origin: 'https://other.example' },
-        })
-      ).status,
+    await assertStatus(
       403,
+      call('/api/iot-watch', {
+        actor: viewer,
+        body: { device_id: gas },
+        headers: { Origin: 'https://other.example' },
+      }),
     );
-    assert.equal(
-      (
-        await call('/api/iot-watch', {
-          actor: viewer,
-          body: { device_id: gas, live_until: 200 },
-        })
-      ).status,
+    await assertStatus(
       400,
+      call('/api/iot-watch', {
+        actor: viewer,
+        body: { device_id: gas, live_until: 200 },
+      }),
     );
-    assert.equal(
-      (await call('/api/iot-refresh', { actor: owner, body: { device_id: gas } })).status,
-      404,
-    );
+    await assertStatus(404, call('/api/iot-refresh', { actor: owner, body: { device_id: gas } }));
     const idle = await upload(gasHeartbeat(gas));
     assert.equal(idle.value.heartbeat_interval_seconds, 15);
     assert.equal(idle.value.live_until_utc, undefined);
@@ -328,15 +297,13 @@ test('gas watch, live upserts and hourly history use restricted storage and pres
     const lease = await watch();
     assert.equal(lease.status, 200);
     assert.equal(lease.value.live_interval_seconds, 2);
-    const leaseTime = (
-      await db.query(
-        `SELECT
+    const leaseTime = await dbRow(
+      `SELECT
       floor(extract(epoch FROM live_until))::int AS deadline,
       extract(epoch FROM live_until-clock_timestamp())::float AS remaining
       FROM meter_app.iot_gas_watch WHERE device_id=$1`,
-        [gas],
-      )
-    ).rows[0];
+      [gas],
+    );
     assert.equal(lease.value.live_until_utc, leaseTime.deadline);
     assert.ok(leaseTime.remaining > 43 && leaseTime.remaining <= 45);
     const watched = await upload(gasHeartbeat(gas));
@@ -384,10 +351,7 @@ test('gas watch, live upserts and hourly history use restricted storage and pres
       event_id: gasEvent.event_id,
       duplicate: true,
     });
-    assert.equal(
-      (await upload({ ...gasEvent, readings: { standard_volume_nm3: '9' } })).status,
-      409,
-    );
+    await assertStatus(409, upload({ ...gasEvent, readings: { standard_volume_nm3: '9' } }));
     for (const [time, total] of [
       ['2025-11-30T18:00:00Z', '5'],
       ['2025-11-30T19:00:00Z', '5'],
@@ -520,11 +484,8 @@ test('gas trend ingest is independent of watches and hourly history and expires 
   const wireTime = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
   const seeds = [source, otherSource];
   const lastContact = async () =>
-    (
-      await db.query('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [
-        source,
-      ])
-    ).rows[0].last_received_at;
+    (await dbRow('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [source]))
+      .last_received_at;
   const clearContact = () =>
     db.query('UPDATE meter_app.iot_devices SET last_received_at=NULL WHERE device_id=$1', [source]);
   try {
@@ -534,7 +495,7 @@ test('gas trend ingest is independent of watches and hourly history and expires 
          VALUES($1,$2,'UNILAND','meter_1','gas-turbine',$3)`,
         [id, admin.id, tokenHash(bearer)],
       );
-    const { time } = (await db.query('SELECT clock_timestamp() AS time')).rows[0];
+    const { time } = await dbRow('SELECT clock_timestamp() AS time');
     const slot = Math.floor(+time / 300000) * 300000 - 300000;
     const sample = gasTrend(source, wireTime(slot));
     const expired = gasTrend(source, wireTime(slot - 15 * 24 * 60 * 60 * 1000));
@@ -618,12 +579,10 @@ test('gas trend ingest is independent of watches and hourly history and expires 
     retry.readings.standard_flow_nm3h = '12.34';
     const conflict = await upload(retry);
     assert.deepEqual([conflict.status, conflict.value], [409, { error: 'EVENT_CONFLICT' }]);
-    const stored = (
-      await db.query(
-        'SELECT device_id,scheduled_at,readings FROM meter_app.iot_gas_trend WHERE device_id=ANY($1) ORDER BY scheduled_at',
-        [seeds],
-      )
-    ).rows;
+    const stored = await dbRows(
+      'SELECT device_id,scheduled_at,readings FROM meter_app.iot_gas_trend WHERE device_id=ANY($1) ORDER BY scheduled_at',
+      [seeds],
+    );
     assert.deepEqual(
       stored.map(({ device_id, scheduled_at }) => [device_id, +scheduled_at]),
       [
@@ -635,8 +594,7 @@ test('gas trend ingest is independent of watches and hourly history and expires 
     );
     assert.deepEqual(stored.at(-1).readings, sample.readings);
     assert.deepEqual(
-      (await db.query('SELECT event_type FROM meter_app.iot_readings WHERE device_id=$1', [source]))
-        .rows,
+      await dbRows('SELECT event_type FROM meter_app.iot_readings WHERE device_id=$1', [source]),
       [{ event_type: 'checkpoint' }],
     );
     assert.equal(
@@ -660,10 +618,7 @@ test('gas trend ingest is independent of watches and hourly history and expires 
       ]);
     }
     assert.equal((await get('trend=6', stranger)).status, 404);
-    assert.equal(
-      (await get('trend=6', operator, { Origin: 'https://external.example.com' })).status,
-      403,
-    );
+    await assertStatus(403, get('trend=6', operator, { Origin: 'https://external.example.com' }));
 
     const hourMs = 3600000;
     const currentHour = Math.floor(+time / hourMs) * hourMs;
@@ -722,10 +677,7 @@ test('IoT ingestion deduplicates atomically, isolates owners and rejects revoked
     readings: { active_energy_kwh: '123.000001' },
   };
   const headers = { 'X-Device-ID': id, Authorization: 'Bearer ' + key };
-  await db.query(
-    'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
-    [id, actor.id, 'JRE', 'meter_1', 'fort', tokenHash(key)],
-  );
+  await addDevice(id, actor, key);
   try {
     assert.equal((await call('/api/iot-ingest', { body })).status, 401);
     const results = await Promise.all([
@@ -733,18 +685,16 @@ test('IoT ingestion deduplicates atomically, isolates owners and rejects revoked
       call('/api/iot-ingest', { body, headers }),
     ]);
     assert.deepEqual(results.map((x) => x.status).sort(), [200, 201]);
-    assert.equal(
-      (
-        await call('/api/iot-ingest', {
-          body: { ...body, readings: { active_energy_kwh: '124' } },
-          headers,
-        })
-      ).status,
+    await assertStatus(
       409,
+      call('/api/iot-ingest', {
+        body: { ...body, readings: { active_energy_kwh: '124' } },
+        headers,
+      }),
     );
-    assert.equal(
-      (await call('/api/iot-ingest', { body: { ...body, meter_id: 'forged' }, headers })).status,
+    await assertStatus(
       403,
+      call('/api/iot-ingest', { body: { ...body, meter_id: 'forged' }, headers }),
     );
     assert.equal((await call('/api/iot-readings', { actor })).value.readings.length, 1);
     assert.equal(
@@ -781,43 +731,35 @@ test('authenticated heartbeats show presence without a meter reading and cannot 
   };
   const read = async () => (await call('/api/iot-readings', { actor })).value;
   const stored = async () =>
-    (await db.query('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [id]))
-      .rows[0].last_received_at;
-  await db.query(
-    'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
-    [id, actor.id, 'JRE', 'meter_1', 'fort', tokenHash(key)],
-  );
+    (await dbRow('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [id]))
+      .last_received_at;
+  await addDevice(id, actor, key);
   try {
     assert.equal((await read()).devices[0].connection_status, 'unknown');
     assert.equal((await call('/api/iot-ingest', { headers, method: 'GET' })).status, 405);
     assert.equal((await call('/api/iot-ingest', { body })).status, 401);
     assert.equal((await call('/api/iot-ingest', { body, actor })).status, 401);
-    assert.equal(
-      (
-        await call('/api/iot-ingest', {
-          body,
-          headers: { ...headers, Authorization: 'Bearer ' + 'x'.repeat(43) },
-        })
-      ).status,
+    await assertStatus(
       401,
+      call('/api/iot-ingest', {
+        body,
+        headers: { ...headers, Authorization: 'Bearer ' + 'x'.repeat(43) },
+      }),
     );
-    assert.equal(
-      (await call('/api/iot-ingest', { body: { ...body, meter_id: 'wrong' }, headers })).status,
+    await assertStatus(
       403,
+      call('/api/iot-ingest', { body: { ...body, meter_id: 'wrong' }, headers }),
     );
-    assert.equal(
-      (await call('/api/iot-ingest', { body: { ...body, meter_profile: 'wrong' }, headers }))
-        .status,
+    await assertStatus(
       403,
+      call('/api/iot-ingest', { body: { ...body, meter_profile: 'wrong' }, headers }),
     );
-    assert.equal(
-      (
-        await call('/api/iot-ingest', {
-          body: { ...body, readings: { active_energy_kwh: '0' } },
-          headers,
-        })
-      ).status,
+    await assertStatus(
       400,
+      call('/api/iot-ingest', {
+        body: { ...body, readings: { active_energy_kwh: '0' } },
+        headers,
+      }),
     );
     assert.equal(await stored(), null);
     const beat = await call('/api/iot-ingest', { body, headers });
@@ -863,14 +805,12 @@ test('authenticated heartbeats show presence without a meter reading and cannot 
     assert.deepEqual(list.devices[0].latest_reading, before);
     assert.equal(list.readings.length, 1);
     const seen = await stored();
-    assert.equal(
-      (
-        await call('/api/iot-ingest', {
-          body: { ...telemetry, readings: { active_energy_kwh: '124' } },
-          headers,
-        })
-      ).status,
+    await assertStatus(
       409,
+      call('/api/iot-ingest', {
+        body: { ...telemetry, readings: { active_energy_kwh: '124' } },
+        headers,
+      }),
     );
     assert.deepEqual(await stored(), seen);
     await db.query(
@@ -889,10 +829,10 @@ test('authenticated heartbeats show presence without a meter reading and cannot 
     assert.deepEqual(await stored(), seen);
     assert.equal(
       (
-        await db.query('SELECT count(*)::int AS n FROM meter_app.reports WHERE owner_id=$1', [
+        await dbRow('SELECT count(*)::int AS n FROM meter_app.reports WHERE owner_id=$1', [
           actor.id,
         ])
-      ).rows[0].n,
+      ).n,
       0,
     );
   } finally {
@@ -921,24 +861,19 @@ test('manual read is admin-owner-scoped, atomic and delivered by signed heartbea
   try {
     const ask = () => call('/api/iot-refresh', { actor, body: { device_id: id } });
     assert.equal((await call('/api/iot-refresh', { body: { device_id: id } })).status, 401);
-    assert.equal(
-      (
-        await call('/api/iot-refresh', {
-          actor,
-          body: { device_id: id },
-          headers: { Origin: 'https://evil.example' },
-        })
-      ).status,
+    await assertStatus(
       403,
+      call('/api/iot-refresh', {
+        actor,
+        body: { device_id: id },
+        headers: { Origin: 'https://evil.example' },
+      }),
     );
     assert.equal((await call('/api/iot-refresh', { actor, method: 'GET' })).status, 405);
-    assert.equal(
-      (await call('/api/iot-refresh', { actor: stranger, body: { device_id: id } })).status,
-      404,
-    );
-    assert.equal(
-      (await call('/api/iot-refresh', { actor, body: { device_id: id, force: true } })).status,
+    await assertStatus(404, call('/api/iot-refresh', { actor: stranger, body: { device_id: id } }));
+    await assertStatus(
       400,
+      call('/api/iot-refresh', { actor, body: { device_id: id, force: true } }),
     );
     const firstRequests = await Promise.all([ask(), ask(), ask()]);
     assert.deepEqual(firstRequests.map((r) => r.status).sort(), [202, 409, 409]);
@@ -989,9 +924,7 @@ test('manual read is admin-owner-scoped, atomic and delivered by signed heartbea
     );
     telemetry.event_id = 'manual_sample_future';
     telemetry.captured_at =
-      new Date(
-        (await db.query("SELECT clock_timestamp()+interval '60 seconds' AS stamp")).rows[0].stamp,
-      )
+      new Date((await dbRow("SELECT clock_timestamp()+interval '60 seconds' AS stamp")).stamp)
         .toISOString()
         .slice(0, 19) + 'Z';
     assert.equal((await call('/api/iot-ingest', { body: telemetry, headers })).status, 201);
@@ -1005,7 +938,7 @@ test('manual read is admin-owner-scoped, atomic and delivered by signed heartbea
     );
     telemetry.event_id = 'manual_sample_new';
     telemetry.captured_at =
-      new Date((await db.query('SELECT clock_timestamp() AS stamp')).rows[0].stamp)
+      new Date((await dbRow('SELECT clock_timestamp() AS stamp')).stamp)
         .toISOString()
         .slice(0, 19) + 'Z';
     assert.equal((await call('/api/iot-ingest', { body: telemetry, headers })).status, 201);
@@ -1046,8 +979,7 @@ test('manual read is admin-owner-scoped, atomic and delivered by signed heartbea
       );
       const captured =
         new Date(
-          (await db.query("SELECT clock_timestamp()+interval '2500 milliseconds' AS stamp")).rows[0]
-            .stamp,
+          (await dbRow("SELECT clock_timestamp()+interval '2500 milliseconds' AS stamp")).stamp,
         )
           .toISOString()
           .slice(0, 19) + 'Z';
@@ -1058,10 +990,10 @@ test('manual read is admin-owner-scoped, atomic and delivered by signed heartbea
       let waiting = false;
       for (let i = 0; i < 40; i++) {
         waiting = (
-          await db.query(
+          await dbRow(
             "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT d.* FROM meter_app.iot_devices%') AS waiting",
           )
-        ).rows[0].waiting;
+        ).waiting;
         if (waiting) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
@@ -1094,10 +1026,7 @@ test('manual refresh flag off keeps ingest and status reads working without migr
     key = randomBytes(32).toString('base64url');
   const flag = env.IOT_MANUAL_REFRESH_ENABLED;
   let renamed = false;
-  await db.query(
-    'INSERT INTO meter_app.iot_devices(device_id,owner_id,plant,meter_id,meter_profile,token_hash) VALUES($1,$2,$3,$4,$5,$6)',
-    [id, actor.id, 'JRE', 'meter_1', 'fort', tokenHash(key)],
-  );
+  await addDevice(id, actor, key);
   try {
     env.IOT_MANUAL_REFRESH_ENABLED = '0';
     await db.query(
@@ -1145,11 +1074,9 @@ test('operators see admin fleet readings and presence, but cannot mutate cards o
       'reports',
       'report_revisions',
     ])
-      result[table] = (
-        await db.query(
-          `SELECT to_jsonb(t) AS row FROM meter_app.${table} t ORDER BY to_jsonb(t)::text`,
-        )
-      ).rows;
+      result[table] = await dbRows(
+        `SELECT to_jsonb(t) AS row FROM meter_app.${table} t ORDER BY to_jsonb(t)::text`,
+      );
     return result;
   };
   try {
@@ -1177,14 +1104,12 @@ test('operators see admin fleet readings and presence, but cannot mutate cards o
         quality: 'valid',
         readings: { active_energy_kwh: '123.000001', current_a: '1.234567' },
       };
-      assert.equal(
-        (
-          await call('/api/iot-ingest', {
-            body: event,
-            headers: { 'X-Device-ID': id, Authorization: 'Bearer ' + key },
-          })
-        ).status,
+      await assertStatus(
         201,
+        call('/api/iot-ingest', {
+          body: event,
+          headers: { 'X-Device-ID': id, Authorization: 'Bearer ' + key },
+        }),
       );
     }
     const before = await snapshot();
@@ -1219,35 +1144,26 @@ test('operators see admin fleet readings and presence, but cannot mutate cards o
       (await call('/api/iot-readings?device_id=' + sources[2], { actor: viewer })).value.readings,
       [],
     );
-    assert.equal(
-      (await call('/api/iot-readings?include_archived=1', { actor: viewer })).status,
-      403,
-    );
-    assert.equal(
-      (await call('/api/iot-readings?owner_id=' + owner.id, { actor: viewer })).status,
-      400,
-    );
+    await assertStatus(403, call('/api/iot-readings?include_archived=1', { actor: viewer }));
+    await assertStatus(400, call('/api/iot-readings?owner_id=' + owner.id, { actor: viewer }));
     assert.equal((await call('/api/iot-readings')).status, 401);
     for (const action of ['create', 'update', 'delete', 'restore', 'rotate', 'revoke'])
-      assert.equal(
-        (await call('/api/iot-devices', { actor: viewer, body: { action, device_id: sources[0] } }))
-          .status,
+      await assertStatus(
         403,
+        call('/api/iot-devices', { actor: viewer, body: { action, device_id: sources[0] } }),
       );
-    assert.equal(
-      (await call('/api/iot-refresh', { actor: viewer, body: { device_id: sources[0] } })).status,
+    await assertStatus(
       403,
+      call('/api/iot-refresh', { actor: viewer, body: { device_id: sources[0] } }),
     );
     assert.deepEqual(await snapshot(), before);
     // Removal hides shared cards/history without deleting observations.
-    assert.equal(
-      (
-        await call('/api/iot-devices', {
-          actor: owner,
-          body: { action: 'delete', device_id: sources[0] },
-        })
-      ).status,
+    await assertStatus(
       200,
+      call('/api/iot-devices', {
+        actor: owner,
+        body: { action: 'delete', device_id: sources[0] },
+      }),
     );
     const removed = await call('/api/iot-readings', { actor: viewer });
     assert.ok(!removed.value.devices.some((d) => d.device_id === sources[0]));
@@ -1280,27 +1196,23 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
   const inventory = async () => {
     const result = {};
     for (const table of ['working_drafts', 'period_autosaves', 'reports'])
-      result[table] = (
-        await db.query(
-          `SELECT to_jsonb(t) AS row FROM meter_app.${table} t WHERE owner_id=$1 ORDER BY to_jsonb(t)::text`,
-          [actor.id],
-        )
-      ).rows;
-    result.revisions = (
-      await db.query(
-        'SELECT to_jsonb(v) AS row FROM meter_app.report_revisions v JOIN meter_app.reports r ON r.id=v.report_id WHERE r.owner_id=$1 ORDER BY to_jsonb(v)::text',
+      result[table] = await dbRows(
+        `SELECT to_jsonb(t) AS row FROM meter_app.${table} t WHERE owner_id=$1 ORDER BY to_jsonb(t)::text`,
         [actor.id],
-      )
-    ).rows;
+      );
+    result.revisions = await dbRows(
+      'SELECT to_jsonb(v) AS row FROM meter_app.report_revisions v JOIN meter_app.reports r ON r.id=v.report_id WHERE r.owner_id=$1 ORDER BY to_jsonb(v)::text',
+      [actor.id],
+    );
     return result;
   };
   try {
     assert.equal((await registry(body, null)).status, 401);
     assert.equal((await registry(body, operator)).status, 403);
     assert.equal((await registry(body, actor, { Origin: 'https://evil.example' })).status, 403);
-    assert.equal(
-      (await registry(body, null, { Cookie: actor.cookie, 'X-Meter-User': stranger.id })).status,
+    await assertStatus(
       409,
+      registry(body, null, { Cookie: actor.cookie, 'X-Meter-User': stranger.id }),
     );
     assert.equal((await registry({ ...body, owner_id: stranger.id })).status, 400);
     assert.equal((await registry({ ...body, endpoint: 'http://127.0.0.1/internal' })).status, 400);
@@ -1316,17 +1228,9 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
     }
     const draft = exampleDraft('JRE');
     assert.equal((await call('/api/reports', { actor, body: { draft } })).status, 201);
-    assert.equal(
-      (
-        await call('/api/drafts', {
-          actor,
-          body: {
-            workspace: { version: 4, drafts: { JRE: draft, UNILAND: createDraft('UNILAND') } },
-            baseVersion: 0,
-          },
-        })
-      ).status,
+    await assertStatus(
       200,
+      saveDrafts(actor, { version: 4, drafts: { JRE: draft, UNILAND: createDraft('UNILAND') } }, 0),
     );
     const before = await inventory();
     const created = await Promise.all([registry(body), registry(body)]);
@@ -1339,8 +1243,8 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
     assert.match(key, /^[A-Za-z0-9_-]{43}$/);
     assert.equal(created.find((r) => r.status === 201).value.device.plant, 'UNILAND');
     assert.equal(
-      (await db.query('SELECT token_hash FROM meter_app.iot_devices WHERE device_id=$1', [source]))
-        .rows[0].token_hash,
+      (await dbRow('SELECT token_hash FROM meter_app.iot_devices WHERE device_id=$1', [source]))
+        .token_hash,
       tokenHash(key),
     );
     const event = {
@@ -1365,16 +1269,14 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
         headers: { 'X-Device-ID': source, Authorization: 'Bearer ' + credential },
       });
     assert.equal((await upload(key)).status, 201);
-    assert.equal(
-      (
-        await upload(key, {
-          ...event,
-          event_id: 'backfill',
-          captured_at: '2026-11-01T01:00:00Z',
-          readings: { active_energy_kwh: '123', current_a: '0.1' },
-        })
-      ).status,
+    await assertStatus(
       201,
+      upload(key, {
+        ...event,
+        event_id: 'backfill',
+        captured_at: '2026-11-01T01:00:00Z',
+        readings: { active_energy_kwh: '123', current_a: '0.1' },
+      }),
     );
     const other = await registry({ ...body, device_id: source + '_busy' });
     assert.equal(other.status, 201);
@@ -1415,10 +1317,10 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
     assert.notEqual(replaced.value.credential, key);
     assert.equal(
       (
-        await db.query('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [
+        await dbRow('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [
           source,
         ])
-      ).rows[0].last_received_at,
+      ).last_received_at,
       null,
     );
     assert.equal((await upload(key)).status, 401);
@@ -1427,12 +1329,10 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
     assert.equal(revoked.status, 200);
     assert.equal(revoked.value.credential, undefined);
     assert.equal((await upload(replaced.value.credential)).status, 401);
-    const immutableReadings = (
-      await db.query(
-        'SELECT to_jsonb(t) AS row FROM meter_app.iot_readings t WHERE device_id=$1 ORDER BY event_id',
-        [source],
-      )
-    ).rows;
+    const immutableReadings = await dbRows(
+      'SELECT to_jsonb(t) AS row FROM meter_app.iot_readings t WHERE device_id=$1 ORDER BY event_id',
+      [source],
+    );
     for (const action of ['update', 'delete', 'restore']) {
       const payload = {
         action,
@@ -1442,21 +1342,18 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
       assert.equal((await registry(payload, stranger)).status, 404);
       assert.equal((await registry(payload, operator)).status, 403);
     }
-    assert.equal(
-      (await registry({ action: 'update', device_id: source, display_name: 'a'.repeat(81) }))
-        .status,
+    await assertStatus(
       400,
+      registry({ action: 'update', device_id: source, display_name: 'a'.repeat(81) }),
     );
-    assert.equal(
-      (
-        await registry({
-          action: 'update',
-          device_id: source,
-          display_name: 'Warehouse',
-          meter_id: 'changed',
-        })
-      ).status,
+    await assertStatus(
       400,
+      registry({
+        action: 'update',
+        device_id: source,
+        display_name: 'Warehouse',
+        meter_id: 'changed',
+      }),
     );
     const renamed = await registry({
       action: 'update',
@@ -1479,10 +1376,7 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
         (d) => d.device_id === source,
       ),
     );
-    assert.equal(
-      (await call('/api/iot-readings?include_archived=1', { actor: operator })).status,
-      403,
-    );
+    await assertStatus(403, call('/api/iot-readings?include_archived=1', { actor: operator }));
     const archived = (await call('/api/iot-readings?include_archived=1', { actor })).value;
     assert.equal(archived.connection.card_management_ready, true);
     assert.ok(archived.devices.some((d) => d.device_id === source));
@@ -1496,20 +1390,18 @@ test('diagnostic meter management enforces admin ownership, one-time keys, lates
     assert.equal(restoredKey.status, 200);
     assert.equal(
       (
-        await db.query('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [
+        await dbRow('SELECT last_received_at FROM meter_app.iot_devices WHERE device_id=$1', [
           source,
         ])
-      ).rows[0].last_received_at,
+      ).last_received_at,
       null,
     );
     assert.equal((await upload(restoredKey.value.credential)).status, 200);
     assert.deepEqual(
-      (
-        await db.query(
-          'SELECT to_jsonb(t) AS row FROM meter_app.iot_readings t WHERE device_id=$1 ORDER BY event_id',
-          [source],
-        )
-      ).rows,
+      await dbRows(
+        'SELECT to_jsonb(t) AS row FROM meter_app.iot_readings t WHERE device_id=$1 ORDER BY event_id',
+        [source],
+      ),
       immutableReadings,
     );
     assert.equal(
@@ -1573,19 +1465,17 @@ test('removed IoT cards can be deleted permanently with the password and typed i
       [id, 'evt_' + n, { readings: { active_energy_kwh: String(n) } }],
     );
   const rows = async (table, id) =>
-    (
-      await db.query(
-        `SELECT to_jsonb(t) AS row FROM meter_app.${table} t WHERE device_id=$1 ORDER BY to_jsonb(t)::text`,
-        [id],
-      )
-    ).rows;
+    await dbRows(
+      `SELECT to_jsonb(t) AS row FROM meter_app.${table} t WHERE device_id=$1 ORDER BY to_jsonb(t)::text`,
+      [id],
+    );
   const audits = async (action) =>
     (
-      await db.query(
+      await dbRow(
         'SELECT count(*)::int AS n FROM meter_app.audit_events WHERE actor_id=$1 AND action=$2',
         [actor.id, action],
       )
-    ).rows[0].n;
+    ).n;
   try {
     await db.query('DELETE FROM meter_app.rate_limits WHERE key_hash=ANY($1::text[])', [loopback]);
     assert.equal((await create(source)).status, 201);
@@ -1648,19 +1538,10 @@ test('removed IoT cards can be deleted permanently with the password and typed i
     assert.equal((await rows('iot_devices', source)).length, 1);
     // The runtime role cannot delete registry rows or readings directly.
     if (runtime !== db) {
-      await assert.rejects(
-        runtime.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [keep]),
-        (error) => error.code === '42501',
-      );
-      await assert.rejects(
-        runtime.query('DELETE FROM meter_app.iot_devices WHERE device_id=$1', [keep]),
-        (error) => error.code === '42501',
-      );
+      await assertRefused('42501', 'DELETE FROM meter_app.iot_readings WHERE device_id=$1', [keep]);
+      await assertRefused('42501', 'DELETE FROM meter_app.iot_devices WHERE device_id=$1', [keep]);
       // The function itself refuses an active card even when called directly.
-      await assert.rejects(
-        runtime.query('SELECT meter_app.iot_purge_device($1,$2)', [keep, actor.id]),
-        (error) => error.code === 'P0002',
-      );
+      await assertRefused('P0002', 'SELECT meter_app.iot_purge_device($1,$2)', [keep, actor.id]);
     }
   } finally {
     await db.query('DELETE FROM meter_app.rate_limits WHERE key_hash=ANY($1::text[])', [loopback]);
@@ -1692,19 +1573,16 @@ test('the firmware header key can be downloaded again by its owner and always ma
   const header = (owner = actor, id = source) =>
     registry({ action: 'credential', device_id: id }, owner);
   const stored = async (id) =>
-    (
-      await db.query(
-        'SELECT token_hash, token_sealed FROM meter_app.iot_devices WHERE device_id=$1',
-        [id],
-      )
-    ).rows[0];
+    await dbRow('SELECT token_hash, token_sealed FROM meter_app.iot_devices WHERE device_id=$1', [
+      id,
+    ]);
   const audits = async () =>
     (
-      await db.query(
+      await dbRow(
         "SELECT count(*)::int AS n FROM meter_app.audit_events WHERE actor_id=$1 AND action='iot.device.credential_download'",
         [actor.id],
       )
-    ).rows[0].n;
+    ).n;
   try {
     const created = await create(source);
     assert.equal(created.status, 201);
@@ -1726,10 +1604,7 @@ test('the firmware header key can be downloaded again by its owner and always ma
     for (const d of operatorView.devices) assert.equal(d.credential_stored, null);
     assert.equal((await header(operator)).status, 403);
     assert.equal((await header(stranger)).status, 404);
-    assert.equal(
-      (await registry({ action: 'credential', device_id: source, extra: 1 })).status,
-      400,
-    );
+    await assertStatus(400, registry({ action: 'credential', device_id: source, extra: 1 }));
     // Replace key: the download follows the new key, the old one is gone.
     const rotated = await registry({ action: 'rotate', device_id: source });
     assert.equal(rotated.status, 200);
@@ -1803,10 +1678,9 @@ test('pre-011 schema keeps reads and key operations available while metadata wri
       const read = await call('/api/iot-readings', { actor });
       assert.equal(read.status, 200);
       assert.equal(read.value.connection.card_management_ready, false);
-      assert.equal(
-        (await call('/api/iot-devices', { actor, body: { action: 'rotate', device_id: source } }))
-          .status,
+      await assertStatus(
         200,
+        call('/api/iot-devices', { actor, body: { action: 'rotate', device_id: source } }),
       );
       const blocked = await call('/api/iot-devices', {
         actor,
@@ -1838,10 +1712,9 @@ test('work reports persist times and private revisions separately from daily rep
     assert.equal(first.status, 201);
     assert.notEqual(first.value.id, normal.value.id);
     assert.equal((await call('/api/reports?id=' + first.value.id, { actor })).status, 404);
-    assert.equal(
-      (await call('/api/reports?id=' + first.value.id + '&kind=workingHours', { actor: admin }))
-        .status,
+    await assertStatus(
       404,
+      call('/api/reports?id=' + first.value.id + '&kind=workingHours', { actor: admin }),
     );
     assert.equal((await call('/api/reports?plant=' + plant, { actor })).value.reports.length, 1);
     const list = await call('/api/reports?kind=workingHours&plant=' + plant, { actor });
@@ -1878,21 +1751,18 @@ test('work reports persist times and private revisions separately from daily rep
         .every((k) => workGraph.value.records[0].values[k] === null),
     );
     d.utilities[0].value = 'invalid';
-    assert.equal(
-      (
-        await call('/api/reports', {
-          actor,
-          body: { id: first.value.id, baseRevision: 2, draft: d },
-        })
-      ).status,
+    await assertStatus(
       422,
+      call('/api/reports', {
+        actor,
+        body: { id: first.value.id, baseRevision: 2, draft: d },
+      }),
     );
   }
   assert.equal((await call('/api/reports?kind=unknown', { actor })).status, 400);
-  assert.equal(
-    (await call('/api/graphs?plant=JRE&start=2026-09-01&end=2026-09-30&kind=unknown', { actor }))
-      .status,
+  await assertStatus(
     400,
+    call('/api/graphs?plant=JRE&start=2026-09-01&end=2026-09-30&kind=unknown', { actor }),
   );
 });
 
@@ -1904,31 +1774,18 @@ test('expanded draft saves are replaceable and protected from old clients and ro
     workingHours: emptyWorkingHours(),
   };
   workspace.workingHours.JRE.rows[0].end[0] = '123.';
-  const saved = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const saved = await saveDrafts(actor, workspace, 0);
   assert.equal(saved.status, 200);
   const reread = (await call('/api/drafts', { actor })).value;
   assert.equal(reread.workspace.workingHours.JRE.rows[0].end[0], '123.');
   const old = { version: 4, drafts: workspace.drafts };
-  const rejected = await call('/api/drafts', {
-    actor,
-    body: { workspace: old, baseVersion: reread.version },
-  });
+  const rejected = await saveDrafts(actor, old, reread.version);
   assert.equal(rejected.status, 409);
   assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
-  await assert.rejects(
-    runtime.query('UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1', [
-      actor.id,
-      JSON.stringify(old),
-    ]),
-    (error) => error.code === '23514',
-  );
+  await assertWorkspaceRefused(actor, old);
   assert.equal((await call('/api/drafts', { actor })).value.version, reread.version);
   assert.equal((await call('/api/reports?kind=workingHours', { actor })).value.reports.length, 0);
-  assert.equal(
-    (await call('/api/drafts', { actor, body: { workspace: null, baseVersion: reread.version } }))
-      .status,
-    200,
-  );
+  await assertStatus(200, saveDrafts(actor, null, reread.version));
 });
 test('stale UNILAND clients cannot replace expanded daily or work drafts', async () => {
   const actor = await login(await seed());
@@ -1940,15 +1797,12 @@ test('stale UNILAND clients cannot replace expanded daily or work drafts', async
   const newIndex = PLANT_SCHEMAS.UNILAND.rows.findIndex((row) => row.name === 'Painting');
   workspace.drafts.UNILAND.rows[newIndex].end[0] = '123.';
   workspace.workingHours.UNILAND.rows[newIndex].start[0] = '45,00';
-  const saved = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const saved = await saveDrafts(actor, workspace, 0);
   assert.equal(saved.status, 200);
   for (const collection of ['drafts', 'workingHours']) {
     const stale = structuredClone(workspace);
     stale[collection].UNILAND = layout3Draft(stale[collection].UNILAND);
-    const rejected = await call('/api/drafts', {
-      actor,
-      body: { workspace: stale, baseVersion: saved.value.version },
-    });
+    const rejected = await saveDrafts(actor, stale, saved.value.version);
     assert.equal(rejected.status, 409);
     assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
   }
@@ -1986,13 +1840,11 @@ test('API boundaries reject unauthenticated reads, forged identities, cross-site
   assert.equal((await forged.json()).error, 'ACCOUNT_CHANGED');
   const injection = encodeURIComponent("' OR 1=1 --");
   assert.equal((await call('/api/reports?id=' + injection, { actor: operator })).status, 400);
-  assert.equal(
-    (
-      await call('/api/graphs?plant=' + injection + '&start=2026-09-01&end=2026-09-30', {
-        actor: operator,
-      })
-    ).status,
+  await assertStatus(
     400,
+    call('/api/graphs?plant=' + injection + '&start=2026-09-01&end=2026-09-30', {
+      actor: operator,
+    }),
   );
   const wrongType = await call('/api/reports', {
     actor: operator,
@@ -2030,25 +1882,21 @@ test('injection corpus cannot bypass login, alter SQL queries or promote an oper
       assert.equal((await call(path, { actor: probe })).status, 400);
     const draft = exampleDraft('JRE');
     draft.rows[0].end[0] = payload;
-    assert.equal(
-      (
-        await call('/api/reports', {
-          actor: probe,
-          body: { draft, owner_id: admin.id, role: 'admin' },
-        })
-      ).status,
+    await assertStatus(
       422,
+      call('/api/reports', {
+        actor: probe,
+        body: { draft, owner_id: admin.id, role: 'admin' },
+      }),
     );
   }
   assert.equal((await call('/api/reports', { actor: probe })).value.reports.length, 0);
-  assert.equal(
-    (
-      await call('/api/users', {
-        actor: probe,
-        body: { action: 'create', username: 'not-created', role: 'admin' },
-      })
-    ).status,
+  await assertStatus(
     403,
+    call('/api/users', {
+      actor: probe,
+      body: { action: 'create', username: 'not-created', role: 'admin' },
+    }),
   );
   assert.equal((await call('/api/auth', { actor: probe })).value.user.role, 'operator');
 });
@@ -2069,15 +1917,7 @@ test('stored hostile text stays data and prototype/owner fields are discarded th
     value: { securityPolluted: true },
     enumerable: true,
   });
-  assert.equal(
-    (
-      await call('/api/drafts', {
-        actor: probe,
-        body: { workspace, baseVersion: 0, owner_id: admin.id },
-      })
-    ).status,
-    200,
-  );
+  await assertStatus(200, saveDrafts(probe, workspace, 0, { owner_id: admin.id }));
   const restored = (await call('/api/drafts', { actor: probe })).value.workspace;
   assert.equal(restored.drafts.JRE.utilities[0].note, payload);
   assert.equal(Object.hasOwn(restored, 'owner_id'), false);
@@ -2153,12 +1993,10 @@ test('login throttling persists across handler instances and canonical username 
       },
       headers: { 'X-Forwarded-For': '203.0.113.' + (i + 1) },
     });
-    const counter = (
-      await db.query(
-        'SELECT hits,window_start::text FROM meter_app.rate_limits WHERE key_hash=$1',
-        [key],
-      )
-    ).rows[0];
+    const counter = await dbRow(
+      'SELECT hits,window_start::text FROM meter_app.rate_limits WHERE key_hash=$1',
+      [key],
+    );
     assert.ok(counter);
     assert.equal(
       counter.hits,
@@ -2185,8 +2023,7 @@ test('login throttling persists across handler instances and canonical username 
   assert.equal(reset.value.error, 'INVALID_CREDENTIALS');
   assert.equal(reset.cookie, undefined);
   assert.equal(
-    (await db.query('SELECT hits FROM meter_app.rate_limits WHERE key_hash=$1', [key])).rows[0]
-      .hits,
+    (await dbRow('SELECT hits FROM meter_app.rate_limits WHERE key_hash=$1', [key])).hits,
     1,
   );
 });
@@ -2210,8 +2047,7 @@ test('authentication IP budget is shared across accounts and handlers and ignore
     assert.equal(result.value.error, index ? 'RATE_LIMITED' : 'INVALID_CREDENTIALS');
     assert.equal(result.cookie, undefined);
     assert.equal(
-      (await db.query('SELECT hits FROM meter_app.rate_limits WHERE key_hash=$1', [key])).rows[0]
-        .hits,
+      (await dbRow('SELECT hits FROM meter_app.rate_limits WHERE key_hash=$1', [key])).hits,
       hits + 1,
     );
   }
@@ -2234,28 +2070,20 @@ test('working drafts replace partial entries without report revisions and reject
   assert.equal(initial.status, 200);
   assert.equal(initial.value.version, 0);
   assert.equal((await call('/api/drafts')).status, 401);
-  assert.equal(
-    (
-      await call('/api/drafts', {
-        actor: operator,
-        body: { workspace, baseVersion: 0 },
-        headers: { Origin: 'https://other.invalid' },
-      })
-    ).status,
+  await assertStatus(
     403,
+    call('/api/drafts', {
+      actor: operator,
+      body: { workspace, baseVersion: 0 },
+      headers: { Origin: 'https://other.invalid' },
+    }),
   );
-  const saved = await call('/api/drafts', {
-    actor: operator,
-    body: { workspace, baseVersion: 0, owner_id: admin.id },
-  });
+  const saved = await saveDrafts(operator, workspace, 0, { owner_id: admin.id });
   assert.equal(saved.status, 200);
   assert.equal(saved.value.version, 1);
   assert.ok(Number.isFinite(Date.parse(saved.value.updated_at)));
   assert.equal((await call('/api/drafts', { actor: admin })).value.workspace, null);
-  const repeat = await call('/api/drafts', {
-    actor: operator,
-    body: { workspace, baseVersion: 0 },
-  });
+  const repeat = await saveDrafts(operator, workspace, 0);
   assert.equal(repeat.value.version, 1);
   assert.equal(repeat.value.unchanged, true);
   assert.equal(repeat.value.updated_at, saved.value.updated_at);
@@ -2267,7 +2095,7 @@ test('working drafts replace partial entries without report revisions and reject
   const replacements = ['124', '125'].map((value) => {
     const copy = structuredClone(workspace);
     copy.drafts.JRE.rows[0].start[0] = value;
-    return call('/api/drafts', { actor: operator, body: { workspace: copy, baseVersion: 1 } });
+    return saveDrafts(operator, copy, 1);
   });
   const results = await Promise.all(replacements);
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
@@ -2280,20 +2108,9 @@ test('working drafts replace partial entries without report revisions and reject
     latest.value.workspace.drafts.JRE.additionalReadings,
     workspace.drafts.JRE.additionalReadings,
   );
-  assert.equal(
-    (await call('/api/drafts', { actor: operator, body: { workspace: {}, baseVersion: 2 } }))
-      .status,
-    400,
-  );
-  assert.equal(
-    (await call('/api/drafts', { actor: operator, body: { workspace: null, baseVersion: 2 } }))
-      .status,
-    200,
-  );
-  assert.equal(
-    (await call('/api/drafts', { actor: operator, body: { workspace, baseVersion: 0 } })).status,
-    409,
-  );
+  await assertStatus(400, saveDrafts(operator, {}, 2));
+  await assertStatus(200, saveDrafts(operator, null, 2));
+  await assertStatus(409, saveDrafts(operator, workspace, 0));
   assert.equal((await call('/api/drafts', { actor: operator })).value.workspace, null);
 });
 let server, origin, admin, operator, other, reportId;
@@ -2539,23 +2356,19 @@ after(async () => {
 });
 test('requests need a session, exact origin, JSON and the matching active account', async () => {
   assert.equal((await call('/api/reports')).status, 401);
-  assert.equal(
-    (
-      await call('/api/auth', {
-        body: { action: 'login', username: operator.name, password },
-        headers: { Origin: 'https://evil.example' },
-      })
-    ).status,
+  await assertStatus(
     403,
+    call('/api/auth', {
+      body: { action: 'login', username: operator.name, password },
+      headers: { Origin: 'https://evil.example' },
+    }),
   );
-  assert.equal(
-    (
-      await call('/api/auth', {
-        body: { action: 'login', username: operator.name, password },
-        headers: { 'Content-Type': 'text/plain' },
-      })
-    ).status,
+  await assertStatus(
     415,
+    call('/api/auth', {
+      body: { action: 'login', username: operator.name, password },
+      headers: { 'Content-Type': 'text/plain' },
+    }),
   );
   assert.equal(
     (await call('/api/reports', { headers: { Cookie: operator.cookie, 'X-Meter-User': admin.id } }))
@@ -2606,17 +2419,13 @@ test('UNILAND tank gas persists incomplete drafts, recalculates on the server an
   };
   draft.water = { start: '100,25', end: '' };
   const workspace = { version: 4, drafts: { JRE: createDraft('JRE'), UNILAND: draft } };
-  assert.equal(
-    (await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } })).status,
-    200,
-  );
+  await assertStatus(200, saveDrafts(actor, workspace, 0));
   const restored = (await call('/api/drafts', { actor })).value.workspace;
   assert.deepEqual(restored.drafts.UNILAND.gas, draft.gas);
   assert.deepEqual(restored.drafts.UNILAND.water, draft.water);
-  assert.equal(
-    (await call('/api/reports', { actor, body: { id: legacy.value.id, baseRevision: 1, draft } }))
-      .status,
+  await assertStatus(
     422,
+    call('/api/reports', { actor, body: { id: legacy.value.id, baseRevision: 1, draft } }),
   );
   draft.gas.entries[0].end.reading = '40';
   draft.water.end = '125.75';
@@ -2644,15 +2453,11 @@ test('UNILAND tank gas persists incomplete drafts, recalculates on the server an
   assert.equal(graphs.value.records[0].values.u4, 25.5);
   assert.equal((await call('/api/reports?id=' + saved.value.id, { actor: other })).status, 404);
   draft.gas.version = createDraft('JRE').gas.version;
-  assert.equal(
-    (await call('/api/reports', { actor, body: { id: saved.value.id, baseRevision: 2, draft } }))
-      .status,
+  await assertStatus(
     400,
+    call('/api/reports', { actor, body: { id: saved.value.id, baseRevision: 2, draft } }),
   );
-  assert.equal(
-    (await call('/api/drafts', { actor, body: { workspace, baseVersion: 1 } })).status,
-    400,
-  );
+  await assertStatus(400, saveDrafts(actor, workspace, 1));
 });
 
 test('both plants expose explicitly marked stock increases while preserving stored plus notation and revisions', async () => {
@@ -2719,10 +2524,9 @@ test('both plants expose explicitly marked stock increases while preserving stor
       stored.output.reportText,
     );
     draft.gas.entries[2].refills = [{ before: point('1100'), after: point('1090') }];
-    assert.equal(
-      (await call('/api/reports', { actor, body: { id: saved.value.id, baseRevision: 3, draft } }))
-        .status,
+    await assertStatus(
       422,
+      call('/api/reports', { actor, body: { id: saved.value.id, baseRevision: 3, draft } }),
     );
     assert.equal(
       (await call('/api/reports?id=' + saved.value.id, { actor })).value.latestRevision,
@@ -2762,10 +2566,9 @@ test('report ownership comes from the session; server output and raw readings ar
   assert.ok(Math.abs(own.value.snapshot.output.gas[0].kg - 154.2086) < 1e-7);
   assert.equal((await call('/api/reports?id=' + reportId, { actor: other })).status, 404);
   assert.equal((await call('/api/reports?id=' + reportId, { actor: admin })).status, 404);
-  assert.equal(
-    (await call('/api/reports', { actor: other, body: { id: reportId, baseRevision: 1, draft } }))
-      .status,
+  await assertStatus(
     404,
+    call('/api/reports', { actor: other, body: { id: reportId, baseRevision: 1, draft } }),
   );
   const duplicate = await call('/api/reports', { actor: operator, body: { draft } });
   assert.equal(duplicate.status, 200);
@@ -2793,14 +2596,12 @@ test('concurrent edits keep one winner and preserve the old revision', async () 
   assert.equal(original.value.snapshot.draft.rows[0].end[0], exampleDraft('JRE').rows[0].end[0]);
   const incomplete = structuredClone(draft);
   incomplete.rows[0].end[0] = '';
-  assert.equal(
-    (
-      await call('/api/reports', {
-        actor: operator,
-        body: { id: reportId, baseRevision: 2, draft: incomplete },
-      })
-    ).status,
+  await assertStatus(
     422,
+    call('/api/reports', {
+      actor: operator,
+      body: { id: reportId, baseRevision: 2, draft: incomplete },
+    }),
   );
   assert.equal(
     (await call('/api/reports?id=' + reportId, { actor: operator })).value.latestRevision,
@@ -2823,15 +2624,13 @@ test('graphs use only the current owner latest revisions and validate the date r
     (await call(path + '&owner_id=' + other.id, { actor: operator })).value.records[0].id,
     reportId,
   );
-  assert.equal(
-    (await call('/api/graphs?plant=JRE&start=2026-02-31&end=2026-09-30', { actor: operator }))
-      .status,
+  await assertStatus(
     400,
+    call('/api/graphs?plant=JRE&start=2026-02-31&end=2026-09-30', { actor: operator }),
   );
-  assert.equal(
-    (await call('/api/graphs?plant=JRE&start=2025-01-01&end=2026-09-30', { actor: operator }))
-      .status,
+  await assertStatus(
     400,
+    call('/api/graphs?plant=JRE&start=2025-01-01&end=2026-09-30', { actor: operator }),
   );
   assert.equal(
     (await call('/api/graphs?plant=JRE&start=2026-10-01&end=2026-10-30', { actor: operator })).value
@@ -2877,11 +2676,11 @@ test('historical imports are atomic, idempotent, owner-scoped and preserve exist
   assert.equal(plan.skipped, 1);
   assert.equal(
     (
-      await db.query(
+      await dbRow(
         'SELECT count(*)::int AS n FROM meter_app.consumption_history WHERE owner_id=$1',
         [operator.id],
       )
-    ).rows[0].n,
+    ).n,
     0,
   );
   await assert.rejects(
@@ -2947,14 +2746,12 @@ test('admin account management does not grant access to private reports; reset a
   ids.push(created.value.id);
   const createdLogin = await login({ id: created.value.id, name }, created.value.temporaryPassword);
   assert.equal((await call('/api/auth', { actor: createdLogin })).value.user.role, 'operator');
-  assert.equal(
-    (
-      await call('/api/users', {
-        actor: admin,
-        body: { action: 'setActive', id: admin.id, active: false },
-      })
-    ).status,
+  await assertStatus(
     400,
+    call('/api/users', {
+      actor: admin,
+      body: { action: 'setActive', id: admin.id, active: false },
+    }),
   );
   const reset = await call('/api/users', {
     actor: admin,
@@ -2963,14 +2760,12 @@ test('admin account management does not grant access to private reports; reset a
   assert.equal(reset.status, 200);
   assert.equal((await call('/api/reports', { actor: operator })).status, 401);
   const newSession = await login(operator, reset.value.temporaryPassword);
-  assert.equal(
-    (
-      await call('/api/users', {
-        actor: admin,
-        body: { action: 'setActive', id: operator.id, active: false },
-      })
-    ).status,
+  await assertStatus(
     200,
+    call('/api/users', {
+      actor: admin,
+      body: { action: 'setActive', id: operator.id, active: false },
+    }),
   );
   assert.equal((await call('/api/auth', { actor: newSession })).value.user, null);
 });
@@ -2978,21 +2773,17 @@ test('expired sessions and logout cannot read reports; repeated wrong passwords 
   const badName = 'test-' + randomUUID().slice(0, 12);
   names.push(badName);
   for (let i = 0; i < 10; i++)
-    assert.equal(
-      (
-        await call('/api/auth', {
-          body: { action: 'login', username: badName, password: 'incorrect' },
-        })
-      ).status,
+    await assertStatus(
       401,
-    );
-  assert.equal(
-    (
-      await call('/api/auth', {
+      call('/api/auth', {
         body: { action: 'login', username: badName, password: 'incorrect' },
-      })
-    ).status,
+      }),
+    );
+  await assertStatus(
     429,
+    call('/api/auth', {
+      body: { action: 'login', username: badName, password: 'incorrect' },
+    }),
   );
   await db.query(
     "UPDATE meter_app.sessions SET expires_at=now()-interval '1 minute' WHERE user_id=$1",
@@ -3018,10 +2809,9 @@ test('Night and daily reports coexist on identical dates with owner-isolated rev
     assert.equal(first.status, 201);
     assert.notEqual(normal.value.id, first.value.id);
     assert.equal((await call('/api/reports?id=' + first.value.id, { actor })).status, 404);
-    assert.equal(
-      (await call('/api/reports?id=' + first.value.id + '&kind=nightShift', { actor: other }))
-        .status,
+    await assertStatus(
       404,
+      call('/api/reports?id=' + first.value.id + '&kind=nightShift', { actor: other }),
     );
     const original = first.value.snapshot.output.reportText;
     night.endTime = '08:15';
@@ -3064,34 +2854,17 @@ test('Night drafts reject old writers, conflicting shared cells and direct rollb
   workspace.workingHours.JRE.rows[0].end[0] = '123.';
   workspace.nightShifts.JRE.rows[0].start[0] = '123.';
   workspace.nightShifts.JRE.rows[0].end[0] = '124.';
-  const first = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const first = await saveDrafts(actor, workspace, 0);
   assert.equal(first.status, 200);
   const old = structuredClone(workspace);
   delete old.nightShifts;
-  const rejected = await call('/api/drafts', {
-    actor,
-    body: { workspace: old, baseVersion: first.value.version },
-  });
+  const rejected = await saveDrafts(actor, old, first.value.version);
   assert.equal(rejected.status, 409);
   assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
-  await assert.rejects(
-    runtime.query('UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1', [
-      actor.id,
-      JSON.stringify(old),
-    ]),
-    (error) => error.code === '23514',
-  );
+  await assertWorkspaceRefused(actor, old);
   const conflicting = structuredClone(workspace);
   conflicting.nightShifts.JRE.rows[0].start[0] = '999';
-  assert.equal(
-    (
-      await call('/api/drafts', {
-        actor,
-        body: { workspace: conflicting, baseVersion: first.value.version },
-      })
-    ).status,
-    400,
-  );
+  await assertStatus(400, saveDrafts(actor, conflicting, first.value.version));
   const kept = (await call('/api/drafts', { actor })).value;
   assert.equal(kept.version, first.value.version);
   assert.equal(kept.workspace.nightShifts.JRE.rows[0].start[0], '123.');
@@ -3107,7 +2880,7 @@ test('three-period drafts round trip, preserve legacy differences and leave save
     workspace.workingHours[plant] = after;
     workspace.nightShifts[plant] = night;
   }
-  const first = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const first = await saveDrafts(actor, workspace, 0);
   assert.equal(first.status, 200);
   const kept = (await call('/api/drafts', { actor })).value;
   const snapshots = [];
@@ -3140,10 +2913,7 @@ test('three-period drafts round trip, preserve legacy differences and leave save
       kept.workspace.nightShifts[plant],
     ] = edited;
   }
-  const updated = await call('/api/drafts', {
-    actor,
-    body: { workspace: kept.workspace, baseVersion: kept.version },
-  });
+  const updated = await saveDrafts(actor, kept.workspace, kept.version);
   assert.equal(updated.status, 200);
   const reread = (await call('/api/drafts', { actor })).value;
   for (const plant of ['JRE', 'UNILAND']) {
@@ -3192,10 +2962,7 @@ test('read budgets are shared across handlers, owner-scoped and independent of e
   assert.equal((await call('/api/reports', { actor: peer })).status, 200);
   assert.equal((await call('/api/users', { actor })).status, 403);
   // An exhausted read budget must not prevent saving an unfinished draft.
-  assert.equal(
-    (await call('/api/drafts', { actor, body: { workspace: null, baseVersion: 0 } })).status,
-    200,
-  );
+  await assertStatus(200, saveDrafts(actor, null, 0));
   await setBudget('reads:', 600, true);
   assert.equal((await call('/api/drafts', { actor })).status, 200);
   await setBudget('graphs:read:', 119);
@@ -3216,7 +2983,7 @@ test('stale JRE clients cannot remove new meter fields from any electricity peri
     nightShifts: { JRE: night, UNILAND: createNightShiftDraft('UNILAND') },
   };
   daily.rows[4].end[1] = '1010,';
-  const saved = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const saved = await saveDrafts(actor, workspace, 0);
   assert.equal(saved.status, 200);
   for (const collection of ['drafts', 'workingHours', 'nightShifts'])
     for (const legacy of [
@@ -3228,10 +2995,7 @@ test('stale JRE clients cannot remove new meter fields from any electricity peri
     ]) {
       const old = structuredClone(workspace);
       old[collection].JRE = legacy(old[collection].JRE);
-      const rejected = await call('/api/drafts', {
-        actor,
-        body: { workspace: old, baseVersion: saved.value.version },
-      });
+      const rejected = await saveDrafts(actor, old, saved.value.version);
       assert.equal(rejected.status, 409);
       assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
       const report = await call('/api/reports', { actor, body: { draft: old[collection].JRE } });
@@ -3409,25 +3173,16 @@ test('shift utility markers and migration guards prevent stale clients and rollb
     workingHours: { JRE: j[1], UNILAND: u[1] },
     nightShifts: { JRE: j[2], UNILAND: u[2] },
   };
-  const saved = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const saved = await saveDrafts(actor, workspace, 0);
   assert.equal(saved.status, 200);
   for (const collection of ['workingHours', 'nightShifts']) {
     const old = structuredClone(workspace);
     delete old[collection].JRE.utilityLayout;
     old[collection].JRE.gas.entries[0].refills = [];
-    const rejected = await call('/api/drafts', {
-      actor,
-      body: { workspace: old, baseVersion: saved.value.version },
-    });
+    const rejected = await saveDrafts(actor, old, saved.value.version);
     assert.equal(rejected.status, 409);
     assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
-    await assert.rejects(
-      runtime.query('UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1', [
-        actor.id,
-        JSON.stringify(old),
-      ]),
-      (e) => e.code === '23514',
-    );
+    await assertWorkspaceRefused(actor, old);
   }
   const raw = structuredClone(j[1]);
   delete raw.utilityLayout;
@@ -3436,12 +3191,10 @@ test('shift utility markers and migration guards prevent stale clients and rollb
   assert.equal(report.status, 201);
   const oldSnapshot = structuredClone(report.value.snapshot);
   delete oldSnapshot.draft.utilityLayout;
-  await assert.rejects(
-    runtime.query(
-      'INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot) VALUES($1,2,$2,$3::jsonb)',
-      [report.value.id, actor.id, JSON.stringify(oldSnapshot)],
-    ),
-    (e) => e.code === '23514',
+  await assertRefused(
+    '23514',
+    'INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot) VALUES($1,2,$2,$3::jsonb)',
+    [report.value.id, actor.id, JSON.stringify(oldSnapshot)],
   );
   const kept = await call('/api/reports?id=' + report.value.id + '&kind=workingHours', { actor });
   assert.equal(kept.value.revision, 1);
@@ -3484,7 +3237,7 @@ test('Outdoor meter 3 remains intact when old clients revisit archived periods i
     draft.rows[2].start[2] = '1000.000001';
     draft.rows[2].end[2] = '1000.125002';
     const workspace = autosaveWorkspace(draft);
-    let saved = await call('/api/drafts', { actor, body: { workspace, baseVersion: version } });
+    let saved = await saveDrafts(actor, workspace, version);
     assert.equal(saved.status, 200);
     const key = ['JRE', draft.periodKind || 'daily', draft.startDate, draft.endDate].join(':');
     const url = '/api/drafts?period=' + encodeURIComponent(key);
@@ -3493,33 +3246,20 @@ test('Outdoor meter 3 remains intact when old clients revisit archived periods i
     const elsewhere = structuredClone(draft);
     elsewhere.startDate = '2026-11-20';
     elsewhere.endDate = draft.periodKind === 'workingHours' ? '2026-11-20' : '2026-11-21';
-    saved = await call('/api/drafts', {
-      actor,
-      body: { workspace: autosaveWorkspace(elsewhere), baseVersion: saved.value.version },
-    });
+    saved = await saveDrafts(actor, autosaveWorkspace(elsewhere), saved.value.version);
     assert.equal(saved.status, 200);
     // The active copy is no longer this period, so only its durable archive can protect it.
     const oldWorkspace = autosaveWorkspace(layout6JreDraft(draft));
-    const rejected = await call('/api/drafts', {
-      actor,
-      body: {
-        workspace: oldWorkspace,
-        baseVersion: saved.value.version,
-        periodVersions: { [key]: before.version },
-      },
+    const rejected = await saveDrafts(actor, oldWorkspace, saved.value.version, {
+      periodVersions: { [key]: before.version },
     });
     assert.equal(rejected.status, 409);
     assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
     assert.deepEqual((await call(url, { actor })).value, before);
     // A current client with the loaded version may still save an incomplete deliberate edit.
     draft.rows[2].end[2] = '';
-    const updated = await call('/api/drafts', {
-      actor,
-      body: {
-        workspace: autosaveWorkspace(draft),
-        baseVersion: saved.value.version,
-        periodVersions: { [key]: before.version },
-      },
+    const updated = await saveDrafts(actor, autosaveWorkspace(draft), saved.value.version, {
+      periodVersions: { [key]: before.version },
     });
     assert.equal(updated.status, 200);
     const after = (await call(url, { actor })).value;
@@ -3527,11 +3267,11 @@ test('Outdoor meter 3 remains intact when old clients revisit archived periods i
     assert.equal(after.draft.rows[2].end[2], '');
     assert.equal(
       (
-        await db.query(
+        await dbRow(
           'SELECT count(*)::int AS n FROM meter_app.report_revisions WHERE report_id IN (SELECT id FROM meter_app.reports WHERE owner_id=$1)',
           [actor.id],
         )
-      ).rows[0].n,
+      ).n,
       0,
     );
     version = updated.value.version;
@@ -3548,7 +3288,7 @@ test('JRE R32 kg persists with units and rejects stale clients and rollback writ
     refills: [],
   };
   const workspace = autosaveWorkspace(draft);
-  const saved = await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } });
+  const saved = await saveDrafts(actor, workspace, 0);
   assert.equal(saved.status, 200);
   const key = ['JRE', 'daily', draft.startDate, draft.endDate].join(':');
   const stored = await call('/api/drafts?period=' + encodeURIComponent(key), { actor });
@@ -3556,10 +3296,7 @@ test('JRE R32 kg persists with units and rejects stale clients and rollback writ
   assert.deepEqual(stored.value.draft.gas.entries[3], draft.gas.entries[3]);
   const missingUnit = structuredClone(workspace);
   delete missingUnit.drafts.JRE.gas.entries[3].end.unit;
-  const malformed = await call('/api/drafts', {
-    actor,
-    body: { workspace: missingUnit, baseVersion: saved.value.version },
-  });
+  const malformed = await saveDrafts(actor, missingUnit, saved.value.version);
   assert.equal(malformed.status, 400);
   const downgrade = (value) => {
     const old = structuredClone(value);
@@ -3574,33 +3311,20 @@ test('JRE R32 kg persists with units and rejects stale clients and rollback writ
   };
   const oldWorkspace = structuredClone(workspace);
   oldWorkspace.drafts.JRE.gas = downgrade(draft.gas);
-  const rejected = await call('/api/drafts', {
-    actor,
-    body: { workspace: oldWorkspace, baseVersion: saved.value.version },
-  });
+  const rejected = await saveDrafts(actor, oldWorkspace, saved.value.version);
   assert.equal(rejected.status, 409);
   assert.equal(rejected.value.error, 'DRAFT_FORMAT_CHANGED');
-  await assert.rejects(
-    runtime.query('UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1', [
-      actor.id,
-      JSON.stringify(oldWorkspace),
-    ]),
-    (e) => e.code === '23514',
+  await assertWorkspaceRefused(actor, oldWorkspace);
+  const row = await dbRow(
+    'SELECT snapshot FROM meter_app.period_autosaves WHERE owner_id=$1 AND plant=$2 AND start_date=$3',
+    [actor.id, 'JRE', draft.startDate],
   );
-  const row = (
-    await db.query(
-      'SELECT snapshot FROM meter_app.period_autosaves WHERE owner_id=$1 AND plant=$2 AND start_date=$3',
-      [actor.id, 'JRE', draft.startDate],
-    )
-  ).rows[0];
   const oldSnapshot = structuredClone(row.snapshot);
   oldSnapshot.draft.gas = downgrade(oldSnapshot.draft.gas);
-  await assert.rejects(
-    runtime.query('UPDATE meter_app.period_autosaves SET snapshot=$2::jsonb WHERE owner_id=$1', [
-      actor.id,
-      JSON.stringify(oldSnapshot),
-    ]),
-    (e) => e.code === '23514',
+  await assertRefused(
+    '23514',
+    'UPDATE meter_app.period_autosaves SET snapshot=$2::jsonb WHERE owner_id=$1',
+    [actor.id, JSON.stringify(oldSnapshot)],
   );
   const report = await call('/api/reports', {
     actor,
@@ -3611,44 +3335,25 @@ test('JRE R32 kg persists with units and rejects stale clients and rollback writ
   assert.equal(report.value.snapshot.output.gas.find((g) => g.gas === 'R32').kg, 300.1);
   const oldCheckpoint = structuredClone(report.value.snapshot);
   oldCheckpoint.draft.gas = downgrade(oldCheckpoint.draft.gas);
-  await assert.rejects(
-    runtime.query(
-      'INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot) VALUES($1,2,$2,$3::jsonb)',
-      [report.value.id, actor.id, JSON.stringify(oldCheckpoint)],
-    ),
-    (e) => e.code === '23514',
+  await assertRefused(
+    '23514',
+    'INSERT INTO meter_app.report_revisions(report_id,revision,actor_id,snapshot) VALUES($1,2,$2,$3::jsonb)',
+    [report.value.id, actor.id, JSON.stringify(oldCheckpoint)],
   );
   const staleDraft = structuredClone(draft);
   staleDraft.gas = downgrade(draft.gas);
   const active = await call('/api/drafts', { actor });
-  const queued = await call('/api/drafts', {
-    actor,
-    body: {
-      workspace: autosaveWorkspace(partialPeriod()),
-      periods: [staleDraft],
-      baseVersion: active.value.version,
-    },
+  const queued = await saveDrafts(actor, autosaveWorkspace(partialPeriod()), active.value.version, {
+    periods: [staleDraft],
   });
   assert.equal(queued.status, 409);
   assert.equal(queued.value.error, 'DRAFT_FORMAT_CHANGED');
-  const cleared = await call('/api/drafts', {
-    actor,
-    body: { workspace: null, baseVersion: active.value.version },
-  });
+  const cleared = await saveDrafts(actor, null, active.value.version);
   assert.equal(cleared.status, 200);
-  const afterClear = await call('/api/drafts', {
-    actor,
-    body: { workspace: oldWorkspace, baseVersion: cleared.value.version },
-  });
+  const afterClear = await saveDrafts(actor, oldWorkspace, cleared.value.version);
   assert.equal(afterClear.status, 409);
   assert.equal(afterClear.value.error, 'DRAFT_FORMAT_CHANGED');
-  await assert.rejects(
-    runtime.query('UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1', [
-      actor.id,
-      JSON.stringify(oldWorkspace),
-    ]),
-    (e) => e.code === '23514',
-  );
+  await assertWorkspaceRefused(actor, oldWorkspace);
   const kept = await call('/api/reports?id=' + report.value.id, { actor });
   assert.deepEqual(kept.value.snapshot, report.value.snapshot);
   const keptRaw = await call('/api/drafts?period=' + encodeURIComponent(key), { actor });
@@ -3658,10 +3363,7 @@ test('partial autosaves appear as Revision 1 in history and monitoring before a 
   const actor = await autosaveActor(),
     draft = partialPeriod(),
     workspace = autosaveWorkspace(draft);
-  const saved = await call('/api/drafts', {
-    actor,
-    body: { workspace, baseVersion: 0, periods: [] },
-  });
+  const saved = await saveDrafts(actor, workspace, 0, { periods: [] });
   assert.equal(saved.status, 200);
   assert.equal(saved.value.records.length, 1);
   const record = saved.value.records[0];
@@ -3680,11 +3382,8 @@ test('partial autosaves appear as Revision 1 in history and monitoring before a 
   assert.equal(graph.value.records[0].values.w0, null);
   assert.equal(graph.value.records[0].autosaved, true);
   assert.equal(
-    (
-      await db.query('SELECT count(*)::int AS n FROM meter_app.reports WHERE owner_id=$1', [
-        actor.id,
-      ])
-    ).rows[0].n,
+    (await dbRow('SELECT count(*)::int AS n FROM meter_app.reports WHERE owner_id=$1', [actor.id]))
+      .n,
     0,
   );
   const other = await autosaveActor();
@@ -3699,10 +3398,7 @@ test('manual checkpoints deduplicate repeated saves while later autosaves retain
   const actor = await autosaveActor(),
     draft = partialPeriod(),
     workspace = autosaveWorkspace(draft);
-  let saved = await call('/api/drafts', {
-    actor,
-    body: { workspace, baseVersion: 0, periods: [] },
-  });
+  let saved = await saveDrafts(actor, workspace, 0, { periods: [] });
   let manual = await call('/api/reports', {
     actor,
     body: { autosaveLayout: 1, draft, baseRevision: 0, workspaceVersion: saved.value.version },
@@ -3735,10 +3431,7 @@ test('manual checkpoints deduplicate repeated saves while later autosaves retain
   draft.rows[0].end[0] = '135';
   const next = structuredClone(manual.value.workspace);
   next.drafts.JRE = draft;
-  saved = await call('/api/drafts', {
-    actor,
-    body: { workspace: next, baseVersion: manual.value.workspaceVersion, periods: [] },
-  });
+  saved = await saveDrafts(actor, next, manual.value.workspaceVersion, { periods: [] });
   assert.equal(saved.status, 200);
   assert.equal(saved.value.records[0].revision, 1);
   const current = await call('/api/reports?id=' + id, { actor });
@@ -3753,11 +3446,10 @@ test('manual checkpoints deduplicate repeated saves while later autosaves retain
   assert.equal(manual.value.revision, 2);
   assert.equal(
     (
-      await db.query(
-        'SELECT count(*)::int AS n FROM meter_app.report_revisions WHERE report_id=$1',
-        [id],
-      )
-    ).rows[0].n,
+      await dbRow('SELECT count(*)::int AS n FROM meter_app.report_revisions WHERE report_id=$1', [
+        id,
+      ])
+    ).n,
     2,
   );
   assert.deepEqual(
@@ -3769,10 +3461,7 @@ test('period journal commits atomically, retries without rewriting, and rejects 
   const actor = await autosaveActor(),
     old = partialPeriod(),
     workspace = autosaveWorkspace(old);
-  const initial = await call('/api/drafts', {
-    actor,
-    body: { workspace, baseVersion: 0, periods: [] },
-  });
+  const initial = await saveDrafts(actor, workspace, 0, { periods: [] });
   old.rows[0].end[0] = '129';
   const next = partialPeriod('2026-11-11');
   next.rows[0].end[0] = '107';
@@ -3810,10 +3499,7 @@ test('concurrent identical manual checkpoints create one revision and older writ
   const actor = await autosaveActor(),
     draft = partialPeriod(),
     workspace = autosaveWorkspace(draft);
-  const saved = await call('/api/drafts', {
-    actor,
-    body: { workspace, baseVersion: 0, periods: [] },
-  });
+  const saved = await saveDrafts(actor, workspace, 0, { periods: [] });
   const body = { autosaveLayout: 1, draft, baseRevision: 0, workspaceVersion: saved.value.version };
   const results = await Promise.all([
     call('/api/reports', { actor, body }),
@@ -3824,19 +3510,15 @@ test('concurrent identical manual checkpoints create one revision and older writ
   const id = results[0].value.id;
   assert.equal(
     (
-      await db.query(
-        'SELECT count(*)::int AS n FROM meter_app.report_revisions WHERE report_id=$1',
-        [id],
-      )
-    ).rows[0].n,
+      await dbRow('SELECT count(*)::int AS n FROM meter_app.report_revisions WHERE report_id=$1', [
+        id,
+      ])
+    ).n,
     1,
   );
   const legacy = structuredClone(workspace);
   delete legacy.autosaveLayout;
-  assert.equal(
-    (await call('/api/drafts', { actor, body: { workspace: legacy, baseVersion: 2 } })).status,
-    409,
-  );
+  await assertStatus(409, saveDrafts(actor, legacy, 2));
   await assert.rejects(
     db.query('UPDATE meter_app.working_drafts SET workspace=$2 WHERE owner_id=$1', [
       actor.id,
@@ -3846,16 +3528,16 @@ test('concurrent identical manual checkpoints create one revision and older writ
   );
   const changed = structuredClone(draft);
   changed.rows[0].end[0] = '140';
-  assert.equal(
-    (await call('/api/reports', { actor, body: { id, baseRevision: 1, draft: changed } })).status,
+  await assertStatus(
     409,
+    call('/api/reports', { actor, body: { id, baseRevision: 1, draft: changed } }),
   );
 });
 
 test('manual checkpoints after an active-draft tombstone require recreation instead of failing with a server error', async () => {
   const actor = await autosaveActor(),
     draft = partialPeriod();
-  const deleted = await call('/api/drafts', { actor, body: { workspace: null, baseVersion: 0 } });
+  const deleted = await saveDrafts(actor, null, 0);
   assert.equal(deleted.status, 200);
   const body = {
     autosaveLayout: 1,
@@ -3866,10 +3548,7 @@ test('manual checkpoints after an active-draft tombstone require recreation inst
   const blocked = await call('/api/reports', { actor, body });
   assert.equal(blocked.status, 409);
   assert.equal(blocked.value.error, 'DRAFT_CONFLICT');
-  const restored = await call('/api/drafts', {
-    actor,
-    body: { workspace: autosaveWorkspace(draft), baseVersion: deleted.value.version },
-  });
+  const restored = await saveDrafts(actor, autosaveWorkspace(draft), deleted.value.version);
   assert.equal(restored.status, 200);
   const report = await call('/api/reports', {
     actor,
@@ -3925,22 +3604,14 @@ test('stale queued JRE autosaves cannot erase Warehouse Lighting outside the act
   archived.rows[31].start = ['10'];
   archived.rows[31].end = ['14'];
   const workspace = autosaveWorkspace(active);
-  const saved = await call('/api/drafts', {
-    actor,
-    body: { workspace, baseVersion: 0, periods: [archived] },
-  });
+  const saved = await saveDrafts(actor, workspace, 0, { periods: [archived] });
   assert.equal(saved.status, 200);
   assert.equal(saved.value.records.length, 1);
   const record = saved.value.records[0],
     before = (await call('/api/reports?id=' + record.id, { actor })).value;
   assert.deepEqual(before.snapshot.draft.rows[31], archived.rows[31]);
-  const blocked = await call('/api/drafts', {
-    actor,
-    body: {
-      workspace,
-      baseVersion: saved.value.version,
-      periods: [layout5JreDraft(archived)],
-    },
+  const blocked = await saveDrafts(actor, workspace, saved.value.version, {
+    periods: [layout5JreDraft(archived)],
   });
   assert.equal(blocked.status, 409);
   assert.equal(blocked.value.error, 'DRAFT_FORMAT_CHANGED');
@@ -3965,23 +3636,15 @@ test('monitoring can read explicit checkpoints without silently restoring or mer
         endTime: kind === 'nightShift' ? '08:00' : '17:00',
         endDate: kind === 'nightShift' ? '2026-11-11' : '2026-11-10',
       });
-    let saved = await call('/api/drafts', {
-      actor,
-      body: { workspace: autosaveWorkspace(draft), baseVersion: 0, periods: [] },
-    });
+    let saved = await saveDrafts(actor, autosaveWorkspace(draft), 0, { periods: [] });
     const manual = await call('/api/reports', {
       actor,
       body: { autosaveLayout: 1, draft, baseRevision: 0, workspaceVersion: saved.value.version },
     });
     assert.equal(manual.status, 201);
     draft.rows[0].start[0] = '';
-    saved = await call('/api/drafts', {
-      actor,
-      body: {
-        workspace: autosaveWorkspace(draft),
-        baseVersion: manual.value.workspaceVersion,
-        periods: [],
-      },
+    saved = await saveDrafts(actor, autosaveWorkspace(draft), manual.value.workspaceVersion, {
+      periods: [],
     });
     assert.equal(saved.status, 200);
     const query = '/api/graphs?plant=JRE&start=2026-11-01&end=2026-11-30&kind=' + kind;
@@ -4021,10 +3684,7 @@ test('period navigation reads owner data before replacing an archived document a
         endTime: kind === 'nightShift' ? '08:00' : '17:00',
         endDate: kind === 'nightShift' ? '2026-11-11' : '2026-11-10',
       });
-    let saved = await call('/api/drafts', {
-      actor,
-      body: { workspace: autosaveWorkspace(draft), baseVersion: 0, periods: [] },
-    });
+    let saved = await saveDrafts(actor, autosaveWorkspace(draft), 0, { periods: [] });
     assert.equal(saved.status, 200);
     const query =
       '/api/drafts?period=' +
@@ -4034,39 +3694,28 @@ test('period navigation reads owner data before replacing an archived document a
     const elsewhere = structuredClone(draft);
     elsewhere.startDate = '2026-11-20';
     elsewhere.endDate = kind === 'workingHours' ? '2026-11-20' : '2026-11-21';
-    saved = await call('/api/drafts', {
-      actor,
-      body: {
-        workspace: autosaveWorkspace(elsewhere),
-        baseVersion: saved.value.version,
-        periods: [],
-      },
+    saved = await saveDrafts(actor, autosaveWorkspace(elsewhere), saved.value.version, {
+      periods: [],
     });
     assert.equal(saved.status, 200);
     const blank = structuredClone(draft);
     blank.rows[0].start[0] = '';
-    const rejected = await call('/api/drafts', {
-      actor,
-      body: { workspace: autosaveWorkspace(blank), baseVersion: saved.value.version, periods: [] },
+    const rejected = await saveDrafts(actor, autosaveWorkspace(blank), saved.value.version, {
+      periods: [],
     });
     assert.equal(rejected.status, 409);
     assert.deepEqual((await call(query, { actor })).value.draft, before.value.draft);
     const key = ['JRE', kind, draft.startDate, draft.endDate].join(':');
-    const deliberate = await call('/api/drafts', {
-      actor,
-      body: {
-        workspace: autosaveWorkspace(blank),
-        baseVersion: saved.value.version,
-        periods: [],
-        periodVersions: { [key]: before.value.version },
-      },
+    const deliberate = await saveDrafts(actor, autosaveWorkspace(blank), saved.value.version, {
+      periods: [],
+      periodVersions: { [key]: before.value.version },
     });
     assert.equal(deliberate.status, 200);
     const peer = await autosaveActor();
     assert.equal((await call(query, { actor: peer })).value.draft, null);
-    assert.equal(
-      (await call('/api/drafts?period=JRE%3Adaily%3A2026-02-30%3A2026-03-01', { actor })).status,
+    await assertStatus(
       400,
+      call('/api/drafts?period=JRE%3Adaily%3A2026-02-30%3A2026-03-01', { actor }),
     );
   }
 });
@@ -4093,30 +3742,19 @@ test('working daily gas uses owner-scoped complete shift evidence while retainin
     workspace.workingHours[plant] = after;
     workspace.nightShifts[plant] = night;
   }
-  assert.equal(
-    (await call('/api/drafts', { actor, body: { workspace, baseVersion: 0 } })).status,
-    200,
-  );
+  await assertStatus(200, saveDrafts(actor, workspace, 0));
   const other = structuredClone(workspace);
   other.workingHours.JRE.gas.entries[2].refills[0].after.reading = '990';
-  assert.equal(
-    (await call('/api/drafts', { actor: outsider, body: { workspace: other, baseVersion: 0 } }))
-      .status,
-    200,
-  );
+  await assertStatus(200, saveDrafts(outsider, other, 0));
   const read = async () =>
     Object.fromEntries(
       await Promise.all(
         ['reports', 'report_revisions', 'period_autosaves', 'working_drafts', 'users'].map(
           async (table) => [
             table,
-            (
-              await db.query(
-                'SELECT to_jsonb(t) AS row FROM meter_app.' +
-                  table +
-                  ' t ORDER BY to_jsonb(t)::text',
-              )
-            ).rows,
+            await dbRows(
+              'SELECT to_jsonb(t) AS row FROM meter_app.' + table + ' t ORDER BY to_jsonb(t)::text',
+            ),
           ],
         ),
       ),
@@ -4160,10 +3798,7 @@ test('working graph reads resolve nested dates from owner-scoped raw readings wi
       });
       draft.water = { start: String(100 + i * 10), end: '130' };
       if (plant === 'JRE') draft.airCompressor = { start: String(1000 + i * 10), end: '1030' };
-      const response = await call('/api/drafts', {
-        actor,
-        body: { workspace: autosaveWorkspace(draft), baseVersion: version },
-      });
+      const response = await saveDrafts(actor, autosaveWorkspace(draft), version);
       assert.equal(response.status, 200);
       version = response.value.version;
     }
@@ -4248,10 +3883,7 @@ test('Gateway administration, device actions, shared transport dedup and operato
     let bearer, secondBearer, deviceKey;
     await t.test('admin CRUD, shared IDs, origin and sealed Gateway key downloads', async () => {
       assert.equal((await manage('create', {}, viewer)).status, 403);
-      assert.equal(
-        (await manage('create', {}, owner, { Origin: 'https://other.example' })).status,
-        403,
-      );
+      await assertStatus(403, manage('create', {}, owner, { Origin: 'https://other.example' }));
       const created = await manage('create', {
         display_name: 'Test Gateway',
         location: 'Utility room',
@@ -4295,14 +3927,8 @@ test('Gateway administration, device actions, shared transport dedup and operato
       'gateway auth, sync bounds, bind conflicts and restricted LoRa download',
       async () => {
         assert.equal((await forward(sync, 'x'.repeat(43))).value.error, 'GATEWAY_UNAUTHORIZED');
-        assert.equal(
-          (await forward(sync, bearer, gatewayId, { 'Content-Type': 'text/plain' })).status,
-          415,
-        );
-        assert.equal(
-          (await forward({ action: 'sync', firmware: 'x'.repeat(16400) }, bearer)).status,
-          413,
-        );
+        await assertStatus(415, forward(sync, bearer, gatewayId, { 'Content-Type': 'text/plain' }));
+        await assertStatus(413, forward({ action: 'sync', firmware: 'x'.repeat(16400) }, bearer));
         assert.equal((await forward({ ...sync, nodes: [{}] }, bearer)).status, 400);
         const first = await forward(sync, bearer);
         assert.equal(first.status, 200);
@@ -4327,11 +3953,11 @@ test('Gateway administration, device actions, shared transport dedup and operato
         assert.equal((await forward(pair, secondBearer, secondId)).value.error, 'DEVICE_BOUND');
         assert.notEqual(
           (
-            await db.query(
+            await dbRow(
               'SELECT lora_credential FROM meter_app.iot_gateway_bindings WHERE device_id=$1',
               [id],
             )
-          ).rows[0].lora_credential,
+          ).lora_credential,
           loraFile,
         );
         const download = { action: 'lora_credential', device_id: id };
@@ -4388,17 +4014,14 @@ test('Gateway administration, device actions, shared transport dedup and operato
         const duplicate = await lora();
         assert.equal(duplicate.status, 200);
         assert.deepEqual(duplicate.value, { event_id: event.event_id, duplicate: true });
-        assert.equal(
-          (await lora({ ...event, readings: { active_energy_kwh: '124' } })).status,
-          409,
-        );
+        await assertStatus(409, lora({ ...event, readings: { active_energy_kwh: '124' } }));
         assert.equal(
           (
-            await db.query(
+            await dbRow(
               'SELECT count(*)::int AS n FROM meter_app.iot_readings WHERE device_id=$1 AND event_id=$2',
               [id, event.event_id],
             )
-          ).rows[0].n,
+          ).n,
           1,
         );
         const snapshot = () =>
@@ -4435,14 +4058,12 @@ test('Gateway administration, device actions, shared transport dedup and operato
         assert.equal((await forward({ action: 'unbind', lora_node_id: 2 }, bearer)).status, 200);
         assert.equal((await lora()).status, 403);
         assert.equal((await card({ action: 'lora_credential', device_id: id })).status, 409);
-        assert.equal(
-          (
-            await forward(
-              { action: 'bind', lora_node_id: 2, device_id: id, lora_credential: 'fixture' },
-              bearer,
-            )
-          ).status,
+        await assertStatus(
           201,
+          forward(
+            { action: 'bind', lora_node_id: 2, device_id: id, lora_credential: 'fixture' },
+            bearer,
+          ),
         );
         assert.equal((await manage('unbind', { lora_node_id: 2 })).status, 200);
         assert.equal((await lora()).status, 403);

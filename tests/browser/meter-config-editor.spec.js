@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { buildBuiltinMeterConfig } from '../../meter-config.js';
 import { reportPeriods } from '../fixtures/report-periods.mjs';
-import { modernWorkspace } from './fixtures.js';
+import { testUser, mockUser, mockNoTime, dailyWorkspace, mockCatalog } from './fixtures.js';
 
 const catalog = JSON.parse(
   await readFile(new URL('../fixtures/meter-config-editor-catalog.json', import.meta.url), 'utf8'),
@@ -537,25 +537,9 @@ test('edits Excel letters, reviews the changed positions, and copies the publish
     start: '100',
     end: String(100 + delta),
   }));
-  const workspace = modernWorkspace({
-    version: 4,
-    drafts: { JRE: draft, UNILAND: reportPeriods('UNILAND', '2026-12-12')[0] },
-  });
-  await page.route('**/api/auth', (route) =>
-    route.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'excel-operator',
-          role: 'operator',
-          mustChangePassword: false,
-          canEditMeterConfig: false,
-        },
-      },
-    }),
-  );
-  await page.route('**/api/time', (route) => route.fulfill({ status: 503, json: {} }));
+  const workspace = dailyWorkspace(draft, reportPeriods('UNILAND', '2026-12-12')[0]);
+  await mockUser(page, testUser('excel-operator', { canEditMeterConfig: false }));
+  await mockNoTime(page);
   await page.route('**/api/drafts', (route) =>
     route.fulfill({
       json: { version: 1, workspace: route.request().postDataJSON()?.workspace ?? workspace },
@@ -564,14 +548,9 @@ test('edits Excel letters, reviews the changed positions, and copies the publish
   await page.route('**/api/drafts?**', (route) =>
     route.fulfill({ json: { draft: null, version: 0 } }),
   );
-  await page.route('**/api/users?**', (route) => {
-    const factory = new URL(route.request().url()).searchParams.get('factory');
-    const index = { enabled: true, catalog: 'edited-columns', heads: { JRE: 1, UNILAND: 0 } };
-    const versions =
-      factory === 'JRE' ? [...builtin.versions.JRE, published] : builtin.versions.UNILAND;
-    return route.fulfill({
-      json: factory ? { ...index, factory, versions, nextAfter: null } : index,
-    });
+  await mockCatalog(page, 'edited-columns', {
+    JRE: [...builtin.versions.JRE, published],
+    UNILAND: builtin.versions.UNILAND,
   });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/app');

@@ -1,20 +1,30 @@
-import { test, expect, openSignIn } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  pageErrors,
+  openSignIn,
+  announceAccountChange,
+  hideTab,
+  mockMeters,
+  powerMeter,
+  submitSignIn,
+} from './fixtures.js';
+import { readFile } from 'node:fs/promises';
 
-const operator = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'route-operator',
-  role: 'operator',
-  mustChangePassword: false,
-};
+const operator = testUser('r-operator');
+const downloadText = async (download) => readFile(await download.path(), 'utf8');
 
 test('Smart Meter Reading supports a protected direct URL and a clear disabled state without device credentials', async ({
   page,
 }) => {
   const state = await setup(page);
   let reads = 0;
-  await page.route('**/api/iot-readings?**', (route) => {
+  await mockMeters(page, () => {
     reads++;
-    return route.fulfill({ json: { enabled: false, devices: [], readings: [] } });
+    return { enabled: false };
   });
   await page.goto('/iot-power-meter-reading');
   await expect(page.locator('#iot-dialog')).toBeVisible();
@@ -35,30 +45,19 @@ test('manual meter read has compact pending feedback and cannot be spammed from 
   let requests = 0;
   let pending = false;
   let requestedAt = null;
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        server_time: new Date().toISOString(),
-        connection: { manual_refresh_enabled: true, telemetry_interval_seconds: 600 },
-        devices: [
-          {
-            device_id: 'sample-source',
-            plant: 'JRE',
-            meter_id: 'meter-1',
-            meter_profile: 'fort',
-            active: true,
-            last_received_at: new Date().toISOString(),
-            latest_reading: null,
-            refresh_pending: pending,
-            refresh_requested_at: requestedAt,
-            refresh_completed_at: null,
-          },
-        ],
-        readings: [],
-      },
-    }),
-  );
+  await mockMeters(page, () => ({
+    server_time: new Date().toISOString(),
+    connection: { manual_refresh_enabled: true, telemetry_interval_seconds: 600 },
+    devices: [
+      powerMeter('sample-source', {
+        last_received_at: new Date().toISOString(),
+        latest_reading: null,
+        refresh_pending: pending,
+        refresh_requested_at: requestedAt,
+        refresh_completed_at: null,
+      }),
+    ],
+  }));
   await page.route('**/api/iot-refresh', (route) => {
     requests++;
     pending = true;
@@ -85,32 +84,23 @@ test('an open meter panel repaints the last accepted transport on status refresh
   const time = '2026-12-16T01:00:02Z';
   await page.clock.install({ time: new Date(time) });
   let statusPolls = 0;
-  await page.route('**/api/iot-readings?**', (route) => {
-    const statusOnly = new URL(route.request().url()).searchParams.has('status_only');
+  await mockMeters(page, (query) => {
+    const statusOnly = query.has('status_only');
     if (statusOnly) statusPolls++;
-    return route.fulfill({
-      json: {
-        enabled: true,
-        server_time: time,
-        connection: { gateway_ready: true },
-        devices: [
-          {
-            device_id: 'transport-card',
-            plant: 'JRE',
-            meter_id: 'meter-1',
-            meter_profile: 'fort',
-            active: true,
-            last_received_at: time,
-            last_transport: statusOnly && statusPolls === 1 ? 'lora' : 'wifi',
-            last_gateway_id: statusOnly ? 'gateway_test' : null,
-            lora_gateway_id: 'gateway_test',
-            lora_node_id: 2,
-            gateway_display_name: 'Test Gateway',
-          },
-        ],
-        readings: [],
-      },
-    });
+    return {
+      server_time: time,
+      connection: { gateway_ready: true },
+      devices: [
+        powerMeter('transport-card', {
+          last_received_at: time,
+          last_transport: statusOnly && statusPolls === 1 ? 'lora' : 'wifi',
+          last_gateway_id: statusOnly ? 'gateway_test' : null,
+          lora_gateway_id: 'gateway_test',
+          lora_node_id: 2,
+          gateway_display_name: 'Test Gateway',
+        }),
+      ],
+    };
   });
   await page.goto('/iot-power-meter-reading');
   const dialog = page.locator('#iot-dialog');
@@ -129,32 +119,25 @@ test('an admin Gateway card shows reported diagnostics, including zero and unbou
   page,
 }) => {
   await setup(page, { role: 'admin' });
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        server_time: '2026-12-16T01:00:02Z',
-        connection: { gateway_ready: true },
-        devices: [],
-        readings: [],
-        gateways: [
-          {
-            gateway_id: 'gateway_test',
-            active: true,
-            nodes: [],
-            diagnostics: {
-              rejected_records: 0,
-              last_rejected_code: null,
-              last_rejected_event_id: 'test_event',
-              lost_records: 3,
-              candidates_unavailable: true,
-            },
-            node_diagnostics: [{ lora_node_id: 2, quota_not_admitted: 4, quarantined_records: 1 }],
-          },
-        ],
+  await mockMeters(page, () => ({
+    server_time: '2026-12-16T01:00:02Z',
+    connection: { gateway_ready: true },
+    gateways: [
+      {
+        gateway_id: 'gateway_test',
+        active: true,
+        nodes: [],
+        diagnostics: {
+          rejected_records: 0,
+          last_rejected_code: null,
+          last_rejected_event_id: 'test_event',
+          lost_records: 3,
+          candidates_unavailable: true,
+        },
+        node_diagnostics: [{ lora_node_id: 2, quota_not_admitted: 4, quarantined_records: 1 }],
       },
-    }),
-  );
+    ],
+  }));
   await page.goto('/iot-power-meter-reading');
   const card = page.locator('[data-iot-gateway="gateway_test"]');
   await expect(card.getByRole('heading', { name: 'Sync diagnostics' })).toBeVisible();
@@ -171,9 +154,9 @@ test('an admin Gateway card shows reported diagnostics, including zero and unbou
 test('Smart Meter Reading never fetches private telemetry before login', async ({ page }) => {
   await setup(page, { signedIn: false });
   let reads = 0;
-  await page.route('**/api/iot-readings?**', (r) => {
+  await mockMeters(page, () => {
     reads++;
-    return r.fulfill({ json: { enabled: true, devices: [], readings: [] } });
+    return {};
   });
   await page.goto('/iot-power-meter-reading');
   await expect(page).toHaveURL(/\/$/);
@@ -195,19 +178,16 @@ for (const outcome of ['sync-on', 'sync-off', 'expired']) {
         pending = false,
         completed = false,
         requested = null;
-      const device = () => ({
-        device_id: 'timed-node',
-        plant: 'JRE',
-        meter_id: 'warehouse',
-        meter_profile: 'fort',
-        active: true,
-        last_received_at: new Date(now).toISOString(),
-        refresh_pending: pending,
-        refresh_requested_at: requested,
-        refresh_completed_at: completed ? new Date(now).toISOString() : null,
-      });
-      await page.route('**/api/iot-readings?**', (route) => {
-        const light = new URL(route.request().url()).searchParams.has('status_only');
+      const device = () =>
+        powerMeter('timed-node', {
+          meter_id: 'warehouse',
+          last_received_at: new Date(now).toISOString(),
+          refresh_pending: pending,
+          refresh_requested_at: requested,
+          refresh_completed_at: completed ? new Date(now).toISOString() : null,
+        });
+      await mockMeters(page, (query) => {
+        const light = query.has('status_only');
         if (light) status++;
         else full++;
         const d = device();
@@ -219,16 +199,12 @@ for (const outcome of ['sync-on', 'sync-off', 'expired']) {
               current_a: '1.234567',
             },
           };
-        return route.fulfill({
-          json: {
-            enabled: true,
-            status_only: light,
-            server_time: new Date(now).toISOString(),
-            connection: { manual_refresh_enabled: true },
-            devices: [d],
-            readings: [],
-          },
-        });
+        return {
+          status_only: light,
+          server_time: new Date(now).toISOString(),
+          connection: { manual_refresh_enabled: true },
+          devices: [d],
+        };
       });
       await page.route('**/api/iot-refresh', (route) => {
         posts++;
@@ -295,27 +271,17 @@ test('unconfirmed read requests retain a local cooldown and do not claim a recei
   await setup(page, { role: 'admin' });
   await page.clock.install({ time: new Date('2026-11-06T01:00:00Z') });
   let posts = 0;
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        server_time: new Date().toISOString(),
-        connection: { manual_refresh_enabled: true },
-        readings: [],
-        devices: [
-          {
-            device_id: 'uncertain',
-            plant: 'JRE',
-            meter_id: 'test',
-            meter_profile: 'fort',
-            active: true,
-            last_received_at: new Date().toISOString(),
-            refresh_pending: false,
-          },
-        ],
-      },
-    }),
-  );
+  await mockMeters(page, () => ({
+    server_time: new Date().toISOString(),
+    connection: { manual_refresh_enabled: true },
+    devices: [
+      powerMeter('uncertain', {
+        meter_id: 'test',
+        last_received_at: new Date().toISOString(),
+        refresh_pending: false,
+      }),
+    ],
+  }));
   await page.route('**/api/iot-refresh', (route) => {
     posts++;
     return route.abort('failed');
@@ -338,33 +304,21 @@ test('Smart Meter Reading renders exact received values as text and filters even
 }) => {
   const state = await setup(page);
   const requests = [];
-  await page.route('**/api/iot-readings?**', (route) => {
-    requests.push(new URL(route.request().url()).searchParams.get('event_type'));
-    return route.fulfill({
-      json: {
-        enabled: true,
-        devices: [
-          {
-            device_id: 'test-source',
-            plant: 'JRE',
-            meter_id: 'meter-1',
-            meter_profile: 'fort',
-            active: true,
-            last_received_at: '2026-11-01T01:00:03Z',
-          },
-        ],
-        readings: [
-          {
-            device_id: 'test-source',
-            event_id: 'sample-1',
-            captured_at: '2026-11-01T01:00:00Z',
-            received_at: '2026-11-01T01:00:03Z',
-            event_type: 'checkpoint',
-            payload: { readings: { active_energy_kwh: '123.000001' } },
-          },
-        ],
-      },
-    });
+  await mockMeters(page, (query) => {
+    requests.push(query.get('event_type'));
+    return {
+      devices: [powerMeter('test-source', { last_received_at: '2026-11-01T01:00:03Z' })],
+      readings: [
+        {
+          device_id: 'test-source',
+          event_id: 'sample-1',
+          captured_at: '2026-11-01T01:00:00Z',
+          received_at: '2026-11-01T01:00:03Z',
+          event_type: 'checkpoint',
+          payload: { readings: { active_energy_kwh: '123.000001' } },
+        },
+      ],
+    };
   });
   await page.goto('/iot-power-meter-reading');
   await expect(page.locator('#iot-data')).toContainText('123 kWh');
@@ -377,34 +331,28 @@ test('diagnostic meter cards show latest kWh and phase currents while operator c
   page,
 }, testInfo) => {
   const state = await setup(page);
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        connection: { manual_refresh_enabled: true, card_management_ready: true },
-        devices: [
-          {
-            device_id: 'synthetic-source',
-            plant: 'UNILAND',
-            meter_id: 'custom-meter',
-            meter_profile: 'custom',
-            active: true,
-            last_received_at: '2026-11-01T01:00:03Z',
-            latest_reading: {
-              captured_at: '2026-11-01T01:00:00Z',
-              readings: {
-                active_energy_kwh: '123.000001',
-                current_l1_a: '12.01',
-                current_l2_a: '11.9',
-                current_l3_a: '0',
-              },
-            },
+  await mockMeters(page, () => ({
+    connection: { manual_refresh_enabled: true, card_management_ready: true },
+    devices: [
+      {
+        device_id: 'synthetic-source',
+        plant: 'UNILAND',
+        meter_id: 'custom-meter',
+        meter_profile: 'custom',
+        active: true,
+        last_received_at: '2026-11-01T01:00:03Z',
+        latest_reading: {
+          captured_at: '2026-11-01T01:00:00Z',
+          readings: {
+            active_energy_kwh: '123.000001',
+            current_l1_a: '12.01',
+            current_l2_a: '11.9',
+            current_l3_a: '0',
           },
-        ],
-        readings: [],
+        },
       },
-    }),
-  );
+    ],
+  }));
   await page.goto('/iot-power-meter-reading');
   await expect(page.locator('.iot-device-card')).toContainText('123 kWh');
   await expect(page.locator('.iot-device-card')).toContainText('L1 12.01 A · L2 11.9 A · L3 0 A');
@@ -432,33 +380,23 @@ test('device presence is independent of readings, expires without refreshing and
         server_time: '2026-11-05T02:00:00Z',
         readings: [],
         devices: [
-          {
-            device_id: 'connected-node',
-            plant: 'JRE',
+          powerMeter('connected-node', {
             meter_id: 'warehouse',
-            meter_profile: 'fort',
-            active: true,
             last_received_at: '2026-11-05T02:00:00Z',
             latest_reading: null,
-          },
-          {
-            device_id: 'unseen-node',
+          }),
+          powerMeter('unseen-node', {
             plant: 'UNILAND',
             meter_id: 'other',
-            meter_profile: 'fort',
-            active: true,
             last_received_at: null,
             latest_reading: null,
-          },
-          {
-            device_id: 'disabled-node',
-            plant: 'JRE',
+          }),
+          powerMeter('disabled-node', {
             meter_id: 'old',
-            meter_profile: 'fort',
             active: false,
             last_received_at: '2026-11-05T02:00:00Z',
             latest_reading: null,
-          },
+          }),
         ],
       },
     });
@@ -509,25 +447,14 @@ test('admin manages card names, repeatable connection JSON and reversible remova
     if (route.request().method() === 'POST') reportWrites++;
     return route.fulfill({ json: { reports: [] } });
   });
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        devices:
-          device &&
-          (!device.archived_at ||
-            new URL(route.request().url()).searchParams.has('include_archived'))
-            ? [device]
-            : [],
-        readings: [],
-        connection: {
-          schema_version: 1,
-          endpoint: 'https://iot.example.com/api/iot-ingest',
-          card_management_ready: true,
-        },
-      },
-    }),
-  );
+  await mockMeters(page, (query) => ({
+    devices: device && (!device.archived_at || query.has('include_archived')) ? [device] : [],
+    connection: {
+      schema_version: 1,
+      endpoint: 'https://iot.example.com/api/iot-ingest',
+      card_management_ready: true,
+    },
+  }));
   await page.route('**/api/iot-devices', (route) => {
     const body = route.request().postDataJSON();
     requests.push(body);
@@ -567,10 +494,7 @@ test('admin manages card names, repeatable connection JSON and reversible remova
     page.locator('#iot-config-download').click(),
   ]);
   expect(download.suggestedFilename()).toBe('iot_credentials.local.h');
-  const stream = await download.createReadStream();
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  const config = Buffer.concat(chunks).toString('utf8');
+  const config = await downloadText(download);
   expect(config).toContain('#define IOT_DEV_ENDPOINT "https://iot.example.com/api/iot-ingest"');
   expect(config).toContain('#define IOT_DEV_BEARER "' + key + '"');
   expect(requests).toEqual([
@@ -594,10 +518,7 @@ test('admin manages card names, repeatable connection JSON and reversible remova
     page.waitForEvent('download'),
     card.locator('[data-iot-action="config"]').click(),
   ]);
-  const jsonStream = await jsonDownload.createReadStream();
-  const jsonChunks = [];
-  for await (const chunk of jsonStream) jsonChunks.push(chunk);
-  const details = Buffer.concat(jsonChunks).toString('utf8');
+  const details = await downloadText(jsonDownload);
   expect(JSON.parse(details).device_id).toBe('custom-lora-source');
   expect(details).not.toContain(key);
   await card.locator('[data-iot-action="edit"]').click();
@@ -650,24 +571,15 @@ test('removed cards delete permanently only after the typed id and password, and
     if (route.request().method() === 'POST') reportWrites++;
     return route.fulfill({ json: { reports: [] } });
   });
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        devices: devices.filter(
-          (d) =>
-            !d.archived_at || new URL(route.request().url()).searchParams.has('include_archived'),
-        ),
-        readings: [],
-        connection: {
-          schema_version: 1,
-          endpoint: 'https://iot.example.com/api/iot-ingest',
-          card_management_ready: true,
-          purge_ready: true,
-        },
-      },
-    }),
-  );
+  await mockMeters(page, (query) => ({
+    devices: devices.filter((d) => !d.archived_at || query.has('include_archived')),
+    connection: {
+      schema_version: 1,
+      endpoint: 'https://iot.example.com/api/iot-ingest',
+      card_management_ready: true,
+      purge_ready: true,
+    },
+  }));
   let wrongPassword = true;
   await page.route('**/api/iot-devices', (route) => {
     const body = route.request().postDataJSON();
@@ -770,21 +682,15 @@ test('a card downloads the same private firmware header again without showing th
     last_received_at: null,
     credential_stored: stored,
   });
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        devices: [device('flow-01', true), device('pm-old', false)],
-        readings: [],
-        connection: {
-          schema_version: 1,
-          endpoint: 'https://iot.example.com/api/iot-ingest',
-          card_management_ready: true,
-          credential_download_ready: true,
-        },
-      },
-    }),
-  );
+  await mockMeters(page, () => ({
+    devices: [device('flow-01', true), device('pm-old', false)],
+    connection: {
+      schema_version: 1,
+      endpoint: 'https://iot.example.com/api/iot-ingest',
+      card_management_ready: true,
+      credential_download_ready: true,
+    },
+  }));
   await page.route('**/api/iot-devices', (route) => {
     const body = route.request().postDataJSON();
     requests.push(body);
@@ -806,9 +712,7 @@ test('a card downloads the same private firmware header again without showing th
   await expect(stored.locator('[data-iot-action="config"]')).toBeEnabled();
   const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
   expect(file.suggestedFilename()).toBe('iot_credentials.local.h');
-  const chunks = [];
-  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
-  const header = Buffer.concat(chunks).toString('utf8');
+  const header = await downloadText(file);
   expect(header).toContain('#define IOT_DEV_DEVICE_ID "flow-01"');
   expect(header).toContain('#define IOT_DEV_METER_ID "meterflow-01"');
   expect(header).toContain('#define IOT_DEV_ENDPOINT "https://iot.example.com/api/iot-ingest"');
@@ -832,19 +736,12 @@ test('an open admin editor follows database readiness and keeps real typed name 
   const state = await setup(page, { role: 'admin' });
   let ready = false,
     writes = 0;
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        devices: [],
-        readings: [],
-        connection: {
-          endpoint: 'https://iot.example.com/api/iot-ingest',
-          card_management_ready: ready,
-        },
-      },
-    }),
-  );
+  await mockMeters(page, () => ({
+    connection: {
+      endpoint: 'https://iot.example.com/api/iot-ingest',
+      card_management_ready: ready,
+    },
+  }));
   await page.route('**/api/iot-devices', (route) => {
     writes++;
     return route.fulfill({ status: 503, json: { error: 'IOT_MANAGEMENT_NOT_READY' } });
@@ -890,16 +787,9 @@ test('closing diagnostics while a key request is pending discards late private r
   const pending = new Promise((resolve) => {
     release = resolve;
   });
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        devices: [],
-        readings: [],
-        connection: { schema_version: 1, endpoint: 'https://iot.example.com/api/iot-ingest' },
-      },
-    }),
-  );
+  await mockMeters(page, () => ({
+    connection: { schema_version: 1, endpoint: 'https://iot.example.com/api/iot-ingest' },
+  }));
   await page.route('**/api/iot-devices', async (route) => {
     started = true;
     await pending;
@@ -942,29 +832,14 @@ async function setup(
   const pending = new Promise((resolve) => {
     release = resolve;
   });
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 9, 23, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 2,
-      },
-    }),
-  );
-  await page.route('**/api/auth', (route) => {
-    if (route.request().method() === 'POST') {
-      const action = route.request().postDataJSON().action;
-      if (action === 'logout') user = null;
-      else if (action === 'login')
-        user = { ...operator, role, mustChangePassword: passwordRequired };
-      else if (action === 'changePassword') user = { ...user, mustChangePassword: false };
-    }
-    return route.fulfill({ json: { available: true, user } });
+  const errors = pageErrors(page);
+  await mockTime(page, Date.UTC(2026, 9, 23, 1));
+  await mockUser(page, (body) => {
+    if (body?.action === 'logout') user = null;
+    if (body?.action === 'login')
+      user = { ...operator, role, mustChangePassword: passwordRequired };
+    if (body?.action === 'changePassword') user = { ...user, mustChangePassword: false };
+    return user;
   });
   await page.route('**/api/graphs?**', (route) => {
     graphRequests++;
@@ -1015,27 +890,21 @@ for (const identityChange of ['session expiry', 'account switch']) {
       now += 1000;
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const calls = { posts: 0, samples: 0, chart: [], trend: [] };
-      await page.route('**/api/iot-readings?**', (route) =>
-        route.fulfill({
-          json: {
-            enabled: true,
-            connection: { gas_ready: true, manual_refresh_enabled: false },
-            server_time: new Date(now).toISOString(),
-            readings: [],
-            devices: [
-              {
-                device_id: 'gas_source',
-                meter_id: 'gas_meter',
-                meter_profile: 'gas-turbine',
-                active: true,
-                display_name: 'Gas meter',
-                last_received_at: captured,
-                latest_reading: { captured_at: captured, readings: { standard_volume_nm3: '40' } },
-              },
-            ],
+      await mockMeters(page, () => ({
+        connection: { gas_ready: true, manual_refresh_enabled: false },
+        server_time: new Date(now).toISOString(),
+        devices: [
+          {
+            device_id: 'gas_source',
+            meter_id: 'gas_meter',
+            meter_profile: 'gas-turbine',
+            active: true,
+            display_name: 'Gas meter',
+            last_received_at: captured,
+            latest_reading: { captured_at: captured, readings: { standard_volume_nm3: '40' } },
           },
-        }),
-      );
+        ],
+      }));
       await page.route(
         (url) => url.pathname === '/api/iot-watch',
         (route) => {
@@ -1191,10 +1060,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       await expect.poll(() => calls.trend).toEqual([6, 6]);
       await expect.poll(() => calls.posts).toBeGreaterThan(beforeRefresh[0]);
       const visible = count();
-      await page.evaluate(() => {
-        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
+      await hideTab(page);
       await expect(gaugeValue).toHaveText('1.235');
       await page.clock.fastForward(45000);
       expect(count()).toEqual(visible);
@@ -1213,11 +1079,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       } else {
         switchedUserId = state.switchAccount();
-        await page.evaluate(() =>
-          window.dispatchEvent(
-            new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
-          ),
-        );
+        await announceAccountChange(page);
       }
       await expect(page.locator('#iot-dialog')).not.toBeVisible();
       await expect(page.locator('#iot-data')).toBeEmpty();
@@ -1249,31 +1111,25 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   let posts = 0;
   let active = true;
   let history = 0;
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        connection: { gas_ready: true },
-        server_time: new Date(now).toISOString(),
-        readings: [],
-        devices: [
-          {
-            device_id: 'gas_source',
-            meter_id: 'gas_meter',
-            meter_profile: 'gas-turbine',
-            active,
-          },
-          {
-            device_id: 'archived_source',
-            meter_id: 'archived_meter',
-            meter_profile: 'gas-turbine',
-            active: false,
-            archived_at: new Date(now).toISOString(),
-          },
-        ],
+  await mockMeters(page, () => ({
+    connection: { gas_ready: true },
+    server_time: new Date(now).toISOString(),
+    devices: [
+      {
+        device_id: 'gas_source',
+        meter_id: 'gas_meter',
+        meter_profile: 'gas-turbine',
+        active,
       },
-    }),
-  );
+      {
+        device_id: 'archived_source',
+        meter_id: 'archived_meter',
+        meter_profile: 'gas-turbine',
+        active: false,
+        archived_at: new Date(now).toISOString(),
+      },
+    ],
+  }));
   await page.route(
     (url) => url.pathname === '/api/iot-watch',
     (route) => {
@@ -1362,21 +1218,14 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
 test('gas setup notice and provisioning choice follow the server capability', async ({ page }) => {
   await setup(page, { role: 'admin' });
   let ready = false;
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        server_time: '2026-12-01T05:00:00Z',
-        devices: [],
-        readings: [],
-        connection: {
-          gas_ready: ready,
-          card_management_ready: true,
-          endpoint: 'https://iot.example.com/api/iot-ingest',
-        },
-      },
-    }),
-  );
+  await mockMeters(page, () => ({
+    server_time: '2026-12-01T05:00:00Z',
+    connection: {
+      gas_ready: ready,
+      card_management_ready: true,
+      endpoint: 'https://iot.example.com/api/iot-ingest',
+    },
+  }));
   await page.goto('/iot-power-meter-reading');
   await expect(page.getByText('Gas flow meters require database setup.')).toBeVisible();
   const option = page.locator('#iot-node-profiles option[value="gas-turbine"]');
@@ -1456,9 +1305,7 @@ test('protected initial links wait for sign-in and required password change; log
   await expect(page.locator('#report-workspace')).toBeHidden();
   expect(state.graphRequests()).toBe(0);
   await openSignIn(page);
-  await page.fill('#login-username', operator.username);
-  await page.fill('#login-password', 'Synthetic old password 123');
-  await page.click('#login-submit');
+  await submitSignIn(page, operator.username);
   await expect(page.locator('#password-required')).toBeVisible();
   await path(page, '/');
   expect(state.graphRequests()).toBe(0);
@@ -1496,11 +1343,7 @@ for (const role of ['operator', 'admin'])
       await page.reload();
       await expect(page.locator('#users-dialog')).toBeVisible();
       state.switchAccount();
-      await page.evaluate(() =>
-        window.dispatchEvent(
-          new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
-        ),
-      );
+      await announceAccountChange(page);
       await path(page, '/app');
       await expect(page.locator('#users-dialog')).not.toBeVisible();
       await expect(page.locator('#temporary-password')).toHaveValue('');
@@ -1600,9 +1443,7 @@ test('menus open as full pages: tabs stay usable, slides follow the tab order, E
   isMobile,
 }) => {
   const state = await setup(page, { role: 'admin' });
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({ json: { enabled: true, devices: [], readings: [], connection: {} } }),
-  );
+  await mockMeters(page, () => ({ connection: {} }));
   // Record each page slide: which element and where it starts.
   await page.addInitScript(() => {
     const animate = Element.prototype.animate;
@@ -1715,22 +1556,16 @@ for (const role of ['admin', 'operator']) {
       ],
     };
     const writes = [];
-    await page.route('**/api/iot-readings?**', (route) =>
-      route.fulfill({
-        json: {
-          enabled: true,
-          server_time: now,
-          devices: [meter],
-          gateways: [gateway],
-          readings: [],
-          connection: {
-            gateway_ready: true,
-            card_management_ready: true,
-            endpoint: 'https://example.com/api/iot-ingest',
-          },
-        },
-      }),
-    );
+    await mockMeters(page, () => ({
+      server_time: now,
+      devices: [meter],
+      gateways: [gateway],
+      connection: {
+        gateway_ready: true,
+        card_management_ready: true,
+        endpoint: 'https://example.com/api/iot-ingest',
+      },
+    }));
     await page.route('**/api/iot-gateways', (route) => {
       writes.push(route.request().postDataJSON());
       gateway.location = 'Panel room';

@@ -1,4 +1,18 @@
-import { test, expect, modernWorkspace, checkpointReply } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockNoTime,
+  mockDrafts,
+  pageErrors,
+  cell,
+  modernWorkspace,
+  dailyWorkspace,
+  checkpointReply,
+  tabCopy,
+} from './fixtures.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../../engine.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import { graphRecords } from '../../graph-data.js';
@@ -13,20 +27,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { exampleDraft } from '../../examples.js';
 
-const user = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'draft-user',
-  role: 'operator',
-  mustChangePassword: false,
-};
-const empty = () =>
-  modernWorkspace({
-    version: 4,
-    drafts: { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') },
-    reportLinks: {},
-  });
-const cell = (page, side = 'start') =>
-  page.locator('.meter-input[data-row="0"][data-meter="0"][data-side="' + side + '"]');
+const user = testUser('draft-user');
 async function setup(page, { workspace = null } = {}) {
   const state = {
     workspace,
@@ -46,19 +47,8 @@ async function setup(page, { workspace = null } = {}) {
   // Persistence tests advance minutes of time; motion has its own browser suite.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.install();
-  await page.route('**/api/time', (r) =>
-    r.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 8, 24, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 2,
-      },
-    }),
-  );
-  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
+  await mockTime(page, Date.UTC(2026, 8, 24, 1));
+  await mockUser(page, user);
   await page.route('**/api/drafts', (r) => {
     let recordsChanged = false;
     if (r.request().method() === 'POST') {
@@ -217,7 +207,7 @@ test('partial autosaves populate monitoring and monthly table without a manual c
 }) => {
   const state = await setup(page);
   await cell(page).fill('100');
-  await cell(page, 'end').fill('110');
+  await cell(page, 0, 'end').fill('110');
   await page.locator('#open-graphs').click();
   await expect(page.locator('#graph-status')).toContainText('saved');
   expect(state.reports).toBe(0);
@@ -238,11 +228,11 @@ test('another device editing different readings merges without a conflict and ke
   state.workspace = structuredClone(state.workspace);
   state.workspace.drafts.JRE.rows[0].end[0] = '130';
   state.version++;
-  const second = page.locator('.meter-input[data-row="1"][data-meter="0"][data-side="start"]');
+  const second = cell(page, 1);
   await second.fill('200');
   await page.keyboard.press('Control+s');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
-  await expect(cell(page, 'end')).toHaveValue('130');
+  await expect(cell(page, 0, 'end')).toHaveValue('130');
   await expect(second).toHaveValue('200');
   await expect(second).toBeFocused();
   await page.keyboard.type('5');
@@ -259,7 +249,7 @@ test('a date change after another device saved a different reading merges and mo
 }) => {
   // Field report 2026-12-22: on a shared operator account the After-production date could not
   // be changed. The account copy still had undated empty slots that this tab had dated from NTP.
-  const initial = empty();
+  const initial = dailyWorkspace();
   initial.drafts.JRE.startDate = '2026-09-23';
   initial.drafts.JRE.endDate = '2026-09-24';
   initial.drafts.JRE.rows[0].start[0] = '100';
@@ -268,7 +258,7 @@ test('a date change after another device saved a different reading merges and mo
   state.workspace = structuredClone(state.workspace);
   state.workspace.drafts.JRE.rows[1].start[0] = '555';
   state.version++;
-  const third = page.locator('.meter-input[data-row="2"][data-meter="0"][data-side="start"]');
+  const third = cell(page, 2);
   await third.fill('77');
   await page.locator('#reading-mode').selectOption('workingHours');
   await page.locator('#work-date').fill('2026-09-20');
@@ -286,13 +276,13 @@ test('Clear empties shared gas readings in the other recording mode as it does e
   page,
 }) => {
   // Field question 2026-12-22: Clear emptied kWh but the gas reading came back.
-  const initial = empty();
+  const initial = dailyWorkspace();
   initial.drafts.JRE.startDate = '2026-09-23';
   initial.drafts.JRE.endDate = '2026-09-24';
   await setup(page, { workspace: initial });
   const r32 = (side) => page.locator(`[data-gas="R32"] [data-gas-point="${side}"]`);
   await cell(page).fill('100');
-  await cell(page, 'end').fill('110');
+  await cell(page, 0, 'end').fill('110');
   await page.locator('[data-gas-enable="R32"]').check();
   await r32('start').fill('587');
   await r32('end').fill('550');
@@ -347,7 +337,7 @@ test('newer account draft conflicts preserve both server data and local partial 
 }) => {
   const state = await setup(page);
   await cell(page).fill('111');
-  state.workspace = empty();
+  state.workspace = dailyWorkspace();
   state.workspace.drafts.JRE.rows[0].start[0] = '222';
   state.version = 1;
   await page.keyboard.press('Control+s');
@@ -457,7 +447,7 @@ test('continuous editing syncs within fifteen seconds and late acknowledgments k
 test('damaged local journal is not overwritten or sent automatically', async ({ page }) => {
   const state = await setup(page);
   const broken = JSON.stringify({
-    ...empty(),
+    ...dailyWorkspace(),
     tabRecovery: { version: 0, pending: true, pendingPeriods: { broken: true } },
   });
   await page.evaluate(
@@ -493,10 +483,7 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
   await expect(page.locator('#save-status')).toContainText('Another tab or device');
   await cell(page).fill('111');
   await expect(page.locator('#save-status')).toContainText('Another tab or device');
-  const recovery = await page.evaluate(
-    (id) => JSON.parse(sessionStorage.getItem('midea_energy_draft_v4_' + id)),
-    user.id,
-  );
+  const recovery = await tabCopy(page);
   expect(recovery.tabRecovery.pending).toBe(true);
   expect(recovery.drafts.JRE.rows[0].start[0]).toBe('111');
   const writes = state.writes;
@@ -521,12 +508,7 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
 
 // draft recovery
 {
-  const user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'recovery-user',
-    role: 'operator',
-    mustChangePassword: false,
-  };
+  const user = testUser('recovery-user');
   const workspace = () => ({
     version: 4,
     drafts: { JRE: exampleDraft('JRE'), UNILAND: exampleDraft('UNILAND') },
@@ -537,11 +519,8 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
     mimeType: 'application/json',
     buffer: Buffer.from(raw),
   });
-  const cell = (page) => page.locator('.meter-input').first();
-
   async function setup(page) {
-    const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    const errors = pageErrors(page);
     const state = {
       workspace: workspace(),
       version: 1,
@@ -551,10 +530,8 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
       updated_at: '2026-10-13T01:23:45.000Z',
     };
     await page.clock.install({ time: new Date('2026-10-13T02:00:00Z') });
-    await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'NTP_UNAVAILABLE' } }),
-    );
+    await mockUser(page, user);
+    await mockNoTime(page);
     await page.route('**/api/drafts', (r) => {
       if (r.request().method() === 'POST') {
         state.writes++;
@@ -708,7 +685,7 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
         });
     }, raw);
     await page.locator('#draft-backup-file').setInputFiles(file(raw));
-    await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
+    await mockUser(page, null);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.locator('#report-workspace')).toBeHidden();
     await page.evaluate(() => window.finishBackup());
@@ -792,7 +769,7 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
 const id = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
 
 async function browserRecoverySetup(page, context) {
-  const user = { id, username: 'recovery-test', role: 'operator', mustChangePassword: false };
+  const user = testUser('recovery-test');
   const workspace = modernWorkspace({
     version: 4,
     drafts: {
@@ -811,12 +788,8 @@ async function browserRecoverySetup(page, context) {
   const state = { workspace, version: 1, offline: false, expire: false, user, writes: 0 };
   await page.unroute('**/api/drafts');
   await page.unroute('**/api/drafts?**');
-  await context.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await context.route('**/api/auth', (r) =>
-    r.fulfill({ json: { available: true, user: state.user } }),
-  );
+  await mockNoTime(context);
+  await mockUser(context, () => state.user);
   await context.route(/\/api\/drafts(?:\?|$)/, (r) => {
     const key = new URL(r.request().url()).searchParams.get('period');
     if (state.offline) return r.abort();
@@ -992,37 +965,16 @@ test('editing End then Start journals the original period, without an intermedia
   page,
 }) => {
   await page.clock.install();
-  let workspace = modernWorkspace({
-      version: 4,
-      drafts: {
-        JRE: createDraft('JRE', '2026-10-03', '2026-10-04'),
-        UNILAND: createDraft('UNILAND'),
-      },
-    }),
-    version = 1;
-  workspace.drafts.JRE.rows[0].start[0] = '100';
-  workspace.drafts.JRE.rows[0].end[0] = '110';
+  const state = {
+    version: 1,
+    workspace: dailyWorkspace(createDraft('JRE', '2026-10-03', '2026-10-04')),
+  };
+  state.workspace.drafts.JRE.rows[0].start[0] = '100';
+  state.workspace.drafts.JRE.rows[0].end[0] = '110';
   const writes = [];
-  await page.route('**/api/auth', (r) =>
-    r.fulfill({
-      json: {
-        available: true,
-        user: { id, username: 'period-test', role: 'operator', mustChangePassword: false },
-      },
-    }),
-  );
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/drafts', (r) => {
-    if (r.request().method() === 'POST') {
-      const body = r.request().postDataJSON();
-      writes.push(body);
-      workspace = body.workspace;
-      version++;
-    }
-    return r.fulfill({ json: { workspace, version } });
-  });
+  await mockUser(page, testUser('period-test'));
+  await mockNoTime(page);
+  await mockDrafts(page, state, { onSave: (body) => writes.push(body) });
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   await page.locator('#end-date').fill('2026-10-05');
@@ -1037,8 +989,8 @@ test('editing End then Start journals the original period, without an intermedia
     ['2026-10-03', '2026-10-04'],
   ]);
   expect(writes[0].periods[0].rows[0].end[0]).toBe('110');
-  expect(workspace.drafts.JRE.rows[0].start[0]).toBe('110');
-  expect(workspace.drafts.JRE.rows[0].end[0]).toBe('');
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('110');
+  expect(state.workspace.drafts.JRE.rows[0].end[0]).toBe('');
   // A pending valid range must not replace a newer, unfinished date edit.
   await page.locator('#end-date').fill('2026-10-08');
   await page.locator('#start-date').fill('2026-10-09');
@@ -1052,37 +1004,14 @@ test('Save recreates a deleted active draft and verifies it without a checkpoint
 }) => {
   const state = {
     version: 1,
-    workspace: modernWorkspace({
-      version: 4,
-      drafts: {
-        JRE: createDraft('JRE', '2026-10-03', '2026-10-04'),
-        UNILAND: createDraft('UNILAND'),
-      },
-    }),
+    workspace: dailyWorkspace(createDraft('JRE', '2026-10-03', '2026-10-04')),
   };
   state.workspace.drafts.JRE.rows[0].start[0] = '100';
   const writes = [];
   let reports = 0;
-  await page.route('**/api/auth', (r) =>
-    r.fulfill({
-      json: {
-        available: true,
-        user: { id, username: 'period-test', role: 'operator', mustChangePassword: false },
-      },
-    }),
-  );
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/drafts', (r) => {
-    if (r.request().method() === 'POST') {
-      const body = r.request().postDataJSON();
-      writes.push(body);
-      state.workspace = body.workspace;
-      state.version++;
-    }
-    return r.fulfill({ json: state });
-  });
+  await mockUser(page, testUser('period-test'));
+  await mockNoTime(page);
+  await mockDrafts(page, state, { onSave: (body) => writes.push(body) });
   await page.route('**/api/reports', (r) => {
     reports++;
     expect(state.workspace).not.toBeNull();
@@ -1113,15 +1042,7 @@ for (const conflict of [true, false])
     async ({ page }) => {
       await page.clock.install();
       const workspace = restoreWorkspace(
-        JSON.stringify(
-          modernWorkspace({
-            version: 4,
-            drafts: {
-              JRE: createDraft('JRE', '2026-10-03', '2026-10-04'),
-              UNILAND: createDraft('UNILAND'),
-            },
-          }),
-        ),
+        JSON.stringify(dailyWorkspace(createDraft('JRE', '2026-10-03', '2026-10-04'))),
       );
       workspace.drafts.JRE.rows[0].start[0] = '100';
       const archived = createDraft('JRE', '2026-10-01', '2026-10-02');
@@ -1140,17 +1061,8 @@ for (const conflict of [true, false])
           ),
         { workspace, archived, id },
       );
-      await page.route('**/api/auth', (r) =>
-        r.fulfill({
-          json: {
-            available: true,
-            user: { id, username: 'period-test', role: 'operator', mustChangePassword: false },
-          },
-        }),
-      );
-      await page.route('**/api/time', (r) =>
-        r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-      );
+      await mockUser(page, testUser('period-test'));
+      await mockNoTime(page);
       await page.route('**/api/drafts', (r) => {
         if (r.request().method() === 'POST') {
           const body = r.request().postDataJSON();
@@ -1187,41 +1099,20 @@ for (const conflict of [true, false])
 test('revisiting a populated date loads stored readings before autosave and preserves edits during loading', async ({
   page,
 }) => {
-  let workspace = modernWorkspace({
-      version: 4,
-      drafts: {
-        JRE: createDraft('JRE', '2026-10-27', '2026-10-28'),
-        UNILAND: createDraft('UNILAND'),
-      },
-    }),
-    version = 1,
-    release;
-  workspace.drafts.JRE.rows[0].start[0] = '10';
-  workspace.drafts.JRE.rows[0].end[0] = '20';
+  const state = {
+    version: 1,
+    workspace: dailyWorkspace(createDraft('JRE', '2026-10-27', '2026-10-28')),
+  };
+  let release;
+  state.workspace.drafts.JRE.rows[0].start[0] = '10';
+  state.workspace.drafts.JRE.rows[0].end[0] = '20';
   const stored = createDraft('JRE', '2026-10-29', '2026-10-30');
   stored.rows[0].start[0] = '100';
   stored.rows[0].end[0] = '125';
   const writes = [];
-  await page.route('**/api/auth', (r) =>
-    r.fulfill({
-      json: {
-        available: true,
-        user: { id, username: 'navigation-test', role: 'operator', mustChangePassword: false },
-      },
-    }),
-  );
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/drafts', (r) => {
-    if (r.request().method() === 'POST') {
-      const body = r.request().postDataJSON();
-      writes.push(body);
-      workspace = body.workspace;
-      version++;
-    }
-    return r.fulfill({ json: { workspace, version } });
-  });
+  await mockUser(page, testUser('navigation-test'));
+  await mockNoTime(page);
+  await mockDrafts(page, state, { onSave: (body) => writes.push(body) });
   await page.route('**/api/drafts?**', async (r) => {
     const key = new URL(r.request().url()).searchParams.get('period');
     await new Promise((resolve) => {
