@@ -1,0 +1,30 @@
+% Shared style of all figures. Units are centimetres; text is 8 pt Times.
+\documentclass[dvisvgm,border=0pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning,shapes.geometric}
+\definecolor{accent}{RGB}{0,72,140}
+\newcommand{\figfont}{\fontsize{8}{9.6}\selectfont}
+\newcommand{\code}[1]{\texttt{#1}}
+% IEEE widths: one column 3.5 in, full page 7.16 in.
+\newcommand{\columnfig}{8.89}
+\newcommand{\pagefig}{18.18}
+% \canvas{width}{height}: fixed size and white background, also in a dark theme.
+\newcommand{\canvas}[2]{\fill[white,use as bounding box] (0,0) rectangle (#1,#2);}
+\tikzset{
+  every picture/.style={line width=.6pt,font=\figfont,>={Stealth[length=4.5pt,width=3.6pt]}},
+  box/.style={draw,fill=white,align=center,inner sep=2.5pt},
+  store/.style={box,fill=black!8},
+  stop/.style={box,draw=accent,text=accent,line width=.8pt},
+  zone/.style={draw=black!55,dash pattern=on 1pt off 1.6pt,line width=.6pt},
+  zonename/.style={font=\figfont\bfseries,anchor=north,align=center},
+  test/.style={draw,diamond,aspect=2.6,align=center,inner sep=0pt,fill=white},
+  main/.style={->},
+  second/.style={->,dash pattern=on 3.5pt off 2pt},
+  third/.style={->,accent,line width=.8pt},
+  both/.style={<->},
+  lab/.style={align=center,inner sep=1.5pt,fill=white},
+  note/.style={align=left,inner sep=0pt},
+}
