@@ -39,7 +39,9 @@ export class NetworkClock {
         const rtt = at - start;
         if (
           data.protocol !== 'NTP' ||
-          !['time.cloudflare.com', 'time.google.com'].includes(data.source) ||
+          typeof data.source !== 'string' ||
+          !data.source.trim() ||
+          data.source.length > 253 ||
           !Number.isFinite(data.unixMs) ||
           data.unixMs < 1577836800000 ||
           data.unixMs > 4102444800000 ||

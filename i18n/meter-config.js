@@ -308,6 +308,11 @@ const messages = {
     '多个 Excel 列使用了同一设备。',
     'Lebih dari satu kolom Excel memakai peralatan ini.',
   ],
+  removedExcelSource: [
+    'The Excel row no longer contains: {name}.',
+    'Excel 行不再包含：{name}。',
+    'Baris Excel tidak lagi memuat: {name}.',
+  ],
   invalidExcelSource: [
     'Choose active equipment with the same unit for this Excel column.',
     '请为此 Excel 列选择单位相同的启用设备。',

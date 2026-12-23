@@ -168,6 +168,7 @@ Counts from `schema.js`: 34 equipment rows, 48 meters.
 - `M6` (2026-12-07) The version in force is applied to every draft and queued period by itself, without a dialog: on open, navigation, Next day, mode change, Undo and after a version conflict. Readings move by meter id and are kept. Readings of an archived meter stay recoverable in the draft and are absent from new templates.
 - `M7` (2026-12-07) After sign-in, tables and totals stay behind a loading status until the configuration is known. The built-in layout is never shown first.
 - `M8` The feature flag is `METER_CONFIG_ENABLED`. Off is the default for a new installation.
+- `M9` (2026-12-24) The version in force at the start of a period always wins, to a newer and to an older version. A draft without a valid start uses version 0. The value of a meter that the older version does not have is not moved; it stays in the period that was left. An unknown version is refused.
 
 ## Graphs
 
