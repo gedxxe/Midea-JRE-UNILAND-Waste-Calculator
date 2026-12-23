@@ -61,10 +61,11 @@ Unit, graph key, rules, report settings and the older worksheet cannot change. L
 
 Readings stay in positions, including those of archived meters. The draft carries `meterConfigVersion`; no value means version 0. `meterLayout` (JRE 8, UNILAND 4) stays as the marker of the [built-in shape](calculation.md#meter-layouts).
 
-When the catalog is loaded, every open and waiting draft gets the version of its start automatically: on opening, navigation, **Next day**, mode change, **Undo** and after a version conflict. There is no question; a short message names the version. Remapping works by id:
+When the catalog is loaded, every open and waiting draft gets the version of its start automatically: on opening, navigation, **Next day**, mode change, **Undo** and after a version conflict. There is no question; a short message names the version. The version can also become older, when the start moves to before the effective time. A draft without a valid start gets version 0. Remapping works by id:
 
 - The reading text is copied without a change.
 - New meters start blank, or with the start value of their cutoff rule.
+- The value of a meter that the older version does not have is not moved. It stays in the period that was left and shows again there.
 - Readings of archived meters stay in the draft, outside the table and the sums. They return when the meter is restored.
 - Warnings move with their meter. An inactive mark stays only where it is allowed.
 
@@ -112,7 +113,7 @@ The mapping is one unbroken range that begins at the start column. A column show
 
 - Type a new letter beside a source and press Enter. Escape cancels. A used target swaps with it. A gap is filled with empty cells. Empty cells without a name at either end are removed; named ones move with their name.
 - **Start column** moves the whole range. The last possible column is XFD.
-- Special values can move or be left out, not be redefined. An equipment column needs an active row with the same unit. The same equipment in two columns gives a warning.
+- Special values can move or be left out, not be redefined. An equipment column needs an active row with the same unit. The same equipment or special value in two columns gives a warning, and so does a special value that the version before still had. The editor cannot repeat a special value; only a direct request can.
 - Compare with the target workbook before you publish. The built-in columns are in [Excel row](calculation.md#excel-row).
 
 ## Text copies

@@ -1000,7 +1000,7 @@ export function columnNumber(column) {
   return position <= 16384 ? position : NaN;
 }
 
-function validateExcel(excel, rows, seed, reject, warn) {
+function validateExcel(excel, rows, seed, previous, reject, warn) {
   if (
     !fields(excel, ['startColumn', 'columns']) ||
     !Array.isArray(excel.columns) ||
@@ -1062,8 +1062,14 @@ function validateExcel(excel, rows, seed, reject, warn) {
           .every((key) => Object.hasOwn(source, key))
       )
         reject('EXCEL_SOURCE_LOCKED', path);
+      if (targets.has(column.ref)) warn('EXCEL_TARGET_REPEATED', path + '.ref');
+      targets.add(column.ref);
     }
   });
+  // Only a removal in this version warns, not one that was published before.
+  for (const { ref } of previous.excel.columns)
+    if (reserved.has(ref) && !targets.has(ref))
+      warn('EXCEL_SPECIAL_REMOVED', 'document.excel.columns', ref);
 }
 
 function updateGraph(previous, rows) {
@@ -1141,7 +1147,7 @@ export function validateMeterConfig(candidate, { head, history = [], nowWIB } = 
   const issues = [];
   const warnings = [];
   const reject = (code, path, id) => issues.push({ code, path, ...(id ? { id } : {}) });
-  const warn = (code, path) => warnings.push({ code, path });
+  const warn = (code, path, id) => warnings.push({ code, path, ...(id ? { id } : {}) });
   const invalid = () => ({ document: null, issues, warnings, diff: null });
   if (!fields(candidate, candidateKeys) || !factories.includes(candidate.factory)) {
     reject('CANDIDATE_SHAPE', 'candidate');
@@ -1182,7 +1188,7 @@ export function validateMeterConfig(candidate, { head, history = [], nowWIB } = 
     .map((item) => item.document ?? item)
     .filter((item) => item.factory === candidate.factory);
   validateRows(document.rows, [previous, seed.document, ...historical], reject, warn);
-  validateExcel(document.excel, document.rows, seed.document, reject, warn);
+  validateExcel(document.excel, document.rows, seed.document, previous, reject, warn);
   if (!issues.length) {
     const graph = updateGraph(previous, document.rows);
     if (!same(document.graph, previous.graph) && !same(document.graph, graph))

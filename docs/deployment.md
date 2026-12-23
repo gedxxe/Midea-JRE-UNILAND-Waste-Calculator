@@ -17,7 +17,7 @@ Set values in the host environment or a private file. Never put secrets into Git
 - `HOST`, `PORT`: address for `npm start`, default `127.0.0.1` and `3000`. Another `HOST` needs `APP_ORIGIN`.
 - `METER_ENV_FILE`: file with variables for `npm start`. Variables of the shell win.
 - `TRUSTED_PROXY=loopback`: for a proxy on the same machine. The last entry of `X-Forwarded-For` is then used for the sign-in limits, but only when the connection comes from this machine. Leave it unset on Vercel.
-- `NTP_SERVERS`: up to four host names or IPv4 addresses, separated by commas. Default `time.cloudflare.com,time.google.com`. A LAN without internet needs a server that the API reaches. See the [known limit of the page clock](architecture.md#clock).
+- `NTP_SERVERS`: up to four host names or IPv4 addresses, separated by commas. Default `time.cloudflare.com,time.google.com`. A LAN without internet needs a server that the API reaches.
 
 ### Database connection
 
