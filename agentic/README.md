@@ -29,7 +29,7 @@ Then read `AGENTS.md` sections "Purpose and current state", "Architecture", "Acc
 | [skills/](skills/)       | Repeatable recipes: Orca orchestration, release and CI, environments and private files, production migration, UI audit, firmware hand-off. |
 | [prompts/](prompts/)     | Templates: new auditor session, worker spec, audit feedback, handoff file.                                                                 |
 | [policies/](policies/)   | Guardrails, approval gates, data preservation.                                                                                             |
-| [workflows/](workflows/) | Team loop, current state, backlog, and one folder per workstream with its contract, specs and resume messages.                             |
+| [workflows/](workflows/) | Team loop, current state, backlog, and one folder per workstream with its contract and decisions.                                          |
 | [mcp/](mcp/)             | External tools the team uses (Orca CLI, gh, Vercel, Neon) and their limits.                                                                |
 | [hooks/](hooks/)         | Lifecycle checks that already run (CI, source checks). No custom git hooks.                                                                |
 | [plugins/](plugins/)     | None in use; placeholder with the rule for adding one.                                                                                     |
