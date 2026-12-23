@@ -4,9 +4,9 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 
 ## Website
 
-- `main` is v0.13.7-alpha (pull request #181): a clean-up of code and documents without a change for operators. The version before it is `76ed0e4`, v0.13.6-alpha.
-- The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. The owner confirmed v0.13.5-alpha there; v0.13.6-alpha is not confirmed.
-- In work: v0.13.8-alpha on `gedxxe/v0.13.8`. It corrects saving and ratios when a JRE date moves to before 5 December 2026 (start of configuration version 1), the clock label with other NTP servers, and missing warnings for special Excel columns. A second branch, `gedxxe/rf-tests`, shortens the test code.
+- `main` is v0.13.8-alpha. v0.13.7-alpha (#181) cleaned up code and documents without a change for operators. v0.13.8-alpha corrects saving and ratios when a date moves to before the start of a configuration version, the clock label with other NTP servers, and missing warnings for special Excel columns.
+- The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. The owner confirmed v0.13.5-alpha there. Later versions are not confirmed: read `/build-info.json` in the office network.
+- In work: `gedxxe/rf-tests` shortens the code of the browser tests. No case may disappear.
 - Meter configuration on Neon: migration 015 is applied, the flag is on, JRE has version 1 (effective 5 December 2026, 00:00 WIB), UNILAND has version 0.
 - Migrations: the Neon development branch had 001 to 018 on 16 December. The level of the intranet database is not recorded here; read it before the next migration ([how](operations.md#production-migration)).
 - Open pull requests: only Dependabot, #169 (`actions/setup-node` 7.2.0), #172 (`prettier` 3.10.3) and #173 (`@playwright/test` 1.66.1). Not reviewed.
@@ -20,7 +20,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 
 ## Next steps
 
-1. v0.13.8-alpha: review, run all checks, release.
+1. Read the version on the intranet server and try one JRE date before 5 December 2026.
 2. `flow-02`: see on the website that the 17:00 hour and the following hours arrived.
 3. `flow-01`: update it, then observe one full hour of readings.
 4. Gateway: prove a LoRa turn and the delivery of records on hardware, without duplicate readings.
