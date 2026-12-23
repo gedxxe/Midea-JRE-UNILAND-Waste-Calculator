@@ -32,7 +32,7 @@ The three other pages are `<dialog class="page-view">` elements that `ui/navigat
 ### Choose what to see
 
 - Select factory, reading mode and a range of report start dates, at most 366. The answer holds at most 1000 periods; a larger one is refused with `GRAPH_RANGE_TOO_LARGE`.
-- The normal source is the latest autosave, also of incomplete periods. **View saved versions** shows older checkpoints as they were stored. Imported history is marked; a saved period replaces it.
+- The normal source is the latest autosave, also of incomplete periods. Older checkpoints stay in the Historian. Imported history is marked; a saved period replaces it.
 - **Review periods** lists each date with its source, the reason and the related periods: incomplete, without values, or overlapping. Overlapping periods are not drawn. A period without any value never hides another one.
 - A missing value breaks the line. Zero is drawn as zero. A combined period is one point with its full total and is never divided into days.
 - A tank stock increase is a hollow point **+amount kg** with a note. It breaks the consumption line and never counts as consumption.
@@ -93,7 +93,7 @@ The guide marks the real controls of the Daily report one after the other: facto
 - The work area opens only after sign-in and a required password change. No animation may delay the request or show account data before that. A sign-out clears private content first.
 - The form stands beside the greeting and below it on narrow screens. One of 50 greetings is chosen at page load and stays during typing, a language change and Back. `midea_signin_greeting` stores only its key.
 - The title area is empty until the title effect starts. After three seconds, or when the effect fails, the plain title appears. Screen readers get the heading at once.
-- The effects for title, background, button and glass load independently and have a plain fallback. They stop when hidden, covered, paused or left, and release their WebGL context.
+- The effects for title, background, button and glass load independently and have a plain fallback. They stop when hidden, covered, paused or left, and release their WebGL context. Limits: the background draws at most 1200 x 720 pixels, title and button at most 1.5 pixels per CSS pixel.
 - Fonts are Inter Variable and Overused Grotesk from this site. Chinese and emoji use device fonts. The adapted effects are React Bits code; keep the notices in `asset/licenses/` and [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md).
 
 ## Motion

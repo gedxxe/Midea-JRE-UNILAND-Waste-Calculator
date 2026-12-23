@@ -33,7 +33,7 @@ Off by default. Each needs its migration, grants and, in production, the approva
 - `IOT_ENABLED=1`, `IOT_MANUAL_REFRESH_ENABLED=1`, `IOT_GAS_ENABLED=1`, `IOT_GATEWAY_ENABLED=1`: [meters and Gateways](iot.md#switch-on). The last three need the first.
 - `IOT_PUBLIC_ORIGIN`: HTTPS origin written into device files. [Address rules](iot.md#address-rules).
 - `IOT_GAS_ROLLOVER_NM3`: size of the gas counter, default `100000000`. Change it only when the documents of the meter say so.
-- `METER_CONFIG_ENABLED=true`: [versioned meter configuration](meter-configuration.md). The value is the word `true`, not `1`. Do not switch it off after a version was published: periods that use it can then not be read.
+- `METER_CONFIG_ENABLED=true`: [versioned meter configuration](meter-configuration.md). The value is the word `true`, not `1`. Do not switch it off after a version was published: periods that use it can then not be saved, and their graphs answer 503.
 - `WEB_ANALYTICS=off`: build without [analytics](architecture.md#analytics).
 
 ## Set up the database
@@ -77,7 +77,7 @@ Check after every deployment:
 
 1. Branch `codex/v0.MINOR.PATCH-alpha` from `main`. The version is in `package.json`; `package-lock.json`, the three labels in `README.md`, the milestone line in `AGENTS.md` and an entry in `CHANGELOG.md` must agree. `npm run check` tests this. Stay on alpha until the owner decides otherwise.
 2. Run `npm run verify`, `npm run security:audit`, `npm run test:integration` with `TEST_DATABASE_URL` of a disposable database, and `npm run test:e2e`. The browser tests use one worker because they share the clipboard.
-3. Open a pull request. The job **Quality gate** runs the same checks on the exact commit, usually 30 to 40 minutes, at most 60. Evidence is kept for seven days. Never weaken a test to pass it.
+3. Open a pull request. The job **Quality gate** needs all of them on the exact commit; [what CI runs](../agentic/operations.md#release). Evidence is kept for seven days. Never weaken a test to pass it.
 4. After the merge that the owner allowed, `main` is deployed by the connected hosts. Do the checks above on each.
 5. Tag a tested milestone and keep its release branch. Never move a tag, force push or delete release history. The first baseline is v0.1.0-alpha at `8e5bb21aa97344dff5d1c29826f71566b6f870f2`.
 

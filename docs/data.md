@@ -97,7 +97,7 @@ This file is not a database backup. For that see [deployment](deployment.md).
 
 Files `migrations/NNN_name.sql` run in order. Never edit a file that was applied; add a new one. Builds and starts never migrate.
 
-`npm run db:migrate -- --apply` runs all missing files in one transaction under an advisory lock and stores the SHA-256 checksum of each. A second run changes nothing. A changed file stops with "Applied migration changed". `npm run db:check` compares the checksums.
+`npm run db:migrate -- --apply` runs all missing files in one transaction under an advisory lock and stores the SHA-256 checksum of each. A second run changes nothing. A changed file stops with "Applied migration changed". `npm run db:check` tests only the connection.
 
 Steps for a database with data:
 
@@ -106,7 +106,7 @@ Steps for a database with data:
 3. Check the target of `DATABASE_MIGRATION_URL`. Make a new encrypted backup, read it back and compare it.
 4. Record row counts and hashes of the existing tables, and the grants.
 5. Apply. Compare: existing rows and grants are the same, only the new objects were added.
-6. Run it again: no change. Run `npm run db:check`. Check the triggers and what the runtime role may and may not do.
+6. Run it again: no change, which also compares all checksums. Check the triggers and what the runtime role may and may not do.
 7. Check `/build-info.json` and the affected pages. Switch on a feature flag only with its own approval.
 8. Keep a private record without readings, outside Git.
 

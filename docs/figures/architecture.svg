@@ -1,6 +1,6 @@
 <svg version='1.1' xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='515.34pt' height='282.05pt' viewBox='-72 -72 515.34 282.05' role='img' aria-labelledby='title desc'>
 <title id='title'>System architecture</title>
-<desc id='desc'>Browser pages exchange data with API functions over HTTPS; account data needs a session cookie. The API functions use PostgreSQL with SQL over TLS and a restricted role. A Client on Wi-Fi and the Gateway send meter events to two separate API functions over HTTPS with a device key. Static files and API share one origin on Vercel or a Node.js server. The time function asks NTP servers.</desc>
+<desc id='desc'>Browser pages exchange data with API functions over HTTPS; account data needs a session cookie. The API functions use PostgreSQL with a restricted role, over TLS when the database is on another machine. A Client on Wi-Fi and the Gateway send meter events to two separate API functions over HTTPS with a device key. Static files and API share one origin on Vercel or a Node.js server. The time function asks NTP servers.</desc>
 <defs>
 <path id='g2-46' d='M.99-1.24C.63-1.24 .33-.93 .33-.57C.33-.19 .61 .1 .98 .1C1.37 .1 1.67-.19 1.67-.56C1.67-.93 1.37-1.24 .99-1.24Z'/>
 <path id='g2-66' d='M.13-5.37V-5.17C.67-5.14 .83-5.01 .83-4.61V-.76C.83-.36 .71-.26 .13-.2V0H2.68C4.03 0 4.92-.6 4.92-1.49C4.92-1.85 4.76-2.18 4.49-2.42C4.21-2.66 3.94-2.78 3.38-2.9C4.3-3.17 4.65-3.49 4.65-4.1C4.65-4.92 3.91-5.37 2.58-5.37H.13ZM2.1-2.72H2.33C3.15-2.72 3.55-2.29 3.55-1.42C3.55-.65 3.22-.25 2.58-.25C2.23-.25 2.1-.39 2.1-.74V-2.72ZM2.1-4.74C2.1-5.03 2.22-5.13 2.53-5.13C3.08-5.13 3.33-4.79 3.33-4.04C3.33-3.21 3.07-2.99 2.1-2.96V-4.74Z'/>
@@ -1399,28 +1399,21 @@
 <use x='-72' y='210.05' xlink:href='#g4-83'/>
 <use x='-67.57' y='210.05' xlink:href='#g4-81'/>
 <use x='-61.81' y='210.05' xlink:href='#g4-76'/>
-<use x='-54.95' y='210.05' xlink:href='#g4-111'/>
-<use x='-51.09' y='210.05' xlink:href='#g4-118'/>
-<use x='-47.22' y='210.05' xlink:href='#g4-101'/>
-<use x='-43.68' y='210.05' xlink:href='#g4-114'/>
-<use x='-39.04' y='210.05' xlink:href='#g4-84'/>
-<use x='-34.17' y='210.05' xlink:href='#g4-76'/>
-<use x='-29.3' y='210.05' xlink:href='#g4-83'/>
-<use x='-24.86' y='210.05' xlink:href='#g4-44'/>
-<use x='-20.88' y='210.05' xlink:href='#g4-114'/>
-<use x='-18.23' y='210.05' xlink:href='#g4-101'/>
-<use x='-14.69' y='210.05' xlink:href='#g4-115'/>
-<use x='-11.59' y='210.05' xlink:href='#g4-116'/>
-<use x='-9.37' y='210.05' xlink:href='#g4-114'/>
-<use x='-6.72' y='210.05' xlink:href='#g4-105'/>
-<use x='-4.5' y='210.05' xlink:href='#g4-99'/>
-<use x='-.96' y='210.05' xlink:href='#g4-116'/>
-<use x='1.25' y='210.05' xlink:href='#g4-101'/>
-<use x='4.79' y='210.05' xlink:href='#g4-100'/>
-<use x='10.77' y='210.05' xlink:href='#g4-114'/>
-<use x='13.42' y='210.05' xlink:href='#g4-111'/>
-<use x='17.41' y='210.05' xlink:href='#g4-108'/>
-<use x='19.62' y='210.05' xlink:href='#g4-101'/>
+<use x='-56.94' y='210.05' xlink:href='#g4-44'/>
+<use x='-52.96' y='210.05' xlink:href='#g4-114'/>
+<use x='-50.31' y='210.05' xlink:href='#g4-101'/>
+<use x='-46.77' y='210.05' xlink:href='#g4-115'/>
+<use x='-43.67' y='210.05' xlink:href='#g4-116'/>
+<use x='-41.45' y='210.05' xlink:href='#g4-114'/>
+<use x='-38.8' y='210.05' xlink:href='#g4-105'/>
+<use x='-36.58' y='210.05' xlink:href='#g4-99'/>
+<use x='-33.04' y='210.05' xlink:href='#g4-116'/>
+<use x='-30.83' y='210.05' xlink:href='#g4-101'/>
+<use x='-27.29' y='210.05' xlink:href='#g4-100'/>
+<use x='-21.31' y='210.05' xlink:href='#g4-114'/>
+<use x='-18.66' y='210.05' xlink:href='#g4-111'/>
+<use x='-14.67' y='210.05' xlink:href='#g4-108'/>
+<use x='-12.46' y='210.05' xlink:href='#g4-101'/>
 </g>
 </g>
 </g>

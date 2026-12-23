@@ -1,5 +1,5 @@
 % Title: System architecture
-% Desc: Browser pages exchange data with API functions over HTTPS; account data needs a session cookie. The API functions use PostgreSQL with SQL over TLS and a restricted role. A Client on Wi-Fi and the Gateway send meter events to two separate API functions over HTTPS with a device key. Static files and API share one origin on Vercel or a Node.js server. The time function asks NTP servers.
+% Desc: Browser pages exchange data with API functions over HTTPS; account data needs a session cookie. The API functions use PostgreSQL with a restricted role, over TLS when the database is on another machine. A Client on Wi-Fi and the Gateway send meter events to two separate API functions over HTTPS with a device key. Static files and API share one origin on Vercel or a Node.js server. The time function asks NTP servers.
 \input{style.tex}
 \begin{document}
 \begin{tikzpicture}[
@@ -55,7 +55,7 @@
 % legend
 \draw[main] (.1,.22) -- ++(.8,0) node[right] {HTTPS from the browser};
 \draw[second] (4.4,.22) -- ++(.8,0) node[right] {HTTPS with a device key};
-\draw[third] (9.1,.22) -- ++(.8,0) node[right,black] {SQL over TLS, restricted role};
+\draw[third] (9.1,.22) -- ++(.8,0) node[right,black] {SQL, restricted role};
 \draw[main,densely dotted] (15.1,.22) -- ++(.8,0) node[right] {NTP};
 \end{tikzpicture}
 \end{document}
