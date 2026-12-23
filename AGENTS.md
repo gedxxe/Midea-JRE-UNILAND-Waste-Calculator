@@ -62,7 +62,7 @@ Merging to `main` deploys to production by itself. Only the coordinator merges, 
 
 ## Repository map
 
-Root modules hold logic that the browser and, for many of them, the server use. Only `app.js` imports `ui/`; only `app.js` and `graph-presentation.js` import `i18n/`. Calculation modules use no DOM, storage or network.
+Root modules hold logic that the browser and, for many of them, the server use. Of the root modules, only `app.js` imports `ui/`, and only `app.js` and `graph-presentation.js` import `i18n/`. Calculation modules use no DOM, storage or network.
 
 - Equipment: `schema.js` names, meters, factors, deductions, start dates; `meter-config.js` versions of the equipment list, upgrade of old layouts, Excel columns.
 - Calculation: `numbers.js` exact decimals; `engine.js` consumption, net values, gaps, checks, report text and choices; `gas.js` and `gas-tables.js` tank stock and calibration; `utilities.js` Water, T1 to T4, Air Compressor flow; `excel-row.js` Excel row and the legacy worksheet text that graphs and history read.
@@ -93,7 +93,7 @@ The same steps for every model and person.
 5. Make the smallest change that solves the task, in the module that already owns the subject. No new file for a single fix, no clean-up outside the task.
 6. Run the checks for the area. Look at the page on desktop and phone when it changed.
 7. Read your own diff against the binding rules.
-8. Commit with a plain message. Push and open a pull request only when your task says so. CI takes 30 to 40 minutes: say that it is pending and stop, do not poll (`T2`).
+8. Commit with a plain message. Push and open a pull request only when your task says so. CI takes about 15 minutes: say that it is pending and stop, do not poll (`T2`).
 9. Report what you changed, what you checked with which result, and what is not done.
 
 Stop and ask when a rule contradicts the task, an effective date is missing, stored data could change, or an approval is needed. Do not guess.
@@ -103,7 +103,8 @@ Changes that need a second file:
 - New browser or runtime file: `scripts/assets.mjs`; a style sheet also in `index.html`.
 - Version: `package.json`, `package-lock.json`, the milestone above, three labels in `README.md`, `CHANGELOG.md`.
 - Interface text or control: all three languages, and `GUIDE_STEPS` in `ui/guide.js` when the tour points at it.
-- Draft format or meter slot: upgrade of old drafts, the stale-writer guard on the server, backup and import tests.
+- Meter, ratio or deduction: first read [which way to change a meter](docs/meter-configuration.md#which-way-to-change-a-meter); most need no code.
+- Draft format: upgrade of old drafts, the stale-writer guard on the server, backup and import tests.
 - Path: `routes.js` and the rewrites in `vercel.json`.
 - Size of the public files: the limit in `scripts/check.mjs`, only by the measured amount.
 - Owner decision: `docs/decisions.md`, and this file when it is a binding rule.

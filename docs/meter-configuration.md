@@ -11,6 +11,12 @@ Ask the owner for the factory and the exact effective date and time before you p
 
 `METER_CONFIG_ENABLED=true` switches the function on; any other value means off. With the flag off, or without the tables, only version 0 exists. Do not switch it off after a version was published: affected periods cannot be saved, and graphs that need the version answer 503.
 
+## Which way to change a meter
+
+- **Equipment, meter, ratio, name, order, note or Excel column:** the account `power-engineer` publishes a new version on the page. No code, no new layout, no migration.
+- **A deduction from other equipment, a zero floor, a cutoff date or an "inactive" option:** the page cannot do this. New equipment has no rules, and the rules of version 0 are fixed. It needs a design that the owner approves, so that a version can carry new rules. Do not change version 0 in `schema.js`: it would change the calculation of old drafts, and the golden test stops it.
+- **Until such a design exists**, publish the meter without the rule only if the owner accepts that its consumption is counted twice in the sub-meter total.
+
 ## What may never change
 
 - Raw readings, stored reports and checkpoints.

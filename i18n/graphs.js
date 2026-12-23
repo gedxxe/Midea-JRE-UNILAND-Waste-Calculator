@@ -164,7 +164,6 @@ export const graphMessages = {
   graphDataSource: ['Values', '数据', 'Data'],
   graphWorkingSource: ['Latest autosave', '最新自动保存', 'Autosave terbaru'],
   graphCheckpointSource: ['Saved versions', '已保存版本', 'Versi tersimpan'],
-  graphViewCheckpoints: ['View saved versions', '查看已保存版本', 'Lihat versi tersimpan'],
   graphEmptyWorking: [
     'No calculated values; check paired readings',
     '当前工作副本缺少成对读数，暂无计算值',

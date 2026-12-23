@@ -13,7 +13,7 @@ Rules for readings, consumption, tank gas, recording periods, Excel rows and raw
 
 `npm test` covers all of them. The files in `tests/fixtures/meter-config-golden/` fix the exact output of the built-in rules; do not regenerate them to make a test pass.
 
-Before you add a meter or change a ratio, a deduction or a group, ask the owner for the factory and the exact effective date and time. Never assume today's date. New equipment and ratios are published as a [meter configuration](meter-configuration.md), not written into `schema.js`.
+Before you add a meter or change a ratio, a deduction or a group, ask the owner for the factory and the exact effective date and time. Never assume today's date. Then [choose the way](meter-configuration.md#which-way-to-change-a-meter): most changes are published on the page and are not written into `schema.js`.
 
 ## Readings
 
@@ -311,7 +311,7 @@ Import rules:
 - All or nothing: the text is parsed and checked before one field changes. The limit is 131072 characters. **Undo** restores the workspace.
 - `____` or an empty value means not supplied: a stored value for the same date and time stays. `-` means unavailable.
 - A dated daily copy goes to the adjacent pair: start D to D+1, end D-1 to D. A longer period needs an explicit choice. The page shows the target before **Apply**.
-- A date or time range uses its first value. 24 HOURS stays at 08:00. A word such as "morning" after the date does not choose a shift. `Reading time` wins over `Selected observation:`.
+- A date or time range uses its first value. 24 HOURS stays at 08:00. A word such as "morning" after the date does not choose a shift. `Reading time` wins over `Selected observation:`; without either, a shift uses the time of the chosen column.
 - Unknown or repeated rows and sections, a wrong unit or a wrong number of meters are errors. Refills and manual totals must have the dates and times of the open period.
 - A ratio in the text that differs from the template gives a warning, and the template ratio is used. In a full raw copy it is an error.
 - These may be missing in older text: Area Repair, Charging Forklift Building 2, Warehouse Lighting and Outdoor meter 3 at JRE; Trafo 1 to 3, SV window, Painting and Dryer at UNILAND; the flow, refill and notes sections. Stored values stay.

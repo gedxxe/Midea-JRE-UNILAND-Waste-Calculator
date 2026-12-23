@@ -78,7 +78,7 @@ Each rule comes from a fault that reached an operator or cost a day.
 ## Platform limits
 
 - Vercel Hobby allows 12 functions, and `api/` has 12 files. Extend an existing handler; do not add a file.
-- The browser has no runtime dependency. No framework, telemetry SDK or new package without the owner's yes.
+- The browser has no runtime dependency. No framework, telemetry SDK or new package without the owner's yes. A development package needs a clear benefit and an exact version.
 - `scripts/check.mjs` limits the size of public files. Raise the limit only by the measured size of what was added, with a comment.
 - Do not commit changes of `package-lock.json` that the task did not cause.
 

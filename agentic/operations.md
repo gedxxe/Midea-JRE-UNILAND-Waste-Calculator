@@ -26,12 +26,12 @@ Tools: Node 22, `gh`, Orca, and PlatformIO for firmware. No custom MCP server, p
 
 ## Checks
 
-| Command                    | Takes        | Expected                                                |
-| -------------------------- | ------------ | ------------------------------------------------------- |
-| `npm ci`                   | under 1 min  | `found 0 vulnerabilities`                               |
-| `npm run verify`           | about 25 s   | `# fail 0`, a line with `build.complete`, exit code 0   |
-| `npm run test:integration` | 10 s in CI   | `# fail 0`; needs `TEST_DATABASE_URL`, never production |
-| `npm run test:e2e`         | 50 min in CI | No failed test; one worker, as tests share a clipboard  |
+| Command                    | Takes       | Expected                                                |
+| -------------------------- | ----------- | ------------------------------------------------------- |
+| `npm ci`                   | under 1 min | `found 0 vulnerabilities`                               |
+| `npm run verify`           | about 25 s  | `# fail 0`, a line with `build.complete`, exit code 0   |
+| `npm run test:integration` | 10 s in CI  | `# fail 0`; needs `TEST_DATABASE_URL`, never production |
+| `npm run test:e2e`         | 50 min      | No failed test; one worker, as tests share a clipboard  |
 
 - Before the first browser test: `npx playwright install chromium`. While you work, run only the tests that concern you: `npm run test:e2e -- -g "<words of the test title>"`.
 - `npm run verify` runs `security:check` (private paths and known credential patterns; not a complete detector), `check` (syntax, version labels, texts in three languages, public file list and size), `format:check`, `test` and `build`.
@@ -42,7 +42,7 @@ Tools: Node 22, `gh`, Orca, and PlatformIO for firmware. No custom MCP server, p
 1. Branch `codex/v<version>` from `main`. A large feature uses it as the integration branch, with slices `feat/<slice>`.
 2. Set the version once: `package.json`, `package-lock.json`, the three labels in `README.md`, the milestone line in `AGENTS.md`, a new entry in `CHANGELOG.md`. `npm run check` finds a mismatch. Alpha patch numbers continue; beta needs the owner.
 3. Run the [checks](#checks) that concern the change. Push and open a pull request into `main`.
-4. The required check is **Quality gate**. It takes 47 to 55 minutes and is stopped at 60. It runs the dependency audit, verify, integration and all browser tests. `main` requires an up-to-date branch and resolved conversations, also for administrators. If `main` moved, merge it into the branch and wait for the new run.
+4. The required check is **Quality gate**. It passes when "Checks and integration" (dependency audit, verify, database tests) and the four parts "Browser 1/4" to "4/4" passed. That takes about 15 minutes; each job is stopped at 60. `main` requires an up-to-date branch and resolved conversations, also for administrators. If `main` moved, merge it into the branch and wait for the new run.
 5. Wait with [one background watcher](orchestration.md#wait-without-polling). If it fails, read `gh run view <run-id> --log-failed`, reproduce the cause and push a new commit.
 6. Merge the reviewed commit and no other. This deploys:
 
