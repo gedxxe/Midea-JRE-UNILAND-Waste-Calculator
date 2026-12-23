@@ -2,104 +2,127 @@
 
 # Midea Daily Energy Report
 
-<p align="center">
-  <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-no_browser_packages-f7df1e?logo=javascript&amp;logoColor=black" /></a>
-  <a href="https://nodejs.org/"><img alt="Node.js 22" src="https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&amp;logoColor=white" /></a>
-  <a href="https://www.postgresql.org/"><img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-database-4169e1?logo=postgresql&amp;logoColor=white" /></a>
-</p>
+[![JavaScript](https://img.shields.io/badge/JavaScript-no_browser_packages-f7df1e?logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript) [![Node.js 22](https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-database-4169e1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-[English](#english) · [简体中文](#简体中文) · [Indonesia](#indonesia) · [Changelog](CHANGELOG.md)
+[English](#english) · [简体中文](#简体中文) · [Indonesia](#indonesia) · [Changelog](CHANGELOG.md) · [Example deployment](https://midea-jre.vercel.app/)
 
-Public example deployment / 公开部署示例 / Contoh deployment publik · [Open website](https://midea-jre.vercel.app/)
+![Browser, API, database, meter nodes and Gateway](docs/figures/architecture.svg)
+
+![A reading from entry to report, autosave, graphs and Excel](docs/figures/reading-flow.svg)
 
 ## English
 
-**v0.13.6-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.7-alpha** · JRE / UNILAND · made in <3 by gede
 
-Use this alpha reporting tool to record cumulative readings, check consumption and copy the factory report. Ask your administrator for an account. Review the figures before sharing them.
+An alpha reporting tool for two factories. Operators enter cumulative meter readings, check the consumption and copy the factory report. It does not control equipment. Review the figures before you share them. Ask your administrator for an account.
 
-![Read, check, save or share](docs/assets/reading-flow.svg)
+### Use it
 
-### Record a period
+1. Open **Daily report**. Select JRE or UNILAND, the reading mode and the dates in WIB. 24 HOURS runs from 08:00 to the next 08:00. AFTER PRODUCTION and NIGHT SHIFT use the actual reading times. The report date is the start date.
+2. Enter the numbers shown on the meters. Use a decimal comma or dot and no thousands separator. Enter `-` for a reading that is not available and leave a reading blank until you have it. Add Water, JRE Air Compressor flow, tank gas and refills in order. [Calculation rules](docs/calculation.md).
+3. **Import readings** takes a raw copy. Check the destination period before you apply it. **Export Raw Table Data** copies one column of readings, also before the report is complete.
+4. Check the results, choose the periods for the text report, then copy. **Copy Excel row** uses the active period: paste it at column E for JRE or BE for UNILAND.
+5. Readings save by themselves, also when they are incomplete. The status pill shows pending copies, the last account save and backups. **Save** verifies the account copy. **Historian** shows saved periods. [Saving and recovery](docs/data.md).
+6. **Smart Meter Reading** shows the registered power and gas meters. Their data stays separate from the reports. **Graphs** shows charts and the monthly table. **Quick guide** highlights each step on the page. [Interface](docs/interface.md) · [Meters](docs/iot.md).
 
-1. Open **Daily report**. Select JRE or UNILAND and confirm the dates and times in WIB. Daily runs from 08:00 to the next 08:00. After Production and Night Shift use the actual recorded times. The report date is the start date.
-2. Enter the numbers on the meter. Use a decimal comma or dot and omit thousands separators. Use `-` for an unavailable reading. Leave a reading blank if you still need to enter it. Enter cumulative Water and, for eligible JRE periods, Air Compressor flow. For tank gas, enter start/end stock and refills in order. [Periods](docs/working-hours.md) · [Meter rules](docs/meter-rules.md) · [Tank readings](docs/gas.md).
-3. Use **Import readings** if you already have a raw copy. Review the destination before applying it. **Copy raw readings** can share one recorded column before the report is complete. [Meter rules](docs/meter-rules.md).
-4. Review **Results & report**, choose which periods belong in the text report, then copy. Use **Excel row** for the active recording period. Paste at E for JRE or BE for UNILAND in the matching row of Daily Monitoring. [Excel mapping](docs/excel-export.md).
-5. Open the sync pill for the browser copy, last account save, pending copies and backups. Use **Save** to verify the active report or draft. Use **Historian** for account-owned periods and previous checkpoints. [Save and recovery](docs/autosave.md).
+The language selector changes the interface. Copied reports keep their official wording.
 
-### Review readings
+### Run and check it
 
-Smart Meter Reading supports a single meter card across Wi-Fi and Adaptive-LoRa when the Gateway feature is enabled. Admins pair an existing card in the Gateway dashboard and can view the node's link state and fingerprint from the website. [Pair a Client](docs/iot.md#pair-a-client-through-a-gateway).
+Use Node.js 22 and a separate development database configured from [.env.example](.env.example).
 
-- **Smart Meter Reading** shows registered power and flow meters. Use **Gas readings** for live standard flow and hourly consumption. Uploaded readings stay separate from reports and graphs. [Meter monitoring](docs/iot.md).
-- **Graphs** opens the working copy, checkpoint or monthly view. Use **Review periods** to see why points are missing or overlap. A combined period keeps one total unless compatible recorded daily readings cover it. [Graphs](docs/graphs.md).
-- Use the language selector for English, 简体中文 or Indonesia. Copied reports retain the official headings. Open **Quick guide** to see each step highlighted on the real page. [Quick guide](docs/guide.md).
-
-### Maintain the application
-
-```mermaid
-flowchart LR
-  B[Browser workspace] --> A["Node API (serverless or self-hosted)"]
-  A --> P[(PostgreSQL)]
-  N[ESP32 node] -->|HTTPS meter ingest| A
-  A -->|Time API| T[NTP servers]
+```sh
+npm ci
+npm run dev                 # http://127.0.0.1:3000
+npm run verify              # secret, source and format checks, unit tests, build
+npm run security:audit
+npm run test:integration    # needs TEST_DATABASE_URL to a disposable database
+npx playwright install chromium
+npm run test:e2e            # desktop and mobile
 ```
 
-Use Node.js 22, run `npm ci` and configure an isolated development database from `.env.example`. Start with `npm run dev`. Run `npm run verify`, `npm run security:audit`, `npm run test:integration` against a disposable PostgreSQL test database, and `npm run test:e2e` in both projects. Install Chromium with `npx playwright install chromium`.
+To host it, run `npm run build` and `npm start` behind an HTTPS proxy, or use a serverless platform. [Deployment](docs/deployment.md).
 
-Deploy with Node.js 22, PostgreSQL and one exact HTTPS origin. The same browser interface uses a Node API on serverless or self-hosted infrastructure. To self-host, run `npm run build` and `npm start` behind an HTTPS reverse proxy. Use a restricted database role at runtime and apply approved migrations separately through the maintenance connection.
+### Documents
 
-The site runs at the origin root. Meter devices need to reach their configured HTTPS endpoint and trust its certificate chain. An offline LAN needs a reachable NTP server. The deployment guide lists the tested examples and the limits of that testing. [Deployment](docs/deployment.md) · [Move a deployment](docs/moving-deployments.md) · [Architecture](docs/architecture.md) · [Accounts](docs/accounts.md) · [Releases and rollback](docs/releases.md) · [Security](docs/security.md) · [Web Analytics](docs/analytics.md).
+[AGENTS](AGENTS.md) rules for every change · [Architecture](docs/architecture.md) · [Meter configuration](docs/meter-configuration.md) · [Decisions](docs/decisions.md) · [Security](SECURITY.md) · [Team manual](agentic/README.md)
 
-Original work is [rights reserved](LICENSE). Keep the [third-party notices](THIRD_PARTY_NOTICES.md) with redistributed assets.
+Original work is [rights reserved](LICENSE); public visibility is not an open-source license. Keep the [third-party notices](THIRD_PARTY_NOTICES.md) with redistributed assets.
 
 ## 简体中文
 
-**v0.13.6-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.7-alpha** · JRE / UNILAND · made in <3 by gede
 
-这是用于记录累计读数、核对用量和复制工厂报告的试用工具。请向管理员申请账号，分享前核对数据。
+供两个工厂使用的试用版报告工具。操作员填写仪表累计读数，核对用量，然后复制工厂报告。本工具不控制设备。分享前请核对数据。账号请向管理员申请。
 
-### 填写一个时段
+### 使用
 
-1. 打开**每日报告**，选择工厂和记录模式。24 小时模式为 WIB 08:00 至次日 08:00，生产后和夜班使用实际抄表时间。报告日期取开始日期。
-2. 填写仪表显示的累计读数。小数可用点或逗号，不加千位分隔符。无法取得的读数填 `-`，待录入的读数留空。水表和适用时段的 JRE 空压机填写累计流量。储罐填写起末库存及补充前后读数，补充按顺序记录。[时段](docs/working-hours.md) · [仪表规则](docs/meter-rules.md) · [储罐](docs/gas.md)。
-3. 有原始抄表文本时可导入，应用前核对目标时段。未完成报告也可复制某一列原始读数。在**结果与报告**中选择报告时段并核对预览。Excel 使用当前录入时段，JRE 从 E 列粘贴，UNILAND 从 BE 列粘贴。[Excel 对照](docs/excel-export.md)。
-4. 打开同步状态查看浏览器副本、账号保存时间、待处理副本和备份。用**保存**核验当前报告或草稿，用**历史报告**查看账号内的时段和旧版本。[保存与恢复](docs/autosave.md)。
+1. 打开**每日报告**，选择 JRE 或 UNILAND、记录模式和日期（WIB）。24 HOURS 为 08:00 至次日 08:00。AFTER PRODUCTION 和 NIGHT SHIFT 使用实际抄表时间。报告日期取开始日期。
+2. 填写仪表显示的数字。小数可用逗号或点，不加千位分隔符。无法取得的读数填 `-`，待录入的读数留空。依次填写水表、JRE 空压机流量、储罐气体和补充记录。[计算规则](docs/calculation.md)。
+3. **导入读数**可使用原始抄表文本，应用前请核对目标时段。**导出原始表格数据**可复制一列读数，报告未完成时也可使用。
+4. 核对结果，选择文本报告包含的时段，然后复制。**复制 Excel 行**使用当前时段：JRE 从 E 列粘贴，UNILAND 从 BE 列粘贴。
+5. 读数会自动保存，未填完也会保存。状态按钮显示待处理副本、账号最近保存时间和备份。**保存**用于核验账号副本。**历史报告**显示已保存的时段。[保存与恢复](docs/data.md)。
+6. **智能仪表读数**显示已注册的电表和气体流量计，其数据与报告分开。**图表**提供图形和月度表。**快速指南**在页面上逐步标出操作。[界面](docs/interface.md) · [仪表](docs/iot.md)。
 
-### 查看读数和图表
+语言选择只改变界面。复制的报告保留正式用语。
 
-**智能仪表读数**按电表和流量计显示已注册设备。打开气体流量读数可查看实时标况流量和每小时用量。设备上传数据与人工报告分开。**图表**提供工作副本、保存版本和月度视图，时段检查会列出缺失和重叠。切换语言不会改变复制的正式报告。**快速指南**会在实际页面上逐步标出各项操作。[设备监视](docs/iot.md) · [图表](docs/graphs.md) · [快速指南](docs/guide.md)。
+### 运行与检查
 
-### 开发与发布
+使用 Node.js 22，并按 [.env.example](.env.example) 配置独立的开发数据库。
 
-使用 Node.js 22，运行 `npm ci`，按 `.env.example` 配置独立开发数据库，再运行 `npm run dev`。发布前运行 `npm run verify`、`npm run security:audit`、独立 PostgreSQL 的 `npm run test:integration`，以及桌面端和移动端的 `npm run test:e2e`。
+```sh
+npm ci
+npm run dev                 # http://127.0.0.1:3000
+npm run verify              # 密钥、源码和格式检查，单元测试，构建
+npm run security:audit
+npm run test:integration    # 需要 TEST_DATABASE_URL 指向一次性数据库
+npx playwright install chromium
+npm run test:e2e            # 桌面端和移动端
+```
 
-部署需要 Node.js 22、PostgreSQL 和一个明确的 HTTPS 源。浏览器通过 Node API 访问数据，API 可在无服务器平台或自托管服务器上运行。自托管时先运行 `npm run build`，再运行 `npm start`，并在前端配置 HTTPS 反向代理。运行时使用受限数据库角色，获批的迁移通过维护连接单独执行。
+自行托管时，运行 `npm run build` 和 `npm start`，并在前面配置 HTTPS 代理；也可使用无服务器平台。[部署](docs/deployment.md)。
 
-网站从源的根路径提供服务。仪表设备必须能访问所配置的 HTTPS 端点并信任其证书链。离线局域网需有可访问的 NTP 服务器。部署指南列出了经过测试的示例及测试范围。[部署](docs/deployment.md) · [迁移部署](docs/moving-deployments.md) · [架构](docs/architecture.md) · [账号](docs/accounts.md) · [发布和回退](docs/releases.md) · [许可证声明](THIRD_PARTY_NOTICES.md)。
+### 文档
+
+[AGENTS](AGENTS.md) 修改规则 · [架构](docs/architecture.md) · [仪表配置](docs/meter-configuration.md) · [决定记录](docs/decisions.md) · [安全](SECURITY.md) · [团队手册](agentic/README.md)
+
+原创内容[保留权利](LICENSE)，公开可见不等于开源许可。再分发资源时请保留[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ## Indonesia
 
-**v0.13.6-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.7-alpha** · JRE / UNILAND · made in <3 by gede
 
-Gunakan alat pelaporan alpha ini untuk mencatat pembacaan kumulatif, memeriksa konsumsi, dan menyalin laporan pabrik. Minta akun kepada admin. Periksa angka sebelum membagikan laporan.
+Alat pelaporan alpha untuk dua pabrik. Operator memasukkan pembacaan meter kumulatif, memeriksa konsumsi, lalu menyalin laporan pabrik. Alat ini tidak mengendalikan peralatan. Periksa angka sebelum membagikannya. Minta akun kepada admin.
 
-### Catat satu periode
+### Cara memakai
 
-1. Buka **Laporan harian**. Pilih JRE atau UNILAND dan periksa tanggal serta waktu WIB. Mode 24 jam memakai 08.00 hingga 08.00 hari berikutnya. Setelah Produksi dan Shift Malam memakai waktu baca aktual. Tanggal laporan mengikuti tanggal awal.
-2. Masukkan angka yang terlihat di meter. Pakai koma atau titik desimal tanpa pemisah ribuan. Isi `-` bila pembacaan tidak tersedia. Kosongkan jika masih perlu diisi. Untuk Air dan aliran Air Compressor JRE pada periode yang berlaku, masukkan pembacaan kumulatif. Untuk gas tangki, catat stok awal/akhir dan setiap isi ulang secara berurutan. [Periode](docs/working-hours.md) · [Aturan meter](docs/meter-rules.md) · [Tangki](docs/gas.md).
-3. Untuk impor salinan mentah, periksa periode tujuan sebelum menerapkan. Satu kolom pembacaan mentah dapat disalin sebelum laporan selesai. Periksa hasil dan periode yang dipilih sebelum menyalin laporan. **Baris Excel** memakai periode aktif. Tempel mulai E untuk JRE atau BE untuk UNILAND. [Pemetaan Excel](docs/excel-export.md).
-4. Buka status sinkronisasi untuk memeriksa salinan browser, waktu simpan ke akun, salinan yang tertunda, dan cadangan. Gunakan **Simpan** untuk memeriksa penyimpanan laporan atau draf aktif. **Historian** menampilkan periode serta versi yang tersimpan dalam akun. [Simpan dan pulihkan](docs/autosave.md).
+1. Buka **Laporan harian**. Pilih JRE atau UNILAND, mode pembacaan, dan tanggal dalam WIB. 24 HOURS berlangsung dari 08.00 hingga 08.00 hari berikutnya. AFTER PRODUCTION dan NIGHT SHIFT memakai waktu baca aktual. Tanggal laporan mengikuti tanggal awal.
+2. Masukkan angka yang terlihat di meter. Pakai koma atau titik desimal tanpa pemisah ribuan. Isi `-` bila pembacaan tidak tersedia dan kosongkan bila belum ada. Tambahkan Water, aliran Air Compressor JRE, gas tangki, dan isi ulang secara berurutan. [Aturan perhitungan](docs/calculation.md).
+3. **Impor reading** menerima salinan mentah. Periksa periode tujuan sebelum menerapkannya. **Ekspor Data Mentah Tabel** menyalin satu kolom pembacaan, juga sebelum laporan lengkap.
+4. Periksa hasil, pilih periode untuk laporan teks, lalu salin. **Salin baris Excel** mengikuti periode aktif: tempel di kolom E untuk JRE atau BE untuk UNILAND.
+5. Pembacaan tersimpan otomatis, juga bila belum lengkap. Tombol status menampilkan salinan tertunda, waktu simpan akun terakhir, dan cadangan. **Simpan** memeriksa salinan akun. **Historian** menampilkan periode tersimpan. [Simpan dan pulihkan](docs/data.md).
+6. **Pembacaan Smart Meter** menampilkan meter listrik dan gas yang terdaftar. Datanya terpisah dari laporan. **Grafik** menampilkan grafik dan tabel bulanan. **Panduan singkat** menandai setiap langkah di halaman. [Antarmuka](docs/interface.md) · [Meter](docs/iot.md).
 
-### Pantau meter dan grafik
+Pilihan bahasa hanya mengubah antarmuka. Laporan yang disalin tetap memakai istilah resmi.
 
-**Pembacaan Smart Meter** mengelompokkan meter listrik dan meter aliran. Buka pembacaan gas untuk melihat aliran standar langsung dan pemakaian per jam. Data perangkat terpisah dari laporan operator. **Grafik** menyediakan tampilan salinan kerja, versi tersimpan, dan tabel bulanan. Tinjau periode untuk memeriksa data yang hilang atau tumpang tindih. Mengganti bahasa tidak mengubah teks laporan resmi. **Panduan singkat** menandai setiap langkah langsung di halaman. [Pemantauan meter](docs/iot.md) · [Grafik](docs/graphs.md) · [Panduan singkat](docs/guide.md).
+### Menjalankan dan memeriksa
 
-### Kembangkan dan rilis
+Pakai Node.js 22 dan basis data pengembangan terpisah sesuai [.env.example](.env.example).
 
-Pakai Node.js 22 dan jalankan `npm ci`. Siapkan basis data pengembangan terpisah sesuai `.env.example`, lalu jalankan `npm run dev`. Sebelum rilis, jalankan `npm run verify`, `npm run security:audit`, `npm run test:integration` pada PostgreSQL terpisah dan `npm run test:e2e` pada desktop dan seluler.
+```sh
+npm ci
+npm run dev                 # http://127.0.0.1:3000
+npm run verify              # cek rahasia, sumber dan format, uji unit, build
+npm run security:audit
+npm run test:integration    # perlu TEST_DATABASE_URL ke basis data sekali pakai
+npx playwright install chromium
+npm run test:e2e            # desktop dan seluler
+```
 
-Deployment memerlukan Node.js 22, PostgreSQL, dan satu origin HTTPS yang tepat. Browser memakai API Node yang dapat berjalan di platform serverless atau di server yang dikelola sendiri. Untuk menjalankan di server sendiri, jalankan `npm run build` lalu `npm start` di belakang reverse proxy HTTPS. Gunakan peran basis data terbatas saat aplikasi berjalan dan jalankan migrasi yang disetujui melalui koneksi pemeliharaan secara terpisah.
+Untuk hosting sendiri, jalankan `npm run build` dan `npm start` di belakang proxy HTTPS, atau pakai platform serverless. [Deployment](docs/deployment.md).
 
-Situs berjalan pada jalur akar origin. Perangkat meter harus dapat menjangkau endpoint HTTPS yang dikonfigurasi dan memercayai rantai sertifikatnya. LAN tanpa internet memerlukan server NTP yang dapat dijangkau. Panduan deployment mencantumkan contoh yang telah diuji dan cakupan pengujiannya. [Deployment](docs/deployment.md) · [Pindah deployment](docs/moving-deployments.md) · [Arsitektur](docs/architecture.md) · [Akun](docs/accounts.md) · [Rilis dan rollback](docs/releases.md) · [Lisensi pihak ketiga](THIRD_PARTY_NOTICES.md).
+### Dokumen
+
+[AGENTS](AGENTS.md) aturan perubahan · [Arsitektur](docs/architecture.md) · [Konfigurasi meter](docs/meter-configuration.md) · [Keputusan](docs/decisions.md) · [Keamanan](SECURITY.md) · [Panduan tim](agentic/README.md)
+
+Karya asli [dilindungi hak](LICENSE); tampil publik bukan berarti lisensi sumber terbuka. Sertakan [pemberitahuan pihak ketiga](THIRD_PARTY_NOTICES.md) saat membagikan ulang aset.
