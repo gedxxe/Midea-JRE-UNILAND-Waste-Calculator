@@ -42,7 +42,7 @@ Tools: Node 22, `gh`, Orca, and PlatformIO for firmware. No custom MCP server, p
 1. Branch `codex/v<version>` from `main`. A large feature uses it as the integration branch, with slices `feat/<slice>`.
 2. Set the version once: `package.json`, `package-lock.json`, the three labels in `README.md`, the milestone line in `AGENTS.md`, a new entry in `CHANGELOG.md`. `npm run check` finds a mismatch. Alpha patch numbers continue; beta needs the owner.
 3. Run the [checks](#checks) that concern the change. Push and open a pull request into `main`.
-4. The required check is **Quality gate**. It passes when "Checks and integration" (dependency audit, verify, database tests) and the four parts "Browser 1/4" to "4/4" passed. That takes about 15 minutes; each job is stopped at 60. `main` requires an up-to-date branch and resolved conversations, also for administrators. If `main` moved, merge it into the branch and wait for the new run.
+4. The required check is **Quality gate**. It passes when "Checks and integration" (dependency audit, verify, database tests) and the four parts "Browser 1/4" to "4/4" passed. That takes about 20 minutes; each job is stopped at 60. `main` requires an up-to-date branch and resolved conversations, also for administrators. If `main` moved, merge it into the branch and wait for the new run.
 5. Wait with [one background watcher](orchestration.md#wait-without-polling). If it fails, read `gh run view <run-id> --log-failed`, reproduce the cause and push a new commit.
 6. Merge the reviewed commit and no other. This deploys:
 

@@ -4,7 +4,10 @@ Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable rele
 
 ## v0.13.7-alpha - 2026-12-24
 
-- Clean up the repository: fewer files, one place for each rule, shorter documents and new figures. Operators see no change. Calculations, API, stored data and interface texts are the same. No migration.
+- Clean up the repository. Operators see no change: calculations, API, stored data and interface texts are the same. No migration.
+- Modules, style sheets and tests that belong to one subject are joined: 226 files instead of 370. The first page loads 46 modules instead of 91.
+- Documents are half as long. `AGENTS.md` has the binding rules, `docs/decisions.md` the numbered owner decisions, `agentic/` the process of the AI team. Six new figures have LaTeX sources.
+- CI runs the browser tests in four parts at the same time, about 20 minutes instead of 54. No test was removed.
 
 ## v0.13.6-alpha - 2026-12-22
 

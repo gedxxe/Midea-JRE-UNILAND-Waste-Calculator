@@ -93,7 +93,7 @@ The same steps for every model and person.
 5. Make the smallest change that solves the task, in the module that already owns the subject. No new file for a single fix, no clean-up outside the task.
 6. Run the checks for the area. Look at the page on desktop and phone when it changed.
 7. Read your own diff against the binding rules.
-8. Commit with a plain message. Push and open a pull request only when your task says so. CI takes about 15 minutes: say that it is pending and stop, do not poll (`T2`).
+8. Commit with a plain message. Push and open a pull request only when your task says so. CI takes about 20 minutes: say that it is pending and stop, do not poll (`T2`).
 9. Report what you changed, what you checked with which result, and what is not done.
 
 Stop and ask when a rule contradicts the task, an effective date is missing, stored data could change, or an approval is needed. Do not guess.
