@@ -1803,18 +1803,19 @@ export function mountMeterConfigEditor({
     feedback.append(button('reload', () => loadCatalog(true), { focus: 'reload' }));
   }
 
-  function messageFor(issue) {
+  function messageFor(issue, values) {
     const code = issue?.code ?? issue;
     const known = {
       FACTOR_AFFECTS_RULE: 'factorRuleWarning',
       EXCEL_TARGET_REPEATED: 'repeatedExcelSource',
+      EXCEL_SPECIAL_REMOVED: 'removedExcelSource',
       EXCEL_TARGET_INVALID: 'invalidExcelSource',
       EXCEL_UNIT_MISMATCH: 'invalidExcelSource',
       ACTIVE_METER_REQUIRED: 'lastMeter',
       NOTES_FORMAT: 'notesInvalid',
       REASON_FORMAT: 'notesInvalid',
     };
-    if (Object.hasOwn(known, code)) return t(known[code]);
+    if (Object.hasOwn(known, code)) return t(known[code], values);
     if (/FACTOR|RATIO/.test(code)) return t('factorInvalid');
     if (/LOCKED|REFERENC|ARCHIVE/.test(code)) return t('archiveLocked');
     if (/EFFECTIVE|BOUNDARY/.test(code)) return t('invalidDate');
@@ -1914,7 +1915,9 @@ export function mountMeterConfigEditor({
       );
     }
     for (const warning of validation.warnings ?? []) {
-      if (!/BACKDAT/.test(warning.code ?? warning)) lines.push(messageFor(warning));
+      if (/BACKDAT/.test(warning.code ?? warning)) continue;
+      const removed = previous.excel.columns.find(({ ref }) => ref && ref === warning.id);
+      lines.push(messageFor(warning, { name: removed ? columnSource(removed, previous) : '' }));
     }
     if (validation.affected) {
       const total = (source) =>

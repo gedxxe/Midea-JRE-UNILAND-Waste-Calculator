@@ -201,6 +201,32 @@ test('A4 Excel allows moving special sources and separators, adding blanks, and 
   assert.ok(result.diff.excel.some(({ column, to }) => column === 'BA' && to.kind === 'blank'));
 });
 
+test('a removed or repeated special Excel column warns and does not block publishing', () => {
+  const special = ({ warnings }) =>
+    warnings.filter(({ code }) => /^EXCEL_(SPECIAL|TARGET)/.test(code));
+  const removed = scenario();
+  const at = columns(removed).findIndex(({ kind }) => kind === 'water');
+  const water = columns(removed)[at];
+  columns(removed)[at] = { column: water.column, kind: 'blank' };
+  const first = validateMeterConfig(removed, { nowWIB });
+  assert.deepEqual(first.issues, []);
+  assert.deepEqual(
+    special(first).map(({ code, id }) => [code, id]),
+    [['EXCEL_SPECIAL_REMOVED', water.ref]],
+  );
+
+  const repeated = scenario();
+  const blank = columns(repeated).at(-2);
+  const source = columns(repeated).find(({ kind }) => kind === 'water');
+  columns(repeated)[columns(repeated).length - 2] = { ...source, column: blank.column };
+  const second = validateMeterConfig(repeated, { nowWIB });
+  assert.deepEqual(second.issues, []);
+  assert.ok(special(second).some(({ code }) => code === 'EXCEL_TARGET_REPEATED'));
+
+  // An unchanged mapping gives neither warning.
+  assert.deepEqual(special(validateMeterConfig(scenario(), { nowWIB })), []);
+});
+
 test('validator warns on backdates, affected factors and deliberate repeat targets', () => {
   const input = scenario();
   input.effectiveFrom = '2026-12-05T00:00+07:00';
