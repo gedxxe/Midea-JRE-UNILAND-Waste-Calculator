@@ -1,17 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { graphValues, graphRecords, graphSegments } from '../graph-data.js';
-import { defaultGraphs, GRAPH_METRICS, validGraph } from '../graph-schema.js';
+import {
+  graphValues,
+  graphRecords,
+  graphSegments,
+  monthRange,
+  adjacentMonth,
+  monthlyPeriods,
+} from '../graph-data.js';
+import {
+  defaultGraphs,
+  GRAPH_METRICS,
+  validGraph,
+  periodLabel,
+  graphYAxis,
+} from '../graph-schema.js';
 import { reportSnapshot } from '../server/report-data.js';
-import { electricityConflicts } from '../observations.js';
-import { utilityConflicts } from '../utility-periods.js';
+import { electricityConflicts, utilityConflicts } from '../observations.js';
 import { workingDailyRows } from '../server/graphs.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../engine.js';
 import { calculateGas, gasCalibration } from '../gas.js';
 import { exampleDraft } from '../examples.js';
-import { periodLabel, graphYAxis } from '../graph-axis.js';
-import { graphValueLabel } from '../graph-presentation.js';
+import {
+  graphValueLabel,
+  smoothPath,
+  metricLabel,
+  graphTitleField,
+  graphDepartment,
+  upgradeGraph,
+  graphPeriodLabel,
+} from '../graph-presentation.js';
 import { PLANT_SCHEMAS } from '../schema.js';
+import { metricLabels } from '../i18n/graphs.js';
+
 const saved = (plant = 'JRE') => reportSnapshot(exampleDraft(plant));
 
 function gasWorkingRows(plant) {
@@ -544,4 +565,202 @@ test('daily Water alone cannot hide a combined electricity result with a missing
     null,
   );
   assert.deepEqual(rows, before);
+});
+
+test('monthly calendars validate boundaries, leap years and month navigation', () => {
+  assert.deepEqual(monthRange('2024-02'), { start: '2024-02-01', end: '2024-02-29', days: 29 });
+  assert.equal(monthRange('2026-02').days, 28);
+  for (const value of ['2026-00', '2026-13', '2026-1', '1999-12', '2100-01', '<img>', ''])
+    assert.equal(monthRange(value), null);
+  assert.equal(adjacentMonth('2026-12', 1), '2027-01');
+  assert.equal(adjacentMonth('2000-01', -1), '');
+  assert.equal(adjacentMonth('2099-12', 1), '');
+});
+test('monthly periods preserve a full combined total and leave absent days empty', () => {
+  const record = { startDate: '2026-09-18', endDate: '2026-09-21', days: 3, values: { w0: 321.5 } };
+  const rows = [
+    record,
+    { startDate: '2026-09-01', endDate: '2026-09-02', days: 1, values: { w0: 0 } },
+  ];
+  const before = JSON.stringify(rows),
+    result = monthlyPeriods('2026-09', rows);
+  assert.equal(
+    result.cells.reduce((n, c) => n + c.span, 0),
+    30,
+  );
+  const slot = result.cells.find((c) => c.date === '2026-09-18');
+  assert.equal(slot.span, 3);
+  assert.equal(slot.record, record);
+  assert.equal(slot.record.values.w0, 321.5);
+  assert.equal(
+    result.cells.find((c) => c.date === '2026-09-19'),
+    undefined,
+  );
+  assert.equal(result.cells.find((c) => c.date === '2026-09-02').record, null);
+  assert.equal(result.cells[0].record.values.w0, 0);
+  assert.equal(JSON.stringify(rows), before);
+  const cross = { startDate: '2026-09-30', endDate: '2026-10-03', days: 3, values: { w0: 90 } };
+  assert.equal(monthlyPeriods('2026-09', [cross]).cells.at(-1).record.values.w0, 90);
+  assert.equal(monthlyPeriods('2026-09', [cross]).cells.at(-1).span, 1);
+  assert.equal(monthlyPeriods('2026-10', [cross]).count, 0);
+});
+test('ambiguous, replaced and invalid saved periods never become matrix consumption', () => {
+  const rows = [
+    { startDate: '2026-09-01', endDate: '2026-09-04' },
+    { startDate: '2026-09-02', endDate: '2026-09-03' },
+    { startDate: '2026-09-05', endDate: '2026-09-06', superseded: true },
+    { startDate: '2026-09-07', endDate: '2026-09-08', overlap: true },
+    { startDate: '2026-09-09', endDate: '2026-09-09' },
+  ];
+  const result = monthlyPeriods('2026-09', rows);
+  assert.equal(result.count, 0);
+  assert.equal(result.excluded.length, 5);
+  assert.ok(result.cells.every((c) => c.record === null && c.span === 1));
+});
+test('smooth chart paths pass through saved points without overshooting adjacent values', () => {
+  assert.equal(smoothPath([]), '');
+  assert.equal(smoothPath([[0, 4]]), 'M0 4');
+  assert.equal(
+    smoothPath([
+      [0, 4],
+      [2, 8],
+    ]),
+    'M0 4L2 8',
+  );
+  const cases = [
+    [0, 100, 0, 100, 100, 0],
+    [1000, 0, 0, 1, 900, 1],
+    [0, 1, 2, 3, 4, 5],
+  ];
+  for (let seed = 0; seed < 80; seed++)
+    cases.push(Array.from({ length: 8 }, (_, i) => Math.sin(seed * 13 + i * seed + 2) * 500));
+  for (const values of cases) {
+    const points = values.map((value, i) => [i * i + 3 * i, value]),
+      before = JSON.stringify(points);
+    const path = smoothPath(points),
+      sections = path.split('C').slice(1);
+    assert.equal(sections.length, points.length - 1);
+    assert.ok(!/NaN|Infinity/.test(path));
+    sections.forEach((section, i) => {
+      const [x1, y1, x2, y2, x3, y3] = section.split(' ').map(Number),
+        [x0, y0] = points[i];
+      assert.equal(x3, points[i + 1][0]);
+      assert.equal(y3, points[i + 1][1]);
+      for (let step = 0; step <= 50; step++) {
+        const t = step / 50,
+          u = 1 - t,
+          y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
+        assert.ok(
+          y >= Math.min(y0, y3) - 1e-9 && y <= Math.max(y0, y3) + 1e-9,
+          'Curve must remain within adjacent values',
+        );
+      }
+      assert.ok(x1 >= x0 && x2 >= x1 && x3 >= x2);
+    });
+    assert.equal(JSON.stringify(points), before);
+  }
+});
+
+test('all current graph metrics have explicit display labels in three languages without changing canonical identities', () => {
+  const before = structuredClone(GRAPH_METRICS);
+  for (const metrics of Object.values(GRAPH_METRICS))
+    for (const metric of metrics) {
+      assert.equal(metricLabels[metric.label]?.length, 3, metric.label);
+      for (const language of ['en', 'zh-CN', 'id']) assert.ok(metricLabel(metric, language).trim());
+    }
+  assert.equal(
+    metricLabel(
+      GRAPH_METRICS.JRE.find((m) => m.key === 'w2'),
+      'en',
+    ),
+    'Window A',
+  );
+  assert.equal(
+    metricLabel(
+      GRAPH_METRICS.JRE.find((m) => m.key === 'w3'),
+      'zh-CN',
+    ),
+    '窗机 B',
+  );
+  assert.notEqual(
+    metricLabel(
+      GRAPH_METRICS.JRE.find((m) => m.key === 'w16'),
+      'en',
+    ),
+    metricLabel(
+      GRAPH_METRICS.JRE.find((m) => m.key === 'r30'),
+      'en',
+    ),
+  );
+  assert.deepEqual(GRAPH_METRICS, before);
+});
+
+test('browser layout upgrades shorten known preset titles and retain all workbook selections, bounds and chart counts', () => {
+  for (const plant of ['JRE', 'UNILAND']) {
+    const old = defaultGraphs(plant),
+      before = structuredClone(old),
+      next = old.map((c) => upgradeGraph(plant, c));
+    assert.equal(next.length, plant === 'JRE' ? 9 : 7);
+    assert.deepEqual(
+      next.map((c) => c.series),
+      old.map((c) => c.series),
+    );
+    for (const config of next) {
+      assert.deepEqual(validGraph(plant, config), config);
+      assert.deepEqual(upgradeGraph(plant, config), config);
+      for (const language of ['en', 'zh-CN', 'id']) {
+        const title = config[graphTitleField(language)];
+        assert.ok(title.startsWith(plant + ' · '));
+        assert.ok(title.length < 55);
+      }
+    }
+    assert.equal(next.filter((c) => graphDepartment(plant, c) === 'branch').length, 2);
+    assert.deepEqual(old, before);
+  }
+});
+
+test('custom legacy titles and manual axes survive a display upgrade without editing the source layout', () => {
+  const old = {
+    ...defaultGraphs('JRE')[0],
+    titleEn: 'Custom <title> & trend',
+    titleZh: '自定义图表',
+    yAxis: { mode: 'manual', min: 100, max: 250 },
+  };
+  const before = structuredClone(old),
+    next = upgradeGraph('JRE', old);
+  assert.equal(next.titleEn, old.titleEn);
+  assert.equal(next.titleZh, old.titleZh);
+  assert.equal(next.titleId, 'JRE · Lini Produksi');
+  assert.deepEqual(next.yAxis, old.yAxis);
+  assert.deepEqual(next.series, old.series);
+  assert.deepEqual(old, before);
+  next.titleId = 'Grafik Utility';
+  assert.equal(upgradeGraph('JRE', next).titleId, 'Grafik Utility');
+  for (const titleId of [null, 42, 'x'.repeat(161)])
+    assert.equal(upgradeGraph('JRE', { ...old, titleId }), null);
+});
+
+test('localized graph periods preserve combined dates and exact overnight timestamps', () => {
+  const daily = { startDate: '2026-09-18', endDate: '2026-09-21', days: 3 };
+  assert.match(graphPeriodLabel(daily, 'en'), /3 days\)$/);
+  assert.match(graphPeriodLabel(daily, 'zh-CN'), /3 天\)$/);
+  assert.match(graphPeriodLabel(daily, 'id'), /3 hari\)$/);
+  const night = {
+    ...daily,
+    kind: 'nightShift',
+    startTime: '17:00',
+    endTime: '08:00',
+    readingEndDate: '2026-09-19',
+    minutes: 900,
+  };
+  for (const [language, unit] of [
+    ['en', 'hours'],
+    ['zh-CN', '小时'],
+    ['id', 'jam'],
+  ]) {
+    const label = graphPeriodLabel(night, language);
+    assert.ok(label.includes('2026-09-18 17:00 → 2026-09-19 08:00 WIB'));
+    assert.ok(label.endsWith('15 ' + unit + ')'));
+  }
+  assert.equal(graphPeriodLabel(daily, 'en'), '2026-09-18 08:00 → 2026-09-21 08:00 (3 days)');
 });

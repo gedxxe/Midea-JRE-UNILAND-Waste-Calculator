@@ -1,45 +1,51 @@
-# Deploy the website
+# Deployment
 
-The application needs Node.js 22, PostgreSQL and one HTTPS origin for the browser. Serve the built site and Node API at the same origin, with the site at the root path. Run Node on a host you manage or use a platform that serves the static build and runs the Node API handlers.
+The site needs Node.js 22, PostgreSQL and one HTTPS origin. The built files and the API share this origin, and the site runs at its root path. Run it in one Node process on your own host, or on a platform that serves `dist` and runs the files in `api/`.
 
 ## Environment variables
 
-Set values through your host's environment or a private configuration file. Keep secrets out of builds, logs and Git. Give development and production separate databases, accounts and secrets.
+Set values in the host environment or a private file. Never put secrets into Git, a build or a log. Development and production have separate databases, accounts and secrets. [.env.example](../.env.example) is a start; the flags for gas and meter configuration and `WEB_ANALYTICS` are listed only here.
 
-| Variable                          | Purpose                                                                                                                                                                                                                                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_ORIGIN`                      | Exact origin users open, including any non-default port. Use HTTPS, with HTTP allowed only on localhost. Omit the path and trailing slash. Configure one origin and redirect any alternate browser hostname to it at the proxy. Example: `https://server.example` or `https://192.0.2.10:8443`.     |
-| `DATABASE_URL`                    | PostgreSQL connection for the restricted runtime role.                                                                                                                                                                                                                                              |
-| `DATABASE_MIGRATION_URL`          | Privileged PostgreSQL connection for maintenance only. Keep it out of the application runtime.                                                                                                                                                                                                      |
-| `AUTH_SECRET`                     | Random server secret of at least 32 characters. Keep the exact value when moving a database between deployments so stored device keys can still be unsealed.                                                                                                                                        |
-| `DATABASE_SSL`                    | `require` is the default for non-loopback connections and verifies the certificate. Use `disable` only for loopback, or with `DATABASE_SSL_ALLOW_INSECURE_LAN=1` for a non-loopback connection. Disabling TLS on a LAN is discouraged.                                                              |
-| `DATABASE_SSL_CA_FILE`            | Path to a PEM CA file for a private PostgreSQL certificate. The runtime and maintenance process each need access when they use it.                                                                                                                                                                  |
-| `DATABASE_SSL_ALLOW_INSECURE_LAN` | Set to `1` only when explicitly allowing `DATABASE_SSL=disable` on a non-loopback connection.                                                                                                                                                                                                       |
-| `HOST`, `PORT`                    | Bind address and port for `npm start`. Default `127.0.0.1` and `3000`.                                                                                                                                                                                                                              |
-| `METER_ENV_FILE`                  | Optional path to an environment file loaded by `npm start`.                                                                                                                                                                                                                                         |
-| `TRUSTED_PROXY`                   | Set to `loopback` behind a same-machine reverse proxy. The app then trusts the rightmost `X-Forwarded-For` entry only from a loopback peer, so per-IP login limits apply to client IPs instead of the shared proxy address. Leave unset on Vercel.                                                  |
-| `NTP_SERVERS`                     | Comma-separated list of up to four hostnames or IPv4 addresses for `/api/time`. Defaults to `time.cloudflare.com,time.google.com`. An offline LAN needs an NTP server the API can reach.                                                                                                            |
-| `IOT_PUBLIC_ORIGIN`               | Exact HTTPS origin used in device provisioning. An explicit value can contain an IP or private hostname and a port. Devices using a private certificate chain need its long-lived root CA installed over USB. When this variable is unset, the fallback to `APP_ORIGIN` requires a public DNS name. |
-| `IOT_ENABLED`                     | Set to `1` to enable meter ingestion and monitoring.                                                                                                                                                                                                                                                |
-| `IOT_GATEWAY_ENABLED`             | Set to `1` to enable Gateway support with `IOT_ENABLED=1`.                                                                                                                                                                                                                                          |
-| `METER_CONFIG_ENABLED`            | Set to `true` to enable versioned meter configuration.                                                                                                                                                                                                                                              |
-| `IOT_MANUAL_REFRESH_ENABLED`      | Set to `1` to enable Read now for supported meters with `IOT_ENABLED=1`.                                                                                                                                                                                                                            |
-| `IOT_GAS_ENABLED`                 | Set to `1` for the gas flow meter profile with `IOT_ENABLED=1`.                                                                                                                                                                                                                                     |
+### Required
 
-Feature flags default to off. Check the target schema and grants first and obtain explicit approval for production activation. [Meter deployment and firmware](iot.md).
+- `APP_ORIGIN`: the exact origin that users open, with a port that is not the default one, without path and final slash. HTTPS; HTTP only for `localhost` and `127.0.0.1`. Redirect other host names to it. Vercel previews can leave it out and use `VERCEL_URL`.
+- `DATABASE_URL`: connection of the restricted role `meter_app_runtime`.
+- `AUTH_SECRET`: at least 32 random characters. Keep the same value when a database moves; otherwise stored device keys cannot be read again.
 
-## Database setup
+### Server and network
 
-Use a separate maintenance environment for the following commands. Confirm the target database before applying migrations and take an encrypted, read-back-verified backup of any existing data. Obtain explicit approval before migrating production.
+- `HOST`, `PORT`: address for `npm start`, default `127.0.0.1` and `3000`. Another `HOST` needs `APP_ORIGIN`.
+- `METER_ENV_FILE`: file with variables for `npm start`. Variables of the shell win.
+- `TRUSTED_PROXY=loopback`: for a proxy on the same machine. The last entry of `X-Forwarded-For` is then used for the sign-in limits, but only when the connection comes from this machine. Leave it unset on Vercel.
+- `NTP_SERVERS`: up to four host names or IPv4 addresses, separated by commas. Default `time.cloudflare.com,time.google.com`. A LAN without internet needs a server that the API reaches. See the [known limit of the page clock](architecture.md#clock).
 
-```sh
-npm ci
-npm run db:migrate -- --apply
-```
+### Database connection
 
-Set `DATABASE_MIGRATION_URL` in the maintenance environment before running the migration. Migrations are explicit operations. Keep them out of build and startup commands.
+- `DATABASE_MIGRATION_URL`: privileged connection for maintenance commands. Keep it out of the running application.
+- `DATABASE_SSL`: `require` checks the certificate and is the default for every remote database. `disable` is the default on the same machine.
+- `DATABASE_SSL_CA_FILE`: PEM file of a private CA.
+- `DATABASE_SSL_ALLOW_INSECURE_LAN=1`: needed together with `DATABASE_SSL=disable` for a remote database. Others in the network can then read and change the traffic. Avoid it.
 
-For a new database, [scripts/runtime-role.mjs](../scripts/runtime-role.mjs) provisions the base `meter_app_runtime` role after the base tables exist. Its one-time `--apply` command reads the initial privileged connection from `DATABASE_URL` in a private `.env.local` and writes separate runtime and maintenance URLs there. Keep that file in a private maintenance checkout. If the role already exists, verify its grants using the migration SQL and the [account setup guide](accounts.md). Review feature grants, especially if a migration ran before the runtime role existed. Set only the restricted connection as `DATABASE_URL` in the runtime and run `npm run db:check` with that connection. Follow [account setup](accounts.md) to create the initial admin.
+### Features
+
+Off by default. Each needs its migration, grants and, in production, the approval of the owner.
+
+- `IOT_ENABLED=1`, `IOT_MANUAL_REFRESH_ENABLED=1`, `IOT_GAS_ENABLED=1`, `IOT_GATEWAY_ENABLED=1`: [meters and Gateways](iot.md#switch-on). The last three need the first.
+- `IOT_PUBLIC_ORIGIN`: HTTPS origin written into device files. [Address rules](iot.md#address-rules).
+- `IOT_GAS_ROLLOVER_NM3`: size of the gas counter, default `100000000`. Change it only when the documents of the meter say so.
+- `METER_CONFIG_ENABLED=true`: [versioned meter configuration](meter-configuration.md). The value is the word `true`, not `1`. Do not switch it off after a version was published: periods that use it can then not be saved, and their graphs answer 503.
+- `WEB_ANALYTICS=off`: build without [analytics](architecture.md#analytics).
+
+## Set up the database
+
+Check twice which database the variables name. For an existing one, make an [encrypted backup](#back-up-and-restore) first. Every production migration needs its own approval of the owner.
+
+1. `npm ci`
+2. Set `DATABASE_MIGRATION_URL` and run `npm run db:migrate -- --apply`. Expected: a JSON line with the applied files; a second run applies nothing. The command stops when an applied file was changed. Migrations are never part of a build or a start.
+3. New database only: `node scripts/runtime-role.mjs --apply` creates `meter_app_runtime`. It reads the privileged connection from `DATABASE_URL` in a private `.env.local`, then writes both connections there. It never changes an existing role.
+4. Compare the grants with the migration files. The script grants the base tables; the grants of the meter tables are missing when the role was created after the migrations. [Rights for meters](iot.md#switch-on).
+5. `npm run db:check` with the restricted `DATABASE_URL`. Expected: `Database connection succeeded.`
+6. Create the first admin with `npm run admin:create -- USERNAME`. [Accounts](data.md).
 
 ## Build and run
 
@@ -49,21 +55,74 @@ npm run build
 npm start
 ```
 
-`npm start` serves the built site and APIs on the configured address. Put an HTTPS reverse proxy such as Caddy, nginx or IIS in front of the loopback listener. Forward the original host and scheme and have the proxy supply the client IP as the rightmost `X-Forwarded-For` entry. Keep the Node port private. For a serverless deployment, publish `dist` and route requests using the [workspace paths](navigation.md) and the handlers in `api/`.
+- Put a proxy with HTTPS (Caddy, nginx, IIS) before the Node port and keep that port private. The proxy passes host and scheme and adds the client address as the last entry of `X-Forwarded-For`.
+- On a serverless platform, publish `dist`, run `api/` and copy the rewrites and headers of [vercel.json](../vercel.json).
+- The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.
+- USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/COMMISSIONING.md)).
 
-Use a certificate whose subject alternative name matches the hostname or IP clients use. For a private CA, install its root in the browser client's trust store and provision it over USB on the Client and Gateway. Use a long-lived root CA so leaf renewal can happen without updating each device. Issue the leaf with that root's certificate chain and keep TLS verification enabled. The proxy's trust chain and PostgreSQL's trust chain are configured separately.
+Check after every deployment:
 
-The Client's USB `website-endpoint` command and the Gateway's USB `website-ca` and `wifi-enterprise` commands require v0.3.0 (LoraExperimental) firmware images or later. [Client USB endpoint guide](https://github.com/gedxxe/esp32-modbus-energy/blob/LoraExperimentalv0.3.0/docs/MANUAL.md#private-website-endpoint) · [Gateway commissioning guide](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/LoraExperimentalv0.3.0/docs/COMMISSIONING.md).
-
-Check `/build-info.json`, a direct link to a workspace page and sign-in through the HTTPS origin. Verify that `/api/time` returns a successful NTP sample from the deployed API, including on a LAN with no internet. Confirm receipt of a heartbeat if IoT is enabled. Vercel Web Analytics loads only on Vercel production. Self-hosted builds omit it. [Analytics](analytics.md).
+1. `/build-info.json` shows the expected version and commit, and `dirty` is not `true`.
+2. A direct link such as `/app/monitoring` opens, and sign-in works through the HTTPS origin.
+3. `/api/time` answers 200 with `"protocol":"NTP"`. A 503 means that no NTP server answered; look for `ntp.sync` in the log with status, source and attempts.
+4. With meters switched on, a card gets a new contact.
 
 ## Back up and restore
 
-Use PostgreSQL `pg_dump` in custom format with the maintenance connection. Store the archive encrypted and restrict access to both the archive and its decryption key. Keep `AUTH_SECRET` separately in protected storage. Record the source build, migration state and row counts. Test decryption and `pg_restore` into an isolated database, compare its counts and verify the intended runtime grants. Include this restore test before a move or migration. [Moving deployments](moving-deployments.md).
+1. Run `pg_dump` in custom format with the maintenance connection. Encrypt the file and limit who can read it and its key.
+2. Keep `AUTH_SECRET` separately in protected storage. Note version, commit, applied migrations and row counts.
+3. Decrypt the file, restore it with `pg_restore` into a separate database, compare the counts and check the grants. A backup counts only after this test.
 
-## Tested deployment examples
+## Release
 
-- **Vercel with Neon PostgreSQL.** Use the repository root, Node.js 22, the Other framework preset and the commands and routes in [vercel.json](../vercel.json). The tested public example used Git integration to deploy `main`. Set the production origin and runtime database connection on the platform and run migrations separately.
-- **Windows server on a factory LAN.** The tested setup used portable Node.js 22, PostgreSQL and Caddy on the same server. Caddy terminated HTTPS with its internal CA at an IP and port, for example `https://192.0.2.10:8443`, and forwarded to the loopback Node listener. Trust the Caddy root on each client and set `TRUSTED_PROXY=loopback`.
+1. Branch `codex/v0.MINOR.PATCH-alpha` from `main`. The version is in `package.json`; `package-lock.json`, the three labels in `README.md`, the milestone line in `AGENTS.md` and an entry in `CHANGELOG.md` must agree. `npm run check` tests this. Stay on alpha until the owner decides otherwise.
+2. Run `npm run verify`, `npm run security:audit`, `npm run test:integration` with `TEST_DATABASE_URL` of a disposable database, and `npm run test:e2e`. The browser tests use one worker because they share the clipboard.
+3. Open a pull request. The job **Quality gate** needs all of them on the exact commit; [what CI runs](../agentic/operations.md#release). Evidence is kept for seven days. Never weaken a test to pass it.
+4. After the merge that the owner allowed, `main` is deployed by the connected hosts. Do the checks above on each.
+5. Tag a tested milestone and keep its release branch. Never move a tag, force push or delete release history. The first baseline is v0.1.0-alpha at `8e5bb21aa97344dff5d1c29826f71566b6f870f2`.
 
-These examples describe two tested setups. The checks for this guide use repository code and local verification. They do not test other providers or proxies, a live move in either direction, or certificate rollover on physical meter devices.
+GitHub settings to check: pull request and Quality gate required for `main`, conversations resolved, `main`, release branches and tags protected.
+
+### Roll back
+
+- Normal way: a pull request that reverts the change, with all checks.
+- Urgent: return the host to the last checked deployment, test it, then revert in Git.
+- A code rollback does not change the database. Before you go back behind a migration, check that the older code accepts the saved formats; the database refuses writes of older layouts on purpose. [Data](data.md).
+
+For a fault report, note version, commit and source hash from `/build-info.json`, the browser and a synthetic example.
+
+## Move to another host
+
+The same steps apply from cloud to LAN and back. Only one deployment accepts writes at any time.
+
+### Prepare
+
+1. Choose the build for the target and note the build of the source. Try the restore and the open migrations in a separate database first.
+2. Set `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` of the target. Use exactly the same `AUTH_SECRET`. Keep the target closed for users and devices.
+3. Ask operators to save and to check the account time in the status pill. Unsaved work in a browser belongs to the old address and does not move with the database: download a backup file and keep the old browser profile.
+
+### Freeze and copy
+
+1. Stop all writes at the source: browsers, jobs, uploads, and requests that still run. Take the source offline if it cannot serve reads only. Note time and row counts.
+2. Make the last encrypted backup, restore it into a new database at the target and compare row counts, migration records, some saved periods and some cards.
+3. Run open migrations at the target with approval. Check the restricted role and set the flags. The source stays frozen.
+
+### Move browsers and devices
+
+1. Open the new address in the browsers, install the root CA if it is private, and sign in again.
+2. Client: enter the full upload address of the card with USB `website-endpoint` and choose the private or the public CA. The key stays the same. Restart.
+3. Gateway: download the credential file again from its card and upload it in the dashboard under **Website**. Set the CA with `website-ca` or `website-ca-clear`. Check card and pairing before you replace a key.
+
+### Open or go back
+
+1. Check the target as after every deployment. Compare known reports with an authorised account, let one test device send a heartbeat to its card, and check `sync` and the bindings of the Gateway.
+2. Open the target for all, check saving and uploads, and help operators with unsaved work. Keep the source closed and the last backup for the agreed time.
+3. To go back before real data was written: close the target, restore addresses, CA and routing, open the source, and check time, sign-in and a heartbeat.
+4. To go back after real data was written: freeze the target, make an encrypted backup, and bring new reports, drafts and device records into agreement before the source accepts writes. If the database moves back, check first that the older code supports its schema and formats.
+
+## What was tested
+
+- **Vercel with Neon PostgreSQL:** root folder, Node.js 22, preset Other, commands and routes from `vercel.json`, deployment of `main` through Git.
+- **Windows server in a factory LAN:** portable Node.js 22, PostgreSQL and Caddy on one machine. Caddy serves HTTPS with its own CA at an address with a port, for example `https://192.0.2.10:8443`, and `TRUSTED_PROXY=loopback` is set.
+
+Not tested: other providers and proxies, a complete move in either direction, and the change of a root certificate on installed devices.

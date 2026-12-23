@@ -1,10 +1,337 @@
-import { buildBuiltinMeterConfig } from './meter-config-seed.js';
-import { JRE_METER_LAYOUT, UNILAND_METER_LAYOUT, migrateMeterLayout } from './meter-layout.js';
-import { beforeMeterReporting } from './meter-activation.js';
+import { COMPRESSOR_EQUIPMENT } from './utilities.js';
+import { EXCEL_LAYOUTS, BUILTIN_WORKSHEET_HEADERS } from './excel-row.js';
+import { DEPARTMENTS, GRAPH_METRICS, WORKSHEET_ROWS, defaultGraphs } from './graph-schema.js';
+import { PLANT_SCHEMAS, emptyMeterRow, beforeMeterReporting } from './schema.js';
 import { normalizeName, validDate } from './numbers.js';
 
-export { buildBuiltinMeterConfig };
+const derivedOperands = {
+  JRE: { 5: ['Piping Building 1#', 'Piping Building 3#'] },
+  UNILAND: {
+    0: ['Indoor', 'Vacum box indoor'],
+    1: ['Outdoor', 'Vacum box outdoor', 'Line compressor outdoor'],
+    4: ['Heat Exchanger', 'Piping'],
+  },
+};
 
+export function buildBuiltinMeterConfig(factory) {
+  if (!Object.hasOwn(PLANT_SCHEMAS, factory)) throw new RangeError('Unknown factory');
+  const schema = PLANT_SCHEMAS[factory];
+  const ids = schema.rows.map((row, index) => `${factory}:r${row.legacyIndex ?? index}`);
+  const rowId = (name) => {
+    const index = schema.rows.findIndex((row) => row.name === name);
+    if (index < 0) throw new RangeError('Unknown seeded equipment: ' + name);
+    return ids[index];
+  };
+  const meterId = (id, index) => `${id}:m${Number(index) + 1}`;
+  if (new Set(ids).size !== ids.length) throw new RangeError('Duplicate seeded equipment ID');
+
+  const rows = schema.rows.map((row, index) => {
+    const id = ids[index];
+    const rules = {};
+    for (const key of [
+      'isTotal',
+      'allowInactive',
+      'floorNetAtZero',
+      'reportFrom',
+      'optionalImport',
+    ])
+      if (Object.hasOwn(row, key)) rules[key] = row[key];
+    if (row.deductMeters)
+      rules.deductMeters = row.deductMeters.map(({ name, meter }) => meterId(rowId(name), meter));
+    if (row.netMeter !== undefined) rules.netMeter = meterId(id, row.netMeter);
+    if (row.meterReportFrom)
+      rules.meterReportFrom = Object.fromEntries(
+        Object.entries(row.meterReportFrom).map(([slot, time]) => [meterId(id, slot), time]),
+      );
+    if (row.zeroWhenUnavailable)
+      rules.zeroWhenUnavailable = row.zeroWhenUnavailable.map((slot) => meterId(id, slot));
+    const meters = row.factors.map((factor, slot) => {
+      const value = String(factor);
+      if (!(factor > 0) || !/^\d+(?:\.\d+)?$/.test(value))
+        throw new RangeError('Invalid seed factor');
+      return {
+        id: meterId(id, slot),
+        label: row.meterNames?.[slot] ?? `Meter ${slot + 1}`,
+        explicitLabel: row.meterNames?.[slot] !== undefined,
+        factor: factor === 1 ? { kind: 'direct' } : { kind: 'multiply', value },
+        archived: false,
+      };
+    });
+    return {
+      id,
+      name: row.name,
+      notes: '',
+      unit: row.unit,
+      reportNo: row.no,
+      archived: false,
+      graphKey: `r${row.legacyIndex ?? index}`,
+      aliases: [...(row.aliases ?? [])],
+      ...(row.displayName !== undefined ? { displayName: row.displayName } : {}),
+      ...(row.ratioLabel !== undefined ? { ratioLabel: row.ratioLabel } : {}),
+      ...Object.fromEntries(
+        ['legacyIndex', 'previousNo', 'layout3No']
+          .filter((key) => Object.hasOwn(row, key))
+          .map((key) => [key, row[key]]),
+      ),
+      meters,
+      rules,
+    };
+  });
+
+  const excel = EXCEL_LAYOUTS[factory];
+  const headers = BUILTIN_WORKSHEET_HEADERS[factory];
+  const worksheetColumns = WORKSHEET_ROWS[factory].map((index, slot) => ({
+    key: 'w' + slot,
+    header: headers[factory === 'JRE' ? slot + 1 : slot],
+    kind: index === null ? 'sum' : 'equipment',
+    operands: index === null ? derivedOperands[factory][slot].map(rowId) : [ids[index]],
+  }));
+  const aliases = Object.fromEntries(rows.map(({ id, graphKey }) => [graphKey, id]));
+  const metrics = GRAPH_METRICS[factory].map(({ key, ...metric }) => {
+    let id = aliases[key] ?? key;
+    if (key.startsWith('w')) {
+      const column = worksheetColumns[Number(key.slice(1))];
+      id = column.kind === 'equipment' ? column.operands[0] : `${factory}:worksheet:${key}`;
+    }
+    aliases[key] = id;
+    return { id, key, ...metric };
+  });
+
+  return {
+    schema: 'meter-config/v1',
+    factory,
+    rows,
+    report: {
+      name: schema.name,
+      reportPrefix: schema.reportPrefix,
+      utilityPrefix: schema.utilityPrefix,
+      compressorEquipment: factory === 'JRE' ? COMPRESSOR_EQUIPMENT.map(rowId) : [],
+    },
+    excel: {
+      startColumn: excel.start,
+      columns: excel.columns.map(({ column, source, ...properties }) => {
+        const kind = { row: 'equipment', unmapped: 'blank' }[source] ?? source;
+        const ref =
+          kind === 'equipment'
+            ? rowId(properties.name)
+            : ['blank', 'separator'].includes(kind)
+              ? undefined
+              : `special:${kind}${properties.index === undefined ? '' : ':' + properties.index}`;
+        const defined = Object.fromEntries(
+          Object.entries(properties).filter(([, value]) => value !== undefined),
+        );
+        return { column, kind, ...defined, ...(ref ? { ref } : {}) };
+      }),
+    },
+    worksheet: { dateHeader: factory === 'JRE' ? headers[0] : null, columns: worksheetColumns },
+    graph: {
+      aliases,
+      metrics,
+      departments: Object.entries(DEPARTMENTS).map(([id, [name, nameZh]]) => ({
+        id,
+        name,
+        nameZh,
+        members: metrics.filter((metric) => metric.department === id).map((metric) => metric.id),
+      })),
+      presets: defaultGraphs(factory).map(({ series, ...preset }) => ({
+        ...preset,
+        series: series.map((key) => aliases[key]),
+      })),
+    },
+  };
+}
+
+// Upgrades of editable drafts from earlier meter layouts.
+export const JRE_METER_LAYOUT = 8;
+export const UNILAND_METER_LAYOUT = 4;
+export const JRE_LAYOUT6_FACTORS = { 2: [1, 40] };
+export const LEGACY_JRE_FACTORS = {
+  ...JRE_LAYOUT6_FACTORS,
+  3: [1, 90, 90, 40, 40],
+  4: [1],
+  15: [40],
+  16: [1],
+  25: [40, 1, 1],
+};
+export const JRE_LAYOUT3_FACTORS = {
+  ...JRE_LAYOUT6_FACTORS,
+  3: [1, 90, 90, 40, 40, 1],
+  15: [40, 1],
+};
+export const JRE_LAYOUT2_FACTORS = { ...JRE_LAYOUT3_FACTORS, 4: [1], 16: [1] };
+
+export function moveLegacyValues(values) {
+  const moved = values.map((row) => [...row]);
+  moved[3].push(moved[25][2]);
+  moved[15].push(moved[25][1]);
+  moved[25] = [moved[25][0]];
+  return moved;
+}
+
+export function moveLegacyIssues(issues) {
+  return (Array.isArray(issues) ? issues : []).map((issue) => {
+    if (issue?.rowIndex !== 25 || ![1, 2].includes(issue.meterIndex)) return issue;
+    const rowIndex = issue.meterIndex === 1 ? 15 : 3;
+    const meterIndex = issue.meterIndex === 1 ? 1 : 5;
+    const message =
+      typeof issue.message === 'string'
+        ? issue.message.replace(
+            `Warehouse Area, meter ${issue.meterIndex + 1}:`,
+            `${meterConfigView('JRE').rows[rowIndex].name}, meter ${meterIndex + 1}:`,
+          )
+        : issue.message;
+    return { ...issue, rowIndex, meterIndex, message };
+  });
+}
+
+// Upgrade an editable copy only. Stored report outputs and graph history stay untouched.
+export function migrateMeterLayout(input, config) {
+  if (input?.meterConfigVersion !== undefined) {
+    const version = input.meterConfigVersion;
+    if (
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      !['JRE', 'UNILAND'].includes(input.plantKey) ||
+      input.meterLayout !== (input.plantKey === 'JRE' ? JRE_METER_LAYOUT : UNILAND_METER_LAYOUT)
+    )
+      throw Error('Invalid meter configuration marker.');
+    configForFactory(input.plantKey, config, version);
+    return input;
+  }
+  if (input?.plantKey === 'UNILAND') {
+    if (input.meterLayout === UNILAND_METER_LAYOUT) return input;
+    if (input.meterLayout !== undefined && ![1, 2, 3].includes(input.meterLayout))
+      throw new Error('Unknown meter layout.');
+    const version = input.meterLayout || 1;
+    const oldCount = { 1: 28, 2: 30, 3: 31 }[version];
+    const oldIndex = (row) =>
+      version === 3
+        ? row.layout3No
+          ? Number(row.layout3No) - 1
+          : -1
+        : version === 2
+          ? row.previousNo
+            ? Number(row.previousNo) - 1
+            : -1
+          : row.legacyIndex < 28
+            ? row.legacyIndex
+            : -1;
+    const oldFactors = (row) =>
+      version < 3 && (version === 1 || [4, 5, 6, 7, 8, 11].includes(row.legacyIndex))
+        ? [row.factors[0]]
+        : row.factors;
+    if (
+      input.rows?.length !== oldCount ||
+      meterConfigView('UNILAND').rows.some((row) => {
+        const index = oldIndex(row);
+        return (
+          index >= 0 &&
+          ['start', 'end'].some(
+            (side) =>
+              !Array.isArray(input.rows[index]?.[side]) ||
+              input.rows[index][side].length !== oldFactors(row).length,
+          )
+        );
+      })
+    )
+      throw new Error('Invalid legacy meter layout.');
+    const next = structuredClone(input);
+    next.rows = meterConfigView('UNILAND').rows.map((row) => {
+      const index = oldIndex(row);
+      if (index < 0)
+        return {
+          start: row.factors.map(() => ''),
+          end: row.factors.map(() => ''),
+          inactive: false,
+        };
+      const values = structuredClone(input.rows[index]);
+      for (const side of ['start', 'end'])
+        while (values[side].length < row.factors.length) values[side].push('');
+      return values;
+    });
+    next.importIssues = (input.importIssues || []).map((issue) => ({
+      ...issue,
+      rowIndex: meterConfigView('UNILAND').rows.findIndex(
+        (row) => oldIndex(row) === issue.rowIndex,
+      ),
+    }));
+    next.meterLayout = UNILAND_METER_LAYOUT;
+    return next;
+  }
+  if (input?.plantKey !== 'JRE') return input;
+  if (
+    input.meterLayout !== undefined &&
+    ![1, 2, 3, 4, 5, 6, 7, JRE_METER_LAYOUT].includes(input.meterLayout)
+  )
+    throw new Error('Unknown meter layout.');
+  if (input.meterLayout === JRE_METER_LAYOUT) return input;
+  const rows = input.rows;
+  const matches = (factors, count = 29) =>
+    rows?.length === count &&
+    rows.every((row, i) =>
+      ['start', 'end'].every(
+        (side) =>
+          Array.isArray(row?.[side]) &&
+          row[side].length ===
+            (factors[i] || JRE_LAYOUT6_FACTORS[i] || meterConfigView('JRE').rows[i].factors).length,
+      ),
+    );
+  const layout =
+    input.meterLayout ||
+    (matches({ 2: meterConfigView('JRE').rows[2].factors }, 32)
+      ? 7
+      : matches({}, 32)
+        ? 6
+        : matches({}, 31)
+          ? 5
+          : matches({}, 30)
+            ? 4
+            : matches(JRE_LAYOUT3_FACTORS, 30)
+              ? 3
+              : matches(JRE_LAYOUT2_FACTORS)
+                ? 2
+                : matches(LEGACY_JRE_FACTORS)
+                  ? 1
+                  : null);
+  if (!layout) return input;
+  if (
+    !matches(
+      layout === 1
+        ? LEGACY_JRE_FACTORS
+        : layout === 2
+          ? JRE_LAYOUT2_FACTORS
+          : layout === 3
+            ? JRE_LAYOUT3_FACTORS
+            : layout === 7
+              ? { 2: meterConfigView('JRE').rows[2].factors }
+              : {},
+      layout >= 6 ? 32 : layout >= 5 ? 31 : layout >= 3 ? 30 : 29,
+    )
+  )
+    throw Error('Invalid legacy meter layout.');
+  const next = structuredClone(input);
+  for (const side of ['start', 'end']) {
+    const values = rows.map((row) => row[side]);
+    const moved = layout === 1 ? moveLegacyValues(values) : values;
+    next.rows.forEach((row, i) => {
+      row[side] = [...moved[i]];
+    });
+    if (layout < 3) next.rows[4][side].push('');
+    if (layout < 4) next.rows[15][side].push('');
+    if (layout < 7) next.rows[2][side].push('');
+  }
+  if (layout < 3) next.rows.push({ start: [''], end: [''], inactive: false });
+  if (layout < 5) next.rows.push({ start: [''], end: [''], inactive: false });
+  if (layout < 6)
+    next.rows.push(emptyMeterRow(meterConfigView('JRE').rows[31], input.startDate, input.endDate));
+  next.meterLayout = JRE_METER_LAYOUT;
+  if (next.utilities?.length === 5) next.utilities.push({ value: '', note: '' });
+  next.airCompressor ??= { start: '', end: '' };
+  if (layout === 1) next.importIssues = moveLegacyIssues(input.importIssues);
+  return next;
+}
+
+// Versions: canonical text, hash, resolver and draft views.
 const factories = ['JRE', 'UNILAND'];
 const floor = '2026-12-05T00:00+07:00';
 const documentLimit = 192 * 1024;
@@ -187,11 +514,6 @@ export function createMeterConfigResolver(catalog = []) {
       return entries.get(factory)?.get(version);
     },
   };
-}
-
-export function getMeterConfig(factory, version, catalog = []) {
-  if (version === 0 && !catalog.length) return builtin(factory);
-  return createMeterConfigResolver(catalog).get(factory, version);
 }
 
 export function configForFactory(factory, config, version) {
@@ -431,6 +753,7 @@ export function remapMeterDraft(draft, sourceConfig, targetConfig) {
   return next;
 }
 
+// Validation of a proposed version.
 const candidateKeys = ['factory', 'baseVersion', 'effectiveFrom', 'reason', 'document'];
 const documentKeys = ['schema', 'factory', 'rows', 'report', 'worksheet', 'graph', 'excel'];
 const rowKeys = [
@@ -871,4 +1194,81 @@ export function validateMeterConfig(candidate, { head, history = [], nowWIB } = 
   return issues.length
     ? invalid()
     : { document, issues, warnings, diff: meterConfigDiff(previous, document) };
+}
+
+// Excel columns: letters and moves.
+export function columnLetter(number) {
+  if (!Number.isInteger(number) || number < 1 || number > 16384)
+    throw new RangeError('Excel column is outside A–XFD');
+  let letter = '';
+  while (number > 0) {
+    number--;
+    letter = String.fromCharCode(65 + (number % 26)) + letter;
+    number = Math.floor(number / 26);
+  }
+  return letter;
+}
+
+export function normalizeColumnInput(text) {
+  if (typeof text !== 'string') return null;
+  const letter = text.trim().toUpperCase();
+  return Number.isFinite(columnNumber(letter)) ? letter : null;
+}
+
+function layout(start, columns) {
+  return {
+    startColumn: columnLetter(start),
+    columns: columns.map((column, index) => ({ ...column, column: columnLetter(start + index) })),
+  };
+}
+
+export function assignColumnLetter(excel, index, letter) {
+  const target = columnNumber(normalizeColumnInput(letter));
+  if (!Number.isFinite(target)) return { ok: false, code: 'EXCEL_COLUMN_FORMAT' };
+  const { columns } = excel;
+  if (!Number.isInteger(index) || index < 0 || index >= columns.length)
+    return { ok: false, code: 'EXCEL_COLUMN_INDEX' };
+
+  const start = columnNumber(excel.startColumn);
+  const origin = start + index;
+  if (target === origin) return { ok: true, excel: layout(start, columns), change: 'none' };
+
+  const first = Math.min(start, target);
+  const last = Math.max(start + columns.length - 1, target);
+  const blank = { kind: 'blank' };
+  const next = Array.from(
+    { length: last - first + 1 },
+    (_, i) => columns[first + i - start] ?? blank,
+  );
+  const destination = next[target - first];
+  const removable = (column) => column.kind === 'blank' && !column.name;
+  next[target - first] = columns[index];
+  next[origin - first] = destination;
+
+  let left = 0;
+  let right = next.length;
+  while (left < right && removable(next[left])) left++;
+  while (left < right && removable(next[right - 1])) right--;
+  if (left === right) {
+    left = target - first;
+    right = left + 1;
+  }
+  if (right - left > 128) return { ok: false, code: 'EXCEL_TOO_MANY_COLUMNS' };
+
+  return {
+    ok: true,
+    excel: layout(first + left, next.slice(left, right)),
+    change: removable(destination) ? 'moved' : 'swapped',
+  };
+}
+
+export function setStartColumn(excel, letter) {
+  const start = columnNumber(normalizeColumnInput(letter));
+  if (!Number.isFinite(start) || start + excel.columns.length - 1 > 16384)
+    return { ok: false, code: 'EXCEL_COLUMN_FORMAT' };
+  return {
+    ok: true,
+    excel: layout(start, excel.columns),
+    change: excel.startColumn === columnLetter(start) ? 'none' : 'moved',
+  };
 }

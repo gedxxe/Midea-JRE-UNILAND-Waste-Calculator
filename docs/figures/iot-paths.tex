@@ -1,0 +1,32 @@
+% Title: Paths of the meter data
+% Desc: A Client reads its meter over Modbus. It sends events either over Wi-Fi straight to the website or over LoRa to the Gateway, which forwards them over HTTPS. Both paths end in the same check of card, time and event number. Checkpoints and ten-minute power readings are kept, five-minute gas flow is kept for 14 days, and only the last live gas sample is kept. The Smart Meter Reading page shows all three.
+\input{style.tex}
+\begin{document}
+\begin{tikzpicture}[b/.style={box,minimum height=1.1cm},t/.style={store,text width=4.05cm,minimum height=1.15cm}]
+\canvas{\pagefig}{6.75}
+\draw[zone] (8.45,1.1) rectangle (18.08,6.65);
+\node[zonename] at (10.7,6.5) {Website and database};
+\node[b,text width=1.3cm] (m) at (.85,3.6) {Power or\\gas flow\\meter};
+\node[b,text width=1.3cm] (c) at (3.75,3.6) {Client\\(ESP32)};
+\node[b,text width=1.8cm] (g) at (6.05,2.35) {Gateway:\\keeps and\\forwards};
+\node[b,text width=1.85cm] (w) at (9.75,4.85) {\code{iot-ingest}};
+\node[b,text width=1.85cm] (l) at (9.75,2.35) {\code{iot-gateway}};
+\node[b,text width=1.75cm] (k) at (11.9,3.6) {Same check:\\card, time,\\event number};
+\node[t] (t1) at (15.8,5.35) {Checkpoints: gas hourly,\\power 10 times a day;\\power reading every 10 min};
+\node[t] (t2) at (15.8,3.6) {Gas flow every 5 min,\\kept for 14 days};
+\node[t] (t3) at (15.8,1.85) {Live gas flow every 2 s,\\only the last sample};
+\node[b,text width=4.05cm,minimum height=.5cm] (s) at (15.8,.3) {Smart Meter Reading page};
+\draw[main] (m) -- node[above] {Modbus} (c);
+\draw[main] (c.north) |- node[pos=.72,above] {Wi-Fi, HTTPS} (w.west);
+\draw[second] (c.south) |- node[pos=.74,above] {LoRa} (g.west);
+\draw[main] (g) -- node[above,pos=.36] {HTTPS} (l);
+\draw[main] (w.east) -| (k.north);
+\draw[main] (l.east) -| (k.south);
+\draw (k.east) -- (13.2,3.6);
+\draw[main] (13.2,3.6) |- (t1.west);
+\draw[main] (13.2,3.6) |- (t2.west);
+\draw[main] (13.2,3.6) |- (t3.west);
+\draw[main] (15.8,1.1) -- (s);
+\node[note,anchor=south west] at (.1,.08) {A Client uses one path at a time.\\An event that arrives on both paths is stored once.};
+\end{tikzpicture}
+\end{document}

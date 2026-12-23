@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { endpoint, appOrigin, checkOrigin, readBody, send, fail, uuid } from './http.js';
-import { getPool, transaction } from './db.js';
-import { isMeterConfigEditor } from './meter-config-auth.js';
 import {
+  endpoint,
+  allowMethods,
+  appOrigin,
+  checkOrigin,
+  readBody,
+  send,
+  fail,
+  uuid,
+} from './http.js';
+import { getPool, transaction } from './db.js';
+import {
+  isMeterConfigEditor,
   username,
   validatePassword,
   hashPassword,
@@ -10,8 +19,6 @@ import {
   dummyHash,
   secretToken,
   tokenHash,
-} from './password.js';
-import {
   getSession,
   requireUser,
   lockUser,
@@ -36,10 +43,7 @@ export function authHandler(database = getPool, env = process.env) {
         available: true,
         user: publicSessionUser(await getSession(db, req, origin)),
       });
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'GET, POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET', 'POST');
     checkOrigin(req, origin);
     const body = await readBody(req);
     if (body.action === 'logout') {
@@ -109,10 +113,7 @@ export function usersHandler(database = getPool, env = process.env) {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
     const origin = appOrigin(env);
     const db = database();
-    if (!['GET', 'POST'].includes(req.method)) {
-      res.setHeader('Allow', 'GET, POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET', 'POST');
     if (req.method === 'POST') checkOrigin(req, origin);
     const user = await requireUser(db, req, origin, { admin: true });
     if (req.method === 'GET') {

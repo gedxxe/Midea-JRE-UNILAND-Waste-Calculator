@@ -1,6 +1,12 @@
-import { test, expect, openSignIn, checkpointReply } from './fixtures.js';
+import { test, expect, openSignIn, checkpointReply, modernWorkspace } from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 import { reportSnapshot } from '../../server/report-data.js';
+import { readFile } from 'node:fs/promises';
+import { graphRecords } from '../../graph-data.js';
+import { PUBLIC_FILES } from '../../scripts/assets.mjs';
+import { analyticsMarkup } from '../../scripts/analytics-config.mjs';
+import { createDraft } from '../../engine.js';
+import { restoreWorkspace } from '../../storage.js';
 
 test('account drafts, required password change, historian revisions, and logout work across languages', async ({
   page,
@@ -313,3 +319,456 @@ test('an expired session closes the historian and returns to the login screen', 
     ),
   ).toEqual([]);
 });
+
+test('stored hostile text stays inert in draft inputs, reports, historian and exported graph SVG', async ({
+  page,
+}, info) => {
+  const payload = '<img src=xss-probe onerror=window.__probe=1>';
+  const draft = exampleDraft('JRE');
+  draft.utilities[0] = { value: '0', note: payload };
+  const snapshot = reportSnapshot(draft);
+  const workspace = { version: 4, drafts: { JRE: draft, UNILAND: exampleDraft('UNILAND') } };
+  const user = {
+    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+    username: 'security-test',
+    role: 'operator',
+    mustChangePassword: false,
+  };
+  const requests = [];
+  page.on('request', (request) => {
+    if (request.url().includes('xss-probe')) requests.push(request.url());
+  });
+  await page.route('**/api/time', (r) =>
+    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
+  );
+  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
+  await page.route('**/api/drafts', (r) => r.fulfill({ json: { workspace, version: 1 } }));
+  await page.route('**/api/reports?**', (r) =>
+    r.fulfill({
+      json: new URL(r.request().url()).searchParams.has('id')
+        ? { id: user.id, revision: 1, latestRevision: 1, snapshot }
+        : {
+            reports: [
+              {
+                id: user.id,
+                plant: 'JRE',
+                start_date: draft.startDate,
+                end_date: draft.endDate,
+                revision: 1,
+              },
+            ],
+            hasMore: false,
+          },
+    }),
+  );
+  await page.route('**/api/graphs?**', (r) =>
+    r.fulfill({
+      json: {
+        plant: 'JRE',
+        start: '2026-09-01',
+        end: '2026-09-30',
+        records: graphRecords(
+          [
+            {
+              id: user.id,
+              revision: 1,
+              start_date: draft.startDate,
+              end_date: draft.endDate,
+              snapshot,
+            },
+          ],
+          'JRE',
+        ),
+      },
+    }),
+  );
+  await page.goto('/');
+  await expect(page.locator('#report-preview')).toHaveValue(snapshot.output.reportText);
+  await page.locator('#open-history').click();
+  await page.locator('#history-list button').click();
+  await expect(page.locator('#history-snapshot')).toHaveValue(snapshot.output.reportText);
+  await page.locator('[data-close-dialog="history-dialog"]').click();
+  await page.locator('#open-graphs').click();
+  const card = page.locator('.graph-card').first();
+  await card.locator('.graph-settings > summary').click();
+  await card.locator('[data-graph-title="titleEn"]').fill(payload);
+  await expect(card.locator('svg')).toContainText(payload);
+  await card.locator('.graph-settings > summary').click();
+  const pending = page.waitForEvent('download');
+  await card.locator('.graph-download summary').click();
+  await card.locator('[data-graph-export="svg"]').click();
+  const download = await pending;
+  const file = info.outputPath('hostile-title.svg');
+  await download.saveAs(file);
+  const xml = await readFile(file, 'utf8');
+  expect(xml).toContain('&lt;img');
+  const parsed = await page.evaluate((source) => {
+    const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+    return {
+      errors: doc.querySelectorAll('parsererror').length,
+      active: doc.querySelectorAll('script,img,foreignObject,[onload],[onerror]').length,
+    };
+  }, xml);
+  expect(parsed).toEqual({ errors: 0, active: 0 });
+  await expect(page.locator('[src="xss-probe"],[onerror],[onload]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__probe)).toBeUndefined();
+  expect(requests).toEqual([]);
+  await expect(page).toHaveURL(/\/app\/monitoring$/);
+  await page.reload();
+  await expect(page.locator('#graphs-dialog')).toBeVisible();
+  await expect(page.locator('.graph-card').first().locator('svg')).toContainText(payload);
+  expect(await page.evaluate(() => window.__probe)).toBeUndefined();
+});
+
+test('static allowlist rejects sensitive and encoded traversal paths', async ({ request }) => {
+  for (const path of [
+    '/.env.local',
+    '/server/auth.js',
+    '/package.json',
+    '/.git/config',
+    '/docs/accounts.md',
+    '/README.md',
+    '/LICENSE',
+    '/docs/architecture.md',
+    '/docs/assets/reading-flow.svg',
+    '/%2e%2e%2f.env.local',
+    '/asset/%2e%2e%2fserver%2fauth.js',
+  ]) {
+    const result = await request.get(path);
+    expect(result.status()).toBe(404);
+  }
+});
+
+const origin = 'https://analytics.example.test';
+const paths = { scriptSrc: '/test-intake/script.js', viewEndpoint: '/test-intake/view' };
+const user = {
+  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+  username: 'PRIVATE_OPERATOR',
+  role: 'operator',
+  mustChangePassword: false,
+};
+// Exercise Vercel's documented queue/beforeSend contract without sending test visits.
+const tracker =
+  'const queue = window.vaq || []; let filter = e => e;' +
+  'window.va = (kind, value) => {' +
+  'if (kind === "beforeSend") { filter = value; return; }' +
+  'const event = filter({ type: kind, url: location.href, payload: value });' +
+  'if (event) fetch(document.querySelector("script[data-app-analytics]").dataset.viewEndpoint,' +
+  '{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) }); };' +
+  'queue.forEach(args => window.va(...args)); window.va("pageview");';
+
+async function serveApp(page, { enabled = true, blocked = false, off = false } = {}) {
+  let signedIn = false;
+  const errors = [];
+  const views = [];
+  const scripts = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const config = JSON.parse(await readFile('vercel.json', 'utf8'));
+  const headers = Object.fromEntries(
+    config.headers.find((h) => h.source === '/(.*)').headers.map((h) => [h.key, h.value]),
+  );
+  let html = await readFile('dist/index.html', 'utf8');
+  if (enabled) html = html.replace('</head>', analyticsMarkup(paths) + '</head>');
+  if (off) html = html.replace('<html lang="en">', '<html lang="en" data-analytics="off">');
+  await page.route(origin + '/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === paths.scriptSrc) {
+      scripts.push(request.url());
+      return blocked
+        ? route.abort('blockedbyclient')
+        : route.fulfill({ contentType: 'text/javascript', body: tracker });
+    }
+    if (path === paths.viewEndpoint) {
+      views.push(request.postDataJSON());
+      return route.fulfill({ status: 204 });
+    }
+    if (path === '/api/time')
+      return route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } });
+    if (path === '/api/auth') {
+      if (request.method() === 'POST') signedIn = true;
+      return route.fulfill({ json: { available: true, user: signedIn ? user : null } });
+    }
+    if (path === '/api/drafts') return route.fulfill({ json: { workspace: null, version: 0 } });
+    if (path === '/') return route.fulfill({ contentType: 'text/html', headers, body: html });
+    const file = path.slice(1);
+    if (!PUBLIC_FILES.includes(file) && file !== 'build-info.json')
+      return route.fulfill({ status: 404 });
+    const type = file.endsWith('.js')
+      ? 'text/javascript'
+      : file.endsWith('.css')
+        ? 'text/css'
+        : file.endsWith('.json')
+          ? 'application/json'
+          : file.endsWith('.png')
+            ? 'image/png'
+            : 'image/webp';
+    return route.fulfill({ contentType: type, headers, body: await readFile('dist/' + file) });
+  });
+  return { views, scripts, errors };
+}
+
+async function signInAndFill(page) {
+  await openSignIn(page);
+  await page.locator('#login-username').fill('PRIVATE_OPERATOR');
+  await page.locator('#login-password').fill('Synthetic test password 123');
+  await page.locator('#login-submit').click();
+  await expect(page.locator('#meter-table')).toBeVisible();
+  await page.locator('#load-example').click();
+  await expect(page.locator('#report-preview')).not.toHaveValue('');
+  return page.locator('#report-preview').inputValue();
+}
+
+test('production tracker receives one sanitized pageview, never login, readings or custom events', async ({
+  page,
+}) => {
+  const state = await serveApp(page);
+  await page.goto(origin + '/?username=PRIVATE_QUERY&reading=12345#PRIVATE_HASH');
+  await expect.poll(() => state.views.length).toBe(1);
+  expect(state.scripts).toHaveLength(1);
+  expect(state.views).toEqual([{ type: 'pageview', url: origin + '/' }]);
+  const report = await signInAndFill(page);
+  await page.locator('#language-select').selectOption('zh-CN');
+  await expect(page.locator('#report-preview')).toHaveValue(report);
+  await page.locator('#language-select').selectOption('id');
+  await expect(page.locator('#report-preview')).toHaveValue(report);
+  await page.evaluate(() => {
+    window.va('event', { name: 'PRIVATE_READING', data: { reading: '12345' } });
+    window.va('pageview', { account: 'PRIVATE_ACCOUNT' });
+  });
+  expect(state.views).toHaveLength(1);
+  expect(JSON.stringify(state.views)).not.toMatch(/PRIVATE|12345|password|reading|account/);
+  expect(state.errors).toEqual([]);
+});
+
+test('blocked analytics does not prevent login, calculations, language switching or raw export', async ({
+  page,
+}) => {
+  const state = await serveApp(page, { blocked: true });
+  await page.goto(origin + '/');
+  const report = await signInAndFill(page);
+  await page.locator('#language-select').selectOption('id');
+  await expect(page.locator('#report-preview')).toHaveValue(report);
+  await page.locator('#language-select').selectOption('en');
+  await page.locator('#open-raw-export').click();
+  await expect(page.locator('#raw-export-preview')).not.toHaveValue('');
+  expect(state.scripts).toHaveLength(1);
+  expect(state.views).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('preview and HTML opt-out never download or initialize a tracker', async ({ page }) => {
+  for (const options of [{ enabled: false }, { off: true }]) {
+    await page.unrouteAll();
+    const state = await serveApp(page, options);
+    await page.goto(origin + '/');
+    await expect(page.locator('#welcome-hero')).toBeVisible();
+    await expect(page.locator('#login-form')).toBeHidden();
+    await openSignIn(page);
+    expect(state.scripts).toEqual([]);
+    expect(state.views).toEqual([]);
+    expect(await page.evaluate(() => typeof window.va)).toBe('undefined');
+    expect(state.errors).toEqual([]);
+  }
+});
+
+const firstUser = {
+  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+  username: 'reliability-one',
+  role: 'operator',
+  mustChangePassword: false,
+};
+const secondUser = {
+  ...firstUser,
+  id: '70d8ec46-f172-44c6-b274-603c3c3eb3c8',
+  username: 'reliability-two',
+};
+const cell = (page) => page.locator('.meter-input').first();
+
+async function setup(page, saved = false) {
+  const workspace = {
+    version: 4,
+    drafts: {
+      JRE: createDraft('JRE', '2026-10-16', '2026-10-17'),
+      UNILAND: createDraft('UNILAND', '2026-10-16', '2026-10-17'),
+    },
+    reportLinks: {},
+  };
+  workspace.drafts.JRE.rows[0].start[0] = '111';
+  const state = {
+    user: firstUser,
+    workspace: saved ? modernWorkspace(workspace) : null,
+    version: saved ? 7 : 0,
+    writes: [],
+  };
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.clock.install();
+  await page.route('**/api/time', (route) =>
+    route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
+  );
+  await page.route('**/api/auth', (route) =>
+    route.fulfill({ json: { available: true, user: state.user } }),
+  );
+  await page.route('**/api/drafts', (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      state.writes.push(body);
+      state.workspace = body.workspace;
+      state.version++;
+    }
+    return route.fulfill({
+      json: {
+        workspace: state.reorder
+          ? JSON.parse(JSON.stringify(state.workspace), (_, value) =>
+              value && typeof value === 'object' && !Array.isArray(value)
+                ? Object.fromEntries(Object.entries(value).reverse())
+                : value,
+            )
+          : state.workspace,
+        version: state.version,
+        updated_at: '2026-10-17T01:00:00Z',
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(page.locator('#report-workspace')).toBeVisible();
+  await expect(page.locator('#save-status')).toHaveText(
+    saved ? 'All changes saved to your account.' : 'Autosave is ready.',
+  );
+  return { state, errors };
+}
+
+for (const change of ['edit', 'account']) {
+  test(`a delayed clipboard failure cannot replace the current report after ${change}`, async ({
+    page,
+  }) => {
+    const { state, errors } = await setup(page);
+    await page.locator('#load-example').click();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: () =>
+            new Promise((resolve, reject) => {
+              window.rejectOldCopy = reject;
+            }),
+        },
+      });
+    });
+    await page.locator('#copy-report').click();
+    await expect.poll(() => page.evaluate(() => typeof window.rejectOldCopy)).toBe('function');
+    if (change === 'account') {
+      state.user = secondUser;
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
+        ),
+      );
+      await expect(page.locator('#account-name')).toHaveText(secondUser.username);
+      await page.locator('#load-example').click();
+    }
+    await cell(page).fill('10000');
+    const currentReport = await page.locator('#report-preview').inputValue();
+    await page.evaluate(() => window.rejectOldCopy(new Error('Synthetic clipboard denial')));
+    await expect(page.locator('#report-preview')).toHaveValue(currentReport);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a partially failed tab-storage update cannot discard newer unsynced readings on reload', async ({
+  page,
+}) => {
+  const { state, errors } = await setup(page, true);
+  await expect(cell(page)).toHaveValue('111');
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    let writes = 0;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('midea_energy_draft_v4_') && ++writes >= 2)
+        throw new DOMException('Synthetic storage quota', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  await cell(page).fill('222');
+  expect(state.writes).toHaveLength(0);
+  await page.reload();
+  await expect(cell(page)).toHaveValue('222');
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('111');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('222');
+  expect(state.writes).toHaveLength(1);
+  expect(state.writes[0].workspace.tabRecovery).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+for (const concurrent of [false, true]) {
+  test(`legacy tab recovery keeps unsynced input${concurrent ? ' and detects a newer server copy' : ''}`, async ({
+    page,
+  }) => {
+    const { state, errors } = await setup(page, true);
+    const local = structuredClone(state.workspace);
+    local.drafts.JRE.rows[0].start[0] = '222';
+    await page.evaluate(
+      ({ id, local }) => {
+        const key = 'midea_energy_draft_v4_' + id;
+        sessionStorage.setItem(key, JSON.stringify(local));
+        // Old split writes could leave this flag unchanged after a partial failure.
+        sessionStorage.setItem(key + '_sync', JSON.stringify({ version: 7, pending: false }));
+      },
+      { id: firstUser.id, local },
+    );
+    if (concurrent) {
+      state.workspace.drafts.JRE.rows[0].start[0] = '333';
+      state.version = 8;
+    }
+    await page.reload();
+    await expect(cell(page)).toHaveValue('222');
+    expect(state.writes).toHaveLength(0);
+    if (concurrent) {
+      await expect(page.locator('#save-status')).toContainText('Another tab or device');
+      expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('333');
+      page.once('dialog', (dialog) => dialog.accept());
+      await page.locator('#sync-menu > summary').click();
+      await page.locator('#draft-keep-local').click();
+    } else await page.keyboard.press('Control+s');
+    await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+    expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('222');
+    expect(state.writes).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const reorder of [false, true]) {
+  test(`a lost save response recovers an identical server copy${reorder ? ' with reordered JSON keys' : ''}`, async ({
+    page,
+  }) => {
+    const { state, errors } = await setup(page, true);
+    const local = await page.evaluate(
+      (id) => JSON.parse(sessionStorage.getItem('midea_energy_draft_v4_' + id)),
+      firstUser.id,
+    );
+    state.workspace = restoreWorkspace(JSON.stringify(local));
+    state.version = 8;
+    state.reorder = reorder;
+    local.tabRecovery.pending = true;
+    // The account saved version 8, but the response never reached this tab.
+    await page.evaluate(
+      ({ id, local }) =>
+        sessionStorage.setItem('midea_energy_draft_v4_' + id, JSON.stringify(local)),
+      { id: firstUser.id, local },
+    );
+    await page.reload();
+    await expect(cell(page)).toHaveValue('111');
+    await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+    expect(state.writes).toHaveLength(0);
+    await cell(page).fill('444');
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+    expect(state.writes).toHaveLength(1);
+    expect(state.writes[0].baseVersion).toBe(8);
+    expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('444');
+    expect(errors).toEqual([]);
+  });
+}

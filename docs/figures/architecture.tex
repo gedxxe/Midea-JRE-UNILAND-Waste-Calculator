@@ -1,0 +1,61 @@
+% Title: System architecture
+% Desc: Browser pages exchange data with API functions over HTTPS; account data needs a session cookie. The API functions use PostgreSQL with a restricted role, over TLS when the database is on another machine. A Client on Wi-Fi and the Gateway send meter events to two separate API functions over HTTPS with a device key. Static files and API share one origin on Vercel or a Node.js server. The time function asks NTP servers.
+\input{style.tex}
+\begin{document}
+\begin{tikzpicture}[
+  page/.style={box,text width=4.1cm,minimum height=.92cm},
+  api/.style={box,text width=3.9cm,minimum height=.92cm},
+  table/.style={store,text width=3.5cm}]
+\canvas{\pagefig}{9.95}
+\draw[zone] (.1,3.3) rectangle (4.75,9.85);
+\draw[zone] (.1,.65) rectangle (4.75,3.12);
+\draw[zone] (7.95,.65) rectangle (12.35,9.85);
+\draw[zone] (14.1,.65) rectangle (18.08,8.7);
+\node[zonename] at (2.42,9.73) {Browser};
+\node[zonename] at (2.42,3.02) {Factory};
+\node[zonename] at (10.15,9.73) {Vercel or Node.js server};
+\node[zonename] at (16.09,8.6) {PostgreSQL};
+% browser
+\node[page] (p0) at (2.42,8.75) {Page and modules,\\no framework};
+\node[page] (p1) at (2.42,7.6) {Sign-in, accounts,\\meter configuration};
+\node[page] (p2) at (2.42,6.45) {Entry, calculation, autosave,\\recovery copy, Historian};
+\node[page] (p3) at (2.42,5.3) {Graphs, monthly table};
+\node[page] (p4) at (2.42,4.0) {Smart Meter Reading};
+% factory
+\node[page,minimum height=.7cm] (d1) at (2.42,2.15) {Client on Wi-Fi};
+\node[page,minimum height=.7cm] (d2) at (2.42,1.15) {Gateway for Clients on LoRa};
+% API functions
+\node[api] (a0) at (10.15,8.75) {Static files, \code{time}};
+\node[api] (a1) at (10.15,7.6) {\code{auth}, \code{users}};
+\node[api] (a2) at (10.15,6.45) {\code{drafts}, \code{reports}:\\check and calculate again};
+\node[api] (a3) at (10.15,5.3) {\code{graphs}};
+\node[api] (a4) at (10.15,4.0) {\code{iot-readings}, \code{iot-watch},\\\code{iot-refresh}, \code{iot-devices}};
+\node[api,minimum height=.7cm] (a5) at (10.15,2.15) {\code{iot-ingest}};
+\node[api,minimum height=.7cm] (a6) at (10.15,1.15) {\code{iot-gateway}};
+% database
+\node[box,text width=3.5cm,minimum height=.7cm] (n) at (16.09,9.4) {NTP servers};
+\node[table,minimum height=.92cm] (t1) at (16.09,7.6) {Accounts, sessions,\\meter configuration};
+\node[table,minimum height=2.07cm] (t2) at (16.09,5.875) {Workspace, periods,\\report revisions};
+\node[table,minimum height=3.66cm] (t4) at (16.09,2.63) {Devices, meter events,\\Gateway pairs};
+% session traffic
+\draw[main] (a0) -- node[lab] {page files, time} (p0);
+\draw[both] (p1) -- node[lab] {login, settings} (a1);
+\draw[both] (p2) -- node[lab] {readings, saved copy} (a2);
+\draw[main] (a3) -- node[lab] {stored results} (p3);
+\draw[both] (p4) -- node[lab] {samples, requests} (a4);
+% device traffic
+\draw[second,<->] (d1) -- node[lab] {events, receipts} (a5);
+\draw[second,<->] (d2) -- node[lab] {events, Client list} (a6);
+% database traffic
+\draw[third,<->] (a1) -- (t1);
+\draw[third,<->] (a2.east) -- (a2.east -| t2.west);
+\draw[third,<-] (a3.east) -- (a3.east -| t2.west);
+\foreach \a in {a4,a5,a6} \draw[third,<->] (\a.east) -- (\a.east -| t4.west);
+\draw[main,densely dotted] (n.west) -| (13.2,8.75) -- (a0.east);
+% legend
+\draw[main] (.1,.22) -- ++(.8,0) node[right] {HTTPS from the browser};
+\draw[second] (4.4,.22) -- ++(.8,0) node[right] {HTTPS with a device key};
+\draw[third] (9.1,.22) -- ++(.8,0) node[right,black] {SQL, restricted role};
+\draw[main,densely dotted] (15.1,.22) -- ++(.8,0) node[right] {NTP};
+\end{tikzpicture}
+\end{document}

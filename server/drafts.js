@@ -1,17 +1,18 @@
 import { validDate } from '../numbers.js';
-import { endpoint, appOrigin, checkOrigin, readBody, send, fail } from './http.js';
+import { endpoint, allowMethods, appOrigin, checkOrigin, readBody, send, fail } from './http.js';
 import { getPool } from './db.js';
 import { requireUser, lockUser, limit } from './auth.js';
-import { restoreWorkspace, sameWorkspace } from '../storage.js';
-import { JRE_METER_LAYOUT } from '../meter-layout.js';
-import { gasFormatDowngrade, JRE_GAS_INPUT_VERSION } from '../gas.js';
 import {
+  restoreWorkspace,
+  sameWorkspace,
   workspaceDrafts,
   restorePeriodDraft,
   periodKey,
   PERIOD_BATCH_SIZE,
   WORKSPACE_COLLECTIONS,
-} from '../draft-records.js';
+} from '../storage.js';
+import { JRE_METER_LAYOUT } from '../meter-config.js';
+import { gasFormatDowngrade, JRE_GAS_INPUT_VERSION } from '../gas.js';
 import {
   planPeriodAutosaves,
   writePeriodAutosaves,
@@ -31,10 +32,7 @@ import {
 export function draftsHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    if (!['GET', 'POST'].includes(req.method)) {
-      res.setHeader('Allow', 'GET, POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET', 'POST');
     const origin = appOrigin(env),
       db = database();
     if (req.method === 'POST') checkOrigin(req, origin);

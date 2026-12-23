@@ -1,6 +1,6 @@
-import { validDate, formatReportDate, formatNumber, dayDiff, shiftDate } from './numbers.js';
-export const WORKING_HOURS = 'workingHours';
-export const NIGHT_SHIFT = 'nightShift';
+import { validDate, formatReportDate, dayDiff, shiftDate } from './numbers.js';
+const WORKING_HOURS = 'workingHours';
+const NIGHT_SHIFT = 'nightShift';
 export const periodKind = (draft) => draft?.periodKind || draft?.kind || 'daily';
 export const isNightShift = (draft) => periodKind(draft) === NIGHT_SHIFT;
 // Shared predicate for timed shifts; the persisted Day kind remains compatible.
@@ -75,24 +75,4 @@ export function observationLabel(draft, side) {
 }
 export function reportLinkKey(draft) {
   return draft.plantKey + (isNightShift(draft) ? 'Night' : isWorkingHours(draft) ? 'Work' : '');
-}
-export function graphPeriodText(record) {
-  return isWorkingHours(record)
-    ? record.startDate +
-        ' ' +
-        record.startTime +
-        ' → ' +
-        (isNightShift(record) ? record.readingEndDate + ' ' : '') +
-        record.endTime +
-        ' WIB (' +
-        formatNumber(record.minutes / 60) +
-        ' hours)'
-    : record.startDate +
-        ' 08:00 → ' +
-        record.endDate +
-        ' 08:00 (' +
-        record.days +
-        ' ' +
-        (record.days === 1 ? 'day' : 'days') +
-        ')';
 }

@@ -1,10 +1,10 @@
-import { UTILITY_LAYOUT } from '../utility-periods.js';
+import { UTILITY_LAYOUT } from '../observations.js';
 import { isWorkingHours } from '../reading-period.js';
 import { createDraft, calculateDraft } from '../engine.js';
 import { restoreDrafts } from '../storage.js';
 import { fail } from './http.js';
 import pkg from '../package.json' with { type: 'json' };
-import { JRE_METER_LAYOUT, UNILAND_METER_LAYOUT } from '../meter-layout.js';
+import { JRE_METER_LAYOUT, UNILAND_METER_LAYOUT } from '../meter-config.js';
 import { assertMeterConfigVersion, catalogLookup } from './meter-config-store.js';
 
 export function reportSnapshot(input, { allowPartial = false, config, lookup } = {}) {

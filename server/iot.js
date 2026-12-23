@@ -1,8 +1,17 @@
 import { createHash } from 'node:crypto';
-import { endpoint, appOrigin, checkOrigin, readBody, send, fail, HttpError } from './http.js';
+import { endpoint, allowMethods, appOrigin, readBody, send, fail, HttpError } from './http.js';
 import { getPool, transaction } from './db.js';
-import { requireUser, limit, lockUser, audit, clientAddress } from './auth.js';
-import { tokenHash, secretToken, verifyPassword } from './password.js';
+import {
+  requireUser,
+  adminPost,
+  verifyStepUp,
+  limit,
+  lockUser,
+  audit,
+  clientAddress,
+  tokenHash,
+  secretToken,
+} from './auth.js';
 import {
   gatewayEnabled,
   gatewayReady,
@@ -11,7 +20,7 @@ import {
   readLoraCredential,
   transportFields,
   transportJoins,
-} from './iot-gateway-data.js';
+} from './iot-gateway.js';
 import { sealIotCredential, openIotCredential } from './iot-credential.js';
 import {
   gasEnabled,
@@ -35,7 +44,6 @@ import {
   IOT_PRESENCE_TIMEOUT_SECONDS,
   IOT_TELEMETRY_INTERVAL_SECONDS,
   IOT_MANUAL_COOLDOWN_SECONDS,
-  IOT_MANUAL_TIMEOUT_SECONDS,
   IOT_GAS_PROFILES,
   IOT_GAS_HEARTBEAT_SECONDS,
   IOT_GAS_LIVE_SECONDS,
@@ -69,7 +77,6 @@ async function credentialStoreReady(db) {
     AND attname='token_sealed' AND attnum>0 AND NOT attisdropped`)
   ).rows[0].ready;
 }
-const PURGE_MAX_FAILURES = 5;
 // Permanent deletion asks for the admin's current password. Only failed attempts consume
 // the budget; the counter and audit commit even when the password is rejected.
 async function verifyPurgePassword(client, user, password, ip, env) {
@@ -80,31 +87,17 @@ async function verifyPurgePassword(client, user, password, ip, env) {
     [user.id],
   );
   if (!current || current.auth_version !== user.auth_version) fail(401, 'LOGIN_REQUIRED');
-  await client.query('SAVEPOINT iot_purge_step_up');
-  let locked = false;
-  try {
-    await limit(client, 'iot:purge:user:' + user.id, PURGE_MAX_FAILURES, env);
-    await limit(client, 'iot:purge:ip:' + ip, PURGE_MAX_FAILURES, env);
-  } catch (error) {
-    if (!(error instanceof HttpError) || error.code !== 'RATE_LIMITED') throw error;
-    locked = true;
-  }
-  const valid =
-    !locked &&
-    typeof password === 'string' &&
-    password.length > 0 &&
-    password.length <= 512 &&
-    (await verifyPassword(current.password_hash, password));
-  if (locked || valid) await client.query('ROLLBACK TO SAVEPOINT iot_purge_step_up');
-  await client.query('RELEASE SAVEPOINT iot_purge_step_up');
-  await audit(
-    client,
-    user.id,
-    valid ? 'iot.device.purge_step_up_ok' : 'iot.device.purge_step_up_failed',
-    user.id,
-  );
-  if (locked) return new HttpError(429, 'IOT_PURGE_LOCKED');
-  if (!valid) return new HttpError(401, 'IOT_PURGE_PASSWORD_FAILED');
+  const outcome = await verifyStepUp(client, {
+    userId: user.id,
+    password,
+    passwordHash: current.password_hash,
+    ip,
+    env,
+    limitKey: 'iot:purge',
+    auditKey: 'iot.device.purge_step_up',
+  });
+  if (outcome === 'locked') return new HttpError(429, 'IOT_PURGE_LOCKED');
+  if (outcome === 'failed') return new HttpError(401, 'IOT_PURGE_PASSWORD_FAILED');
   return null;
 }
 const publicDevice = `device_id,plant,meter_id,meter_profile,active,
@@ -127,10 +120,7 @@ const connection = (env) => ({
 
 export function iotIngestHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'POST');
     if (env.IOT_ENABLED !== '1') fail(503, 'IOT_NOT_CONFIGURED');
     // Device credentials are separate from browser cookies. No URL keys or CORS bypass.
     const id = req.headers['x-device-id'],
@@ -307,10 +297,7 @@ export async function acceptIotEvent(client, device, value, env, { gatewayId, wi
 
 export function iotReadingsHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    if (req.method !== 'GET') {
-      res.setHeader('Allow', 'GET');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET');
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
     const db = database(),
       user = await requireUser(db, req, appOrigin(env));
@@ -409,15 +396,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
 
 export function iotDevicesHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
-    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    const origin = appOrigin(env);
-    checkOrigin(req, origin);
-    const db = database();
-    const user = await requireUser(db, req, origin, { admin: true });
+    const { db, user } = await adminPost(database, req, res, env);
     if (env.IOT_ENABLED !== '1') fail(503, 'IOT_NOT_CONFIGURED');
     await limit(db, 'admin:' + user.id, 40, env);
     const body = await readBody(req, 4096);
@@ -665,15 +644,7 @@ export function iotDevicesHandler(database = getPool, env = process.env) {
 // Modbus telemetry event (not a cached GET) completes it.
 export function iotRefreshHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
-    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    const origin = appOrigin(env);
-    checkOrigin(req, origin);
-    const db = database();
-    const user = await requireUser(db, req, origin, { admin: true });
+    const { db, user } = await adminPost(database, req, res, env);
     if (env.IOT_ENABLED !== '1' || !manualEnabled(env)) fail(503, 'IOT_NOT_CONFIGURED');
     await limit(db, 'iot:manual:' + user.id, 300, env);
     const body = await readBody(req, 512);

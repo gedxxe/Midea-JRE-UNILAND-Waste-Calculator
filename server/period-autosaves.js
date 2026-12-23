@@ -1,14 +1,14 @@
 import { fail } from './http.js';
 import { randomUUID } from 'node:crypto';
 import { periodKind } from '../reading-period.js';
-import { sameWorkspace } from '../storage.js';
 import {
+  sameWorkspace,
   restorePeriodDraft,
   workspaceDrafts,
   periodKey,
   hasEnteredData,
   samePeriodContent,
-} from '../draft-records.js';
+} from '../storage.js';
 import { reportSnapshot } from './report-data.js';
 import { gasFormatDowngrade } from '../gas.js';
 import {

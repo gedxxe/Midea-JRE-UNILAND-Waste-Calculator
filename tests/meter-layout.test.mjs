@@ -6,10 +6,22 @@ import {
   createNightShiftDraft,
   calculateDraft,
 } from '../engine.js';
-import { migrateMeterLayout } from '../meter-layout.js';
-import { restoreDrafts } from '../storage.js';
+import { migrateMeterLayout } from '../meter-config.js';
+import {
+  restoreDrafts,
+  changeDraftPeriod,
+  restoreWorkspace,
+  nextDayDraft,
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 import { parseReading } from '../importer.js';
-import { exportRawReading } from '../raw-export.js';
+import {
+  exportRawReading,
+  exportAllRawReadings,
+  parseRawReading,
+  formatBlankReadingTemplate,
+} from '../raw-export.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';
 import {
@@ -19,9 +31,11 @@ import {
   layout6JreDraft,
 } from './fixtures/legacy-layout.mjs';
 import { reportPeriods } from './fixtures/report-periods.mjs';
-import { exportAllRawReadings, parseRawReading } from '../raw-meter-export.js';
 import { shareElectricityEdits } from '../observations.js';
-import { changeDraftPeriod } from '../storage.js';
+import { PLANT_SCHEMAS } from '../schema.js';
+import { exampleDraft } from '../examples.js';
+import { GRAPH_METRICS, WORKSHEET_ROWS } from '../graph-schema.js';
+import { layout3Draft, unilandInput } from './fixtures/uniland-input.mjs';
 
 test('Outdoor meter 3 starts at the confirmed evening baseline and moves usage from Window exactly once', () => {
   for (const date of ['2026-11-05', '2026-11-06', '2026-11-07']) {
@@ -263,4 +277,284 @@ test('stored graph output stays immutable and stale clients must review regroupe
   snapshot.draft = old;
   assert.deepEqual(graphValues(snapshot, 'JRE'), metric);
   assert.deepEqual(snapshot.output, original.output);
+});
+
+test('UNILAND legacy drafts preserve every original observation and leave new equipment blank', () => {
+  const current = exampleDraft('UNILAND');
+  const old = structuredClone(current);
+  delete old.meterLayout;
+  old.rows = PLANT_SCHEMAS.UNILAND.rows
+    .map((row, i) => ({ row, values: current.rows[i] }))
+    .filter(({ row }) => row.legacyIndex < 28)
+    .sort((a, b) => a.row.legacyIndex - b.row.legacyIndex)
+    .map(({ values }) => ({ ...values, start: [values.start[0]], end: [values.end[0]] }));
+  old.importIssues = [
+    { rowIndex: 27, meterIndex: 0, code: 'RATIO_MISMATCH', message: 'Review ratio' },
+  ];
+  const original = JSON.stringify(old);
+  const migrated = migrateMeterLayout(old);
+  for (const [i, row] of PLANT_SCHEMAS.UNILAND.rows.entries()) {
+    if (row.legacyIndex < 28) {
+      for (const side of ['start', 'end']) {
+        assert.equal(migrated.rows[i][side][0], old.rows[row.legacyIndex][side][0]);
+        assert.ok(migrated.rows[i][side].slice(1).every((v) => v === ''));
+      }
+    } else
+      for (const side of ['start', 'end']) assert.ok(migrated.rows[i][side].every((v) => v === ''));
+  }
+  assert.equal(migrated.importIssues[0].rowIndex, 33);
+  assert.equal(JSON.stringify(old), original);
+  assert.deepEqual(migrateMeterLayout(migrated), migrated);
+  const restored = restoreDrafts(
+    JSON.stringify({ version: 4, drafts: { JRE: createDraft('JRE'), UNILAND: old } }),
+  ).UNILAND;
+  assert.equal(calculateDraft(restored).success, false);
+  assert.throws(() => reportSnapshot(old), /METER_LAYOUT_CHANGED/);
+  old.meterLayout = 99;
+  assert.throws(() => migrateMeterLayout(old), /Unknown meter layout/);
+});
+
+test('UNILAND Piping and Office calculate separately and worksheet combines HE and Piping only', () => {
+  const d = exampleDraft('UNILAND');
+  d.rows[12] = { start: ['10', '100', '200'], end: ['10.25', '103', '207'], inactive: false };
+  d.rows[15] = { start: ['100'], end: ['115'], inactive: false };
+  const result = calculateDraft(d);
+  assert.equal(result.success, true);
+  assert.match(result.mainText, /13\. Piping: 20 kWh/);
+  assert.match(result.mainText, /16\. New Office Building A: 15 kWh/);
+  assert.equal(result.worksheet.values[4], 50);
+  const graph = graphValues(reportSnapshot(d), 'UNILAND');
+  assert.equal(graph.r28, 20);
+  assert.equal(graph.r29, 15);
+  assert.equal(graph.r12, 10); // Energy Area retains its old graph identity.
+  assert.equal(graph.w4, 50);
+  assert.match(exportRawReading(d).text, /13\. Piping: 10.25 \(Ratio 40\) \+ 103 \+ 207/);
+});
+
+test('old UNILAND report numbers and worksheet output remain readable without recalculation', () => {
+  const snapshot = {
+    output: {
+      reportText: '13. Energy Area: 123.45 kWh\n28. Refrigant and LPG area  : 80 KWh',
+      worksheetText: 'UNILAND ELECTRICAL WORKSHEET:\nHE & Piping: 456',
+    },
+  };
+  const before = JSON.stringify(snapshot);
+  const values = graphValues(snapshot, 'UNILAND');
+  assert.equal(values.r12, 123.45);
+  assert.equal(values.r27, 80);
+  assert.equal(values.w4, 456);
+  assert.equal(values.r28, null);
+  assert.equal(values.r29, null);
+  assert.equal(JSON.stringify(snapshot), before);
+});
+
+const rows = PLANT_SCHEMAS.UNILAND.rows;
+const index = (name) => rows.findIndex((row) => row.name === name);
+const added = ['SV window', 'Painting', 'Dryer'];
+
+test('layout-3 daily and work drafts preserve every old slot, metadata and warnings exactly once', () => {
+  for (const work of [false, true]) {
+    const current = exampleDraft('UNILAND');
+    const old = layout3Draft(
+      work
+        ? { ...createWorkingHoursDraft('UNILAND', current.startDate), rows: current.rows }
+        : current,
+    );
+    old.rows[26].start[0] = '123,450000';
+    old.rows[26].end[0] = '124.';
+    old.importIssues = [
+      {
+        code: 'RATIO_MISMATCH',
+        rowIndex: 30,
+        meterIndex: 0,
+        inputRatio: 2,
+        message: 'Review factor',
+      },
+    ];
+    const before = JSON.stringify(old);
+    const migrated = migrateMeterLayout(old);
+    for (const [i, row] of rows.entries()) {
+      if (row.layout3No) assert.deepEqual(migrated.rows[i], old.rows[Number(row.layout3No) - 1]);
+      else assert.deepEqual(migrated.rows[i], { start: [''], end: [''], inactive: false });
+    }
+    assert.equal(migrated.meterLayout, 4);
+    assert.equal(migrated.importIssues[0].rowIndex, index('Refrigant and LPG area'));
+    assert.deepEqual(migrateMeterLayout(migrated), migrated);
+    assert.equal(JSON.stringify(old), before);
+    assert.throws(() => reportSnapshot(old), /METER_LAYOUT_CHANGED/);
+    const workspace = {
+      version: 4,
+      drafts: { JRE: exampleDraft('JRE'), UNILAND: work ? current : old },
+    };
+    if (work) workspace.workingHours = { JRE: createWorkingHoursDraft('JRE'), UNILAND: old };
+    const restored = restoreWorkspace(JSON.stringify(workspace));
+    assert.deepEqual(
+      (work ? restored.workingHours : restored.drafts).UNILAND.rows[index('SV window')].start,
+      [''],
+    );
+    assert.equal(calculateDraft(migrated).success, false);
+    assert.throws(() => migrateMeterLayout({ ...old, rows: old.rows.slice(1) }), /Invalid legacy/);
+  }
+});
+
+test('new direct kWh readings join daily/work reports, exports and graph choices without changing worksheet columns', () => {
+  const d = exampleDraft('UNILAND');
+  for (const [name, start, end] of [
+    ['SV window', '10,000001', '11.500001'],
+    ['Painting', '100', '108'],
+    ['Dryer', '25', '25'],
+  ]) {
+    d.rows[index(name)].start = [start];
+    d.rows[index(name)].end = [end];
+  }
+  for (const draft of [d, { ...createWorkingHoursDraft('UNILAND', d.startDate), rows: d.rows }]) {
+    const report = calculateDraft(draft);
+    assert.equal(report.success, true);
+    assert.equal(report.calculatedRows[index('SV window')].totalEnergy, 1.5);
+    assert.equal(report.calculatedRows[index('Painting')].totalEnergy, 8);
+    assert.equal(report.calculatedRows[index('Dryer')].totalEnergy, 0);
+    assert.match(report.reportSectionText, /SV window: 1.5 kWh/);
+    assert.match(report.reportSectionText, /Painting: 8 kWh/);
+    assert.match(report.reportSectionText, /Dryer: 0 kWh/);
+    assert.equal(report.worksheet.values.length, 16);
+    const graph = graphValues(reportSnapshot(draft), 'UNILAND');
+    assert.equal(graph.r31, 1.5);
+    assert.equal(graph.r32, 8);
+    assert.equal(graph.r33, 0);
+    assert.equal(graph.w9, report.calculatedRows[index('Injection Molding')].totalEnergy);
+    for (const name of added) {
+      assert.ok(GRAPH_METRICS.UNILAND.some((metric) => metric.label === name));
+      assert.ok(exportRawReading(draft).text.includes(name + ':'));
+      assert.ok(formatBlankReadingTemplate('UNILAND').includes(name + ': ____'));
+    }
+    assert.equal(WORKSHEET_ROWS.UNILAND[8], index('Machine Stamping'));
+    const parsed = parseReading(exportRawReading(draft).text, 'UNILAND');
+    assert.equal(parsed.success, true);
+    assert.deepEqual(
+      parsed.values,
+      draft.rows.map((row) => row.end),
+    );
+  }
+  d.rows[index('Painting')].end[0] = '';
+  assert.equal(calculateDraft(d).success, false);
+  assert.equal(exportRawReading(d).text, '');
+  d.rows[index('Painting')].end[0] = '99';
+  assert.equal(calculateDraft(d).calculatedRows[index('Painting')].totalEnergy, null);
+});
+
+test('optional Pagi/Sore labels and repeated row numbers accept one complete observation without fabricating a time', () => {
+  const d = exampleDraft('UNILAND');
+  for (const label of ['', ' ( Pagi )', ' ( Sore )', ' (pagi)']) {
+    const text = unilandInput(d, 'end')
+      .replace(d.endDate, '18/09/2026' + label)
+      .replace(/^[0-9]+\./gm, '21.');
+    const parsed = parseReading(text, 'UNILAND');
+    assert.equal(parsed.success, true, JSON.stringify(parsed.issues));
+    assert.equal(parsed.date, '2026-09-18');
+    assert.equal(parsed.time, undefined);
+    assert.deepEqual(parsed.omittedRows, [1, 2, 3]);
+    for (const name of added) assert.deepEqual(parsed.values[index(name)], d.rows[index(name)].end);
+  }
+  const text = unilandInput(d, 'end');
+  assert.equal(parseReading(text + '\n' + d.endDate + ' (Sore)', 'UNILAND').success, false);
+  assert.equal(parseReading(text + '\nSV window: 1', 'UNILAND').success, false);
+  assert.equal(parseReading(text.replace(/^.*Painting:.*\n/m, ''), 'UNILAND').success, true);
+});
+
+test('old report graph keys and new partial backups stay independent of positional row insertion', () => {
+  const old = {
+    output: {
+      reportText:
+        '23. Nitrogen Area: 12 kWh\n25. 10HP Enthalpy Difference Lab (2): 8 kWh\n31. Refrigant and LPG area  : 40 KWh',
+      worksheetText: 'UNILAND ELECTRICAL WORKSHEET:\nMachine Stamping: 25',
+    },
+  };
+  const before = JSON.stringify(old);
+  const graph = graphValues(old, 'UNILAND');
+  assert.equal(graph.r20, 12);
+  assert.equal(graph.r30, 8);
+  assert.equal(graph.r27, 40);
+  assert.equal(graph.w8, 25);
+  for (const key of ['r31', 'r32', 'r33']) assert.equal(graph[key], null);
+  assert.equal(JSON.stringify(old), before);
+  const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
+  const d = exampleDraft('UNILAND');
+  d.rows[index('Dryer')].end[0] = '123.';
+  const workspace = { version: 4, drafts: { JRE: exampleDraft('JRE'), UNILAND: d } };
+  const backup = createDraftBackup(workspace, owner);
+  const restored = restoreDraftBackup(backup, owner);
+  assert.equal(restored.drafts.UNILAND.rows[index('Dryer')].end[0], '123.');
+  d.rows[index('Dryer')].end[0] = '123,250000';
+  assert.equal(nextDayDraft(d).rows[index('Dryer')].start[0], '123,250000');
+});
+
+test('UNILAND operator input accepts all triple meters, shared ratios, duplicate lab pair and omitted Trafo', () => {
+  const d = exampleDraft('UNILAND');
+  for (const side of ['start', 'end']) {
+    const parsed = parseReading(unilandInput(d, side), 'UNILAND');
+    assert.equal(parsed.success, true, JSON.stringify(parsed.issues));
+    assert.deepEqual(parsed.issues, []);
+    assert.deepEqual(parsed.omittedRows, [1, 2, 3]);
+    assert.equal(parsed.suppliedRows.includes(1), false);
+    for (const index of parsed.suppliedRows)
+      assert.deepEqual(parsed.values[index], d.rows[index][side]);
+  }
+  const missing = unilandInput(d, 'end').replace(/^\d+\. Indoor:.*\n/m, '');
+  assert.equal(parseReading(missing, 'UNILAND').success, false);
+  const extra = unilandInput(d, 'end') + '\n29. 10HP Enthalpy Difference Lab: 1';
+  assert.equal(parseReading(extra, 'UNILAND').success, false);
+});
+
+test('all three UNILAND converted deltas are summed at scaled precision; HE and labs remain distinct', () => {
+  const d = exampleDraft('UNILAND');
+  for (const index of [4, 5, 6, 7, 8, 11]) {
+    d.rows[index].start = ['100', '200', '300'];
+    d.rows[index].end = ['101.5', '202', '303'];
+  }
+  const result = calculateDraft(d);
+  for (const [index, value] of [
+    [4, 1.04],
+    [5, 0.52],
+    [6, 1.04],
+    [7, 0.13],
+    [8, 0.13],
+    [11, 6.5],
+  ])
+    assert.equal(result.calculatedRows[index].totalEnergy, value);
+  assert.notEqual(result.calculatedRows[24].name, result.calculatedRows[25].name);
+  const old = {
+    output: {
+      reportText: '30. Refrigant and LPG area  : 12 KWh\n25. 20HP Test chamber Lab: 13 kWh',
+    },
+  };
+  assert.equal(graphValues(old, 'UNILAND').r27, 12);
+  const graphs = graphValues(
+    { output: { reportText: result.reportSectionText, worksheetText: result.worksheetText } },
+    'UNILAND',
+  );
+  assert.equal(graphs.r30, result.calculatedRows[25].totalEnergy);
+});
+
+test('layout-2 draft upgrades preserve original primary values and leave new component/lab slots blank', () => {
+  const current = exampleDraft('UNILAND');
+  const old = { ...structuredClone(current), meterLayout: 2 };
+  old.rows = PLANT_SCHEMAS.UNILAND.rows
+    .filter((row) => row.previousNo)
+    .map((row) => {
+      const value = current.rows[PLANT_SCHEMAS.UNILAND.rows.indexOf(row)];
+      return [4, 5, 6, 7, 8, 11].includes(row.legacyIndex)
+        ? { ...value, start: [value.start[0]], end: [value.end[0]] }
+        : value;
+    });
+  const before = JSON.stringify(old);
+  const restored = restoreDrafts(
+    JSON.stringify({ version: 4, drafts: { JRE: createDraft('JRE'), UNILAND: old } }),
+  ).UNILAND;
+  for (const index of [4, 5, 6, 7, 8, 11]) {
+    assert.equal(restored.rows[index].start[0], old.rows[index].start[0]);
+    assert.deepEqual(restored.rows[index].start.slice(1), ['', '']);
+  }
+  assert.deepEqual(restored.rows[25].start, ['']);
+  assert.equal(JSON.stringify(old), before);
+  assert.equal(calculateDraft(restored).success, false);
 });

@@ -1,14 +1,191 @@
-import { timingSafeEqual } from 'node:crypto';
-import { audit, limit, lockUser, requireUser } from './auth.js';
-import { getPool, transaction } from './db.js';
-import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } from './http.js';
-import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
-import { openIotCredential, sealIotCredential } from './iot-credential.js';
-import { deviceFingerprint, gatewayReady, loraCredentialContext } from './iot-gateway-data.js';
-import { hasSyncDiagnostics, nodeId, validateGatewayAction } from './iot-gateway-validation.js';
-import { secretToken, tokenHash } from './password.js';
 import { iotIdentifier, validIotName } from '../iot-contract.js';
+import { fail, allowMethods, endpoint, HttpError, readBody, send } from './http.js';
+import { crc32 } from 'node:zlib';
+import { openIotCredential, sealIotCredential } from './iot-credential.js';
+import { timingSafeEqual } from 'node:crypto';
+import { adminPost, audit, limit, lockUser, secretToken, tokenHash } from './auth.js';
+import { getPool, transaction } from './db.js';
+import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
 
+// Request validation.
+const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+const decimal = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+const nodeId = (value) => integer(value, 2, 128);
+const text = (value) => validIotName(value) && value.length > 0;
+const exactFields = (value, required, optional = []) =>
+  value &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  required.every((key) => Object.hasOwn(value, key)) &&
+  Object.keys(value).every((key) => required.includes(key) || optional.includes(key));
+const u32 = (value) => integer(value, 0, 0xffffffff);
+const diagnosticText = (value, max) =>
+  value === null || (typeof value === 'string' && value.isWellFormed() && [...value].length <= max);
+const diagnosticValidators = {
+  rejected_records: u32,
+  last_rejected_event_id: (value) => diagnosticText(value, 64),
+  last_rejected_code: (value) => diagnosticText(value, 32),
+  quarantined_records: u32,
+  lost_records: u32,
+  candidates_unavailable: (value) => typeof value === 'boolean',
+};
+const nodeCounterFields = ['quota_not_admitted', 'quarantined_records'];
+const validDiagnostics = (value) =>
+  exactFields(value, [], Object.keys(diagnosticValidators)) &&
+  Object.entries(value).every(([key, field]) => diagnosticValidators[key](field));
+
+const hasSyncDiagnostics = (body) =>
+  body.action === 'sync' &&
+  (Object.hasOwn(body, 'diagnostics') ||
+    (Array.isArray(body.nodes) &&
+      body.nodes.some(
+        (node) => node && nodeCounterFields.some((key) => Object.hasOwn(node, key)),
+      )));
+
+export function validateGatewayAction(body) {
+  const action = body.action;
+  let valid = false;
+  if (action === 'sync') {
+    valid =
+      exactFields(
+        body,
+        ['action', 'firmware', 'network_id', 'region', 'frequency_khz', 'nodes'],
+        ['diagnostics'],
+      ) &&
+      (!Object.hasOwn(body, 'diagnostics') || validDiagnostics(body.diagnostics)) &&
+      text(body.firmware) &&
+      integer(body.network_id, 0, 0xffff) &&
+      text(body.region) &&
+      integer(body.frequency_khz, 1, 1000000) &&
+      Array.isArray(body.nodes) &&
+      body.nodes.length <= 127 &&
+      new Set(body.nodes.map((node) => node?.lora_node_id)).size === body.nodes.length &&
+      body.nodes.every(
+        (node) =>
+          exactFields(
+            node,
+            ['lora_node_id', 'seen_age_s', 'rssi', 'snr', 'status_flags', 'device_fingerprint'],
+            nodeCounterFields,
+          ) &&
+          nodeCounterFields.every((key) => !Object.hasOwn(node, key) || u32(node[key])) &&
+          nodeId(node.lora_node_id) &&
+          integer(node.seen_age_s, 0, 0xffffffff) &&
+          decimal(node.rssi, -32768, 32767) &&
+          decimal(node.snr, -32768, 32767) &&
+          integer(node.status_flags, 0, 255) &&
+          (node.device_fingerprint === null ||
+            (typeof node.device_fingerprint === 'string' &&
+              /^[0-9a-f]{8}$/.test(node.device_fingerprint))),
+      );
+  }
+  if (action === 'bind') {
+    valid =
+      exactFields(body, ['action', 'lora_node_id', 'device_id', 'lora_credential']) &&
+      nodeId(body.lora_node_id) &&
+      iotIdentifier(body.device_id) &&
+      typeof body.lora_credential === 'string' &&
+      body.lora_credential.isWellFormed() &&
+      body.lora_credential.trim().length > 0 &&
+      Buffer.byteLength(body.lora_credential) <= 8192;
+  }
+  if (action === 'unbind')
+    valid = exactFields(body, ['action', 'lora_node_id']) && nodeId(body.lora_node_id);
+  if (action === 'ingest')
+    valid = exactFields(body, ['action', 'lora_node_id', 'event']) && nodeId(body.lora_node_id);
+  if (!valid) fail(400, 'INVALID_INPUT');
+  return body;
+}
+
+// Queries shared with the device API.
+export const gatewayEnabled = (env) => env.IOT_GATEWAY_ENABLED === '1';
+
+export async function gatewayReady(db, env) {
+  if (!gatewayEnabled(env)) return false;
+  const {
+    rows: [schema],
+  } = await db.query(`
+    SELECT to_regclass('meter_app.iot_gateways') IS NOT NULL
+      AND to_regclass('meter_app.iot_gateway_bindings') IS NOT NULL
+      AND to_regclass('meter_app.iot_source_identifiers') IS NOT NULL
+      AND to_regprocedure('meter_app.iot_unbind_gateway_node(text,integer,uuid)') IS NOT NULL
+      AND (SELECT count(*) = 5 FROM pg_catalog.pg_attribute
+        WHERE attrelid = to_regclass('meter_app.iot_devices') AND NOT attisdropped
+          AND attname IN ('location','last_transport','last_gateway_id','last_lora_at','last_wifi_at'))
+      AND (SELECT count(*) = 2 FROM pg_catalog.pg_attribute
+        WHERE attrelid = to_regclass('meter_app.iot_gateways') AND NOT attisdropped
+          AND attname IN ('diagnostics','node_diagnostics')) AS ready
+  `);
+  return schema.ready;
+}
+
+export const deviceFingerprint = (id) => crc32(id).toString(16).padStart(8, '0');
+export const loraCredentialContext = (gateway, node, device) => `lora:${gateway}:${node}:${device}`;
+
+export const transportFields = `d.location,d.last_transport,d.last_gateway_id,
+  d.last_lora_at,d.last_wifi_at,b.lora_node_id,b.gateway_id AS lora_gateway_id,
+  COALESCE(NULLIF(g.display_name,''),g.gateway_id) AS gateway_display_name`;
+export const transportJoins = `LEFT JOIN meter_app.iot_gateway_bindings b ON b.device_id=d.device_id
+  LEFT JOIN meter_app.iot_gateways g ON g.gateway_id=COALESCE(d.last_gateway_id,b.gateway_id) AND g.owner_id=d.owner_id`;
+
+export async function publicDeviceTransport(db, id, owner) {
+  return (
+    await db.query(
+      `SELECT ${transportFields} FROM meter_app.iot_devices d
+    ${transportJoins} WHERE d.device_id=$1 AND d.owner_id=$2`,
+      [id, owner],
+    )
+  ).rows[0];
+}
+
+export async function readLoraCredential(db, secret, id) {
+  const binding = (
+    await db.query(
+      `SELECT gateway_id,lora_node_id,lora_credential
+    FROM meter_app.iot_gateway_bindings WHERE device_id=$1`,
+      [id],
+    )
+  ).rows[0];
+  return (
+    binding &&
+    openIotCredential(
+      secret,
+      loraCredentialContext(binding.gateway_id, binding.lora_node_id, id),
+      binding.lora_credential,
+    )
+  );
+}
+
+export async function listGateways(db, user, includeArchived) {
+  const { rows: gateways } = await db.query(
+    `SELECT gateway_id,display_name,location,active,
+    archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz
+    ${user.role === 'admin' ? ',diagnostics,node_diagnostics' : ''}
+    FROM meter_app.iot_gateways g WHERE ((g.owner_id=$1 AND ($3 OR g.archived_at IS NULL))
+      OR ($2 AND g.active AND g.archived_at IS NULL AND EXISTS (
+        SELECT 1 FROM meter_app.users u WHERE u.id=g.owner_id AND u.active AND u.role='admin'
+      ))) ORDER BY gateway_id LIMIT 100`,
+    [user.id, user.role === 'operator', includeArchived],
+  );
+  const { rows: bindings } = await db.query(
+    `SELECT b.gateway_id,b.lora_node_id,b.device_id,
+    d.display_name,d.location,b.seen_at,b.rssi,b.snr,b.status_flags,b.reported_fingerprint
+    FROM meter_app.iot_gateway_bindings b JOIN meter_app.iot_devices d USING(device_id)
+    WHERE b.gateway_id=ANY($1::text[]) AND ($2 OR (d.active AND d.archived_at IS NULL))
+    ORDER BY b.lora_node_id`,
+    [gateways.map((g) => g.gateway_id), user.role === 'admin'],
+  );
+  return gateways.map((gateway) => ({
+    ...gateway,
+    nodes: bindings
+      .filter((binding) => binding.gateway_id === gateway.gateway_id)
+      .map((binding) => ({
+        ...binding,
+        device_fingerprint: deviceFingerprint(binding.device_id),
+      })),
+  }));
+}
+
+// Gateway actions and handlers.
 const gatewayFields =
   'gateway_id,display_name,location,active,archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz';
 const cardFields = 'd.device_id,d.plant,d.meter_id,d.meter_profile,d.display_name,d.location';
@@ -24,13 +201,6 @@ const CANDIDATE_LIMIT = 16;
 function bearerMatches(bearer, digest) {
   if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return false;
   return timingSafeEqual(Buffer.from(tokenHash(bearer), 'hex'), Buffer.from(digest, 'hex'));
-}
-
-function post(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    fail(405, 'METHOD_NOT_ALLOWED');
-  }
 }
 
 async function requireGatewayFeature(db, env) {
@@ -169,7 +339,7 @@ async function gatewayAction(client, gateway, body, env) {
 
 export function iotGatewayHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    post(req, res);
+    allowMethods(req, res, 'POST');
     if (env.IOT_GATEWAY_ENABLED !== '1' || env.IOT_ENABLED !== '1')
       fail(503, 'IOT_GATEWAY_NOT_CONFIGURED');
     const id = req.headers['x-gateway-id'];
@@ -217,12 +387,7 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
 
 export function iotGatewaysHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    post(req, res);
-    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    const origin = appOrigin(env);
-    checkOrigin(req, origin);
-    const db = database();
-    const user = await requireUser(db, req, origin, { admin: true });
+    const { db, user } = await adminPost(database, req, res, env);
     await requireGatewayFeature(db, env);
     await limit(db, 'admin:' + user.id, 40, env);
     const body = await readBody(req, 4096);

@@ -1,6 +1,34 @@
-import { comparisonMessage } from './meter-checks.js';
-import { UTILITY_LAYOUT } from './utility-periods.js';
-import { isWorkingHours, periodKind, workPeriodError, workPeriodTitle } from './reading-period.js';
+import {
+  meterConfigView,
+  configForFactory,
+  JRE_METER_LAYOUT,
+  UNILAND_METER_LAYOUT,
+} from './meter-config.js';
+import {
+  formatNumber,
+  decimalText,
+  scaledReading,
+  scaledMeterFactor,
+  round,
+  formatSignedNumber,
+  dayDiff,
+  shiftDate,
+  formatReportPeriod,
+  formatReportDate,
+} from './numbers.js';
+import {
+  UTILITY_LAYOUT,
+  utilityConflicts,
+  refillConflicts,
+  electricityConflicts,
+} from './observations.js';
+import {
+  isWorkingHours,
+  periodKind,
+  workPeriodError,
+  workPeriodTitle,
+  observationTime,
+} from './reading-period.js';
 import {
   createGasDraft,
   calculateGas,
@@ -10,30 +38,107 @@ import {
   validGasVersion,
   JRE_GAS_INPUT_VERSION,
 } from './gas.js';
-import { UTILITIES } from './schema.js';
-import { configForFactory, meterConfigView } from './meter-config.js';
 import {
+  UTILITIES,
   beforeMeterReporting,
   beforeMeterSlotReporting,
   emptyMeterRow,
-} from './meter-activation.js';
-import { JRE_METER_LAYOUT, UNILAND_METER_LAYOUT } from './meter-layout.js';
-import { calculateWater } from './water.js';
-import { calculateAirCompressor } from './air-compressor.js';
-import { calculateAdditionalReadings } from './additional-readings.js';
-import { currentRatioIssues } from './import-ratios.js';
+} from './schema.js';
 import {
-  decimalText,
-  scaledReading,
-  scaledMeterFactor,
-  round,
-  formatNumber,
-  formatSignedNumber,
-  dayDiff,
-  shiftDate,
-  formatReportPeriod,
-} from './numbers.js';
-import { buildWorksheet, worksheetPreview } from './worksheet.js';
+  calculateWater,
+  calculateAirCompressor,
+  calculateAdditionalReadings,
+} from './utilities.js';
+import { buildWorksheet, worksheetPreview } from './excel-row.js';
+
+// Revalidate saved import warnings against today's schema, without changing readings.
+export function currentRatioIssues(plant, issues, config) {
+  const schema = meterConfigView(plant, config);
+  return (Array.isArray(issues) ? issues : []).flatMap((item) => {
+    if (!item || item.code !== 'RATIO_MISMATCH' || typeof item.message !== 'string') return [];
+    const { rowIndex, meterIndex } = item;
+    if (!Number.isInteger(rowIndex) || !Number.isInteger(meterIndex)) return [];
+    const row = schema.rows.find((row) => row.storageIndex === rowIndex),
+      activeIndex = row?.slots.findIndex((slot) => slot.storageIndex === meterIndex),
+      factor = row?.factors[activeIndex];
+    if (factor === undefined) return [];
+    const prefix = `${row.name}, meter ${activeIndex + 1}: input ratio `;
+    // Version-4 drafts originally stored only the parser's English message.
+    const legacy = item.message.startsWith(prefix)
+      ? item.message
+          .slice(prefix.length)
+          .match(/^(\S+), template ratio \S+\. Using the template ratio\.$/)
+      : null;
+    const inputRatio =
+      typeof item.inputRatio === 'number' ? item.inputRatio : legacy ? Number(legacy[1]) : null;
+    if (inputRatio === factor) return [];
+    return [
+      {
+        code: 'RATIO_MISMATCH',
+        level: 'WARNING',
+        rowIndex,
+        meterIndex,
+        ...(Number.isFinite(inputRatio) ? { inputRatio } : {}),
+        message:
+          inputRatio !== null && !Number.isNaN(inputRatio)
+            ? `${prefix}${inputRatio}, template ratio ${factor}. Using the template ratio.`
+            : item.message.slice(0, 500),
+      },
+    ];
+  });
+}
+
+export function groupIncludedMeters(children) {
+  const groups = new Map();
+  for (const child of children) {
+    const key = child.rowId ?? child.name;
+    if (!groups.has(key))
+      groups.set(key, { name: child.name, rowIndex: child.rowIndex, meters: [], energy: 0 });
+    const group = groups.get(key);
+    group.meters.push(child.meterIndex + 1);
+    group.energy =
+      group.energy === null || child.energy === null ? null : group.energy + child.energy;
+  }
+  return [...groups.values()];
+}
+function meterCheckLabel(item) {
+  return item.name + (item.meterIndex === null ? '' : ', meter ' + (item.meterIndex + 1));
+}
+export function comparisonMessage(comparison, unavailable = false) {
+  const { parent, children, total, excess } = comparison;
+  const label = meterCheckLabel(parent);
+  const groups = groupIncludedMeters(
+    unavailable ? children.filter((c) => c.energy === null) : children,
+  );
+  const names = groups
+    .map(
+      (g) =>
+        g.name +
+        ', meter' +
+        (g.meters.length === 1 ? ' ' : 's ') +
+        g.meters.join(', ') +
+        (unavailable ? '' : ' = ' + formatNumber(g.energy, 8) + ' ' + parent.unit),
+    )
+    .join('; ');
+  return unavailable
+    ? label + ': enter valid readings for ' + names + ' to calculate net usage.'
+    : label +
+        ': included meters use ' +
+        formatNumber(total, 8) +
+        ' ' +
+        parent.unit +
+        ", above this meter's " +
+        formatNumber(parent.energy, 8) +
+        ' ' +
+        parent.unit +
+        ' by ' +
+        formatNumber(excess, 8) +
+        ' ' +
+        parent.unit +
+        '. Included: ' +
+        names +
+        '. Check these readings for the same period.';
+}
 
 export function createDraft(plantKey, startDate = '', endDate = '', config) {
   const { document, version } = configForFactory(plantKey, config);
@@ -694,5 +799,89 @@ export function generateFullIndonesiaReport(jre, uniland) {
   return (
     '[INDONESIA FACTORY ENERGY REPORT]\n\nSummary situation:\n' +
     sections.filter(Boolean).join('\n\n')
+  );
+}
+
+export const REPORT_OPTIONS = {
+  daily: ['daily'],
+  dailyAfter: ['daily', 'workingHours'],
+  all: ['daily', 'workingHours', 'nightShift'],
+  after: ['workingHours'],
+  night: ['nightShift'],
+};
+export const selectionForMode = (mode) =>
+  mode === 'workingHours' ? 'after' : mode === 'nightShift' ? 'night' : 'daily';
+const labels = { daily: '24 HOURS', workingHours: 'AFTER PRODUCTION', nightShift: 'NIGHT SHIFT' };
+const samePoint = (a, side, b, key) =>
+  a[side + 'Date'] === b[key + 'Date'] && observationTime(a, side) === observationTime(b, key);
+export function selectReport(periods, selection, calculated = {}, lookup) {
+  const kinds = REPORT_OPTIONS[selection];
+  if (!kinds) throw Error('Unknown report option.');
+  const selected = kinds.map((kind) => periods.find((d) => periodKind(d) === kind));
+  if (selected.some((d) => !d)) return { success: false, error: 'selectionIncomplete', text: '' };
+  const parts = selected.map((draft) => ({
+    draft,
+    report:
+      calculated[periodKind(draft)] ||
+      calculateDraft(draft, lookup?.(draft.plantKey, draft.meterConfigVersion ?? 0)),
+  }));
+  const result = { selection, parts, success: false, text: '' };
+  if (parts.some((p) => !p.report.success)) return { ...result, error: 'selectionIncomplete' };
+  if (kinds.length > 1) {
+    const daily = selected[0],
+      after = selected[1],
+      night = selected[2];
+    if (
+      selected.some((d) => d.plantKey !== daily.plantKey) ||
+      dayDiff(daily.startDate, daily.endDate) !== 1 ||
+      !samePoint(daily, 'start', after, 'start') ||
+      after.startDate !== after.endDate ||
+      (night &&
+        (!samePoint(after, 'end', night, 'start') || !samePoint(daily, 'end', night, 'end')))
+    )
+      return { ...result, error: 'selectionPeriod' };
+    if (refillConflicts(selected)) return { ...result, error: 'selectionRefills' };
+    if (utilityConflicts(selected).length) return { ...result, error: 'selectionReadings' };
+    if (electricityConflicts(selected, undefined, lookup).length)
+      return { ...result, error: 'selectionReadings' };
+  }
+  if (kinds.length === 1)
+    return { ...result, success: true, text: parts[0].report.reportSectionText };
+  const first = parts[0].report;
+  const sections = parts.map(
+    ({ draft, report }) =>
+      labels[periodKind(draft)] + ':\n' + report.reportSectionText.split('\n').slice(1).join('\n'),
+  );
+  return {
+    ...result,
+    success: true,
+    text:
+      first.mainText.slice(0, 2) +
+      ' ' +
+      first.plantKey +
+      ' (' +
+      formatReportDate(first.startDate) +
+      ')\n\n' +
+      sections.join('\n\n'),
+  };
+}
+export function combineReportSelections(jre, uniland) {
+  if (!jre?.success || !uniland?.success || jre.selection !== uniland.selection)
+    throw Error('selectionBoth');
+  for (let i = 0; i < jre.parts.length; i++) {
+    const a = jre.parts[i].draft,
+      b = uniland.parts[i].draft;
+    if (
+      a.startDate !== b.startDate ||
+      a.endDate !== b.endDate ||
+      observationTime(a, 'start') !== observationTime(b, 'start') ||
+      observationTime(a, 'end') !== observationTime(b, 'end')
+    )
+      throw Error('selectionPeriod');
+  }
+  if (jre.parts.length === 1)
+    return generateFullIndonesiaReport(jre.parts[0].report, uniland.parts[0].report);
+  return (
+    '[INDONESIA FACTORY ENERGY REPORT]\n\nSummary situation:\n' + jre.text + '\n\n' + uniland.text
   );
 }

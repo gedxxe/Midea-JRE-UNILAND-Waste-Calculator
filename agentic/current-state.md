@@ -1,0 +1,63 @@
+# Current state
+
+Last updated: 24 December 2026. Only what is true now and what is open. The coordinator replaces old facts at the end of every session; history is in `git log` and [CHANGELOG.md](../CHANGELOG.md).
+
+## Website
+
+- `main` is v0.13.7-alpha (pull request #181): a clean-up of code and documents without a change for operators. The version before it is `76ed0e4`, v0.13.6-alpha.
+- The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. The owner confirmed v0.13.5-alpha there; v0.13.6-alpha is not confirmed.
+- In work: v0.13.8-alpha on `gedxxe/v0.13.8`. It corrects saving and ratios when a JRE date moves to before 5 December 2026 (start of configuration version 1), the clock label with other NTP servers, and missing warnings for special Excel columns. A second branch, `gedxxe/rf-tests`, shortens the test code.
+- Meter configuration on Neon: migration 015 is applied, the flag is on, JRE has version 1 (effective 5 December 2026, 00:00 WIB), UNILAND has version 0.
+- Migrations: the Neon development branch had 001 to 018 on 16 December. The level of the intranet database is not recorded here; read it before the next migration ([how](operations.md#production-migration)).
+- Open pull requests: only Dependabot, #169 (`actions/setup-node` 7.2.0), #172 (`prettier` 3.10.3) and #173 (`@playwright/test` 1.66.1). Not reviewed.
+
+## Devices
+
+- `main` of the Client is 4.2.0-rc.15 (#65). `main` of the Gateway is v0.3.1, with later changes to tests and texts (#12). Neither repository has an open pull request. The shared contract is byte-equal in all three repositories.
+- `flow-02` runs rc.14 since 23 December, 16:33. It stored the 17:00 hour from the real meter. Its arrival on the website was not seen, because the cable was unplugged.
+- `flow-01` still has to be updated, with its own image. Read its version and look at its RS485 wiring first: a build before rc.9 cannot read a meter on Rev.5 wiring.
+- rc.15 corrects the LoRa offer of stored hours after a storage fault. It has not run on a board.
+
+## Next steps
+
+1. v0.13.8-alpha: review, run all checks, release.
+2. `flow-02`: see on the website that the 17:00 hour and the following hours arrived.
+3. `flow-01`: update it, then observe one full hour of readings.
+4. Gateway: prove a LoRa turn and the delivery of records on hardware, without duplicate readings.
+
+## Waiting for the owner
+
+- Switch on the Gateway route on the intranet server (`IOT_GATEWAY_ENABLED`) and create the Gateway's credential there.
+- Decide on the three Dependabot updates.
+- Allow deletion of `%USERPROFILE%\.platformio\packages-moved-20261203`, an old framework backup.
+- Say whether the worktree `lumpfish` (branch `gedxxe/lumpfish`) is still needed. The coordinator did not create it.
+
+## Open, not started
+
+Website:
+
+- The missing readings of October 2026 are not explained. Never call them solved.
+- Archived meters keep their readings when a new configuration is adopted, but the page gives no hint of it.
+- Not examined: the configuration flag is switched off after a version was published.
+- Read now depends on the device clock. A tolerance on the server was tried in v0.12.2 and withdrawn; it needs a design by time of receipt.
+- Longer intervals for gas heartbeat and live values would save TLS connections. This needs the owner and a firmware change.
+
+Firmware (details in the Client repository):
+
+- Live gas values reach the website only at times. Next: with a meter connected and the gas page open, record the live counters for five minutes and choose the correction from them.
+- No long soak test. Each request opens a new TLS connection; keeping it open needs a heap measurement first.
+- One restart by panic on rc.10 after about 125 s, cause unknown, not seen again.
+- RS485 and the clock battery are not fully checked at the stations.
+- Known and left as it is: the idle wire-v1 LoRa service uses about 9.7 KB RAM, OLED packet de-duplication about 52 KB flash.
+
+## Check this file
+
+```sh
+git fetch origin && git log --oneline -5 origin/main
+gh pr list --state open
+gh pr list -R gedxxe/esp32-modbus-energy --state open
+gh pr list -R gedxxe/esp32-modbus-energy-gateway --state open
+gh run list --workflow CI --limit 5
+orca orchestration worker-list --environment local
+git worktree list
+```

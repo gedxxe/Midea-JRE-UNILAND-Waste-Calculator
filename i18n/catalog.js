@@ -1,10 +1,6 @@
-import { excelMessages } from './excel.js';
-import { workingHoursMessages } from './working-hours.js';
-import { draftMessages } from './drafts.js';
+import { excelMessages, workingHoursMessages, gasMessages, waterMessages } from './entry.js';
+import { draftMessages, accountMessages } from './accounts.js';
 import { graphMessages } from './graphs.js';
-import { gasMessages } from './gas.js';
-import { accountMessages } from './accounts.js';
-import { waterMessages } from './water.js';
 // Equipment names, units and copied reports are deliberately outside this catalog.
 // Columns: English, Simplified Chinese, Indonesian.
 export const catalog = {

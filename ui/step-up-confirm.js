@@ -1,6 +1,5 @@
 import { t } from '../i18n/index.js';
-import { node } from './dom.js';
-import { panelIcon } from './panel-icons.js';
+import { node, panelIcon } from './dom.js';
 
 export function cancelMeterConfigConfirmation() {
   document

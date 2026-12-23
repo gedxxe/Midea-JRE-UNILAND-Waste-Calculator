@@ -1,27 +1,62 @@
-# Data and security
+# Security
 
-The browser processes entered readings. Signed-in incomplete work autosaves to the same-origin draft API after an editing delay; saving a completed report sends the active factory/period for server validation and recalculation. Login submits credentials over HTTPS in deployment. Production uses an isolated Vercel Web Analytics script for aggregate root-page visits; the filter excludes account/operational data, query strings and custom events. Vercel still processes visit metadata. Preview/local builds omit it. See [collection and disable controls](docs/analytics.md).
+Alpha tool without a security certification, a load-test agreement or a guarantee against every attack. The code applies the rules below; credentials, database grants, backups and platform access need setup in the real environment.
 
-Reports belong to immutable user IDs. Every report API checks its verified session and ownership; knowing a report ID or changing a request field does not grant access. Admins manage operator accounts but do not gain access to their private reports. Report updates require the observed revision and append an immutable snapshot through one database transaction.
+## Report a problem
 
-Passwords use salted Argon2id (19 MiB, two iterations, one lane). Passwords must have 15–128 characters. Initial and reset passwords are random, temporary, and require replacement before using historian APIs. Sessions use random 256-bit tokens; only SHA-256 token hashes are stored. Cookies are HttpOnly and SameSite=Strict, with Secure and a __Host- prefix on HTTPS. Expiry is eight hours. Password changes/resets and disabling accounts invalidate existing sessions.
+Write privately to the repository owner, or use GitHub private vulnerability reporting when it is enabled. Give a minimal reproduction with synthetic data. Never include readings or credentials.
 
-Mutations require application/json and the configured exact Origin; cross-site fetches are rejected. A per-account request header also prevents stale tabs from silently sending one account's readings under another account's newly active session. This header is an account-consistency check, not authentication. Rate limits are stored in PostgreSQL so serverless instances share them; usernames and IP identifiers are HMAC-hashed with AUTH_SECRET.
+## Accounts and sessions
 
-Authenticated report/draft/admin reads share a 600-request account budget per 15-minute fixed window; graphs have a separate 120-request budget. Reads and writes have independent counters, protecting normal editing from an exhausted read budget. A rejected read returns 429 and Retry-After with private no-store caching. One counter query per protected read is added; session checks and function invocation still occur, so these are not fleet-wide traffic or DDoS controls.
+- Passwords have 15 to 128 characters and are stored as salted Argon2id (19 MiB, two iterations, one lane). Initial and reset passwords are random and must be changed before any other use.
+- A session token has 256 random bits. The database stores only its SHA-256 hash. The cookie is HttpOnly and SameSite=Strict, and Secure with the `__Host-` prefix on HTTPS. It expires after eight hours. A password change, a reset or a disabled account ends the sessions.
+- Every request checks session, role and ownership on the server. A report ID or a user ID in the request gives no access. Admins manage operator accounts and cannot read their reports.
+- The `X-Meter-User` header stops a stale tab from saving under another account. It is a consistency check, not authentication.
 
-Guest drafts remain in localStorage on the same browser profile. Signed-in drafts use sessionStorage keyed by user ID and are cleared on detected logout/account changes. These browser stores are not encrypted or an OS-level privacy boundary. Use separate browser/OS profiles on shared machines. A lost network connection can delay detection of a server-side reset; APIs still enforce session revocation. Active accounts never automatically upload legacy guest drafts.
+## Requests
 
-Use a restricted PostgreSQL role for the API and separate privileged credentials for migration/recovery. Keep development/preview and production databases separate. DATABASE_URL, AUTH_SECRET, temporary-password files, and database dumps must not be committed or exposed in browser assets. Rotate a credential if it was pasted into a public issue, chat, screenshot, or log.
+- Browser changes need `application/json` and the exact `APP_ORIGIN`. Cross-site requests are refused. SQL uses parameters. The server calculates totals, factors and units; it never trusts them from the client.
+- Limits are counted in PostgreSQL, so all server instances share them. Keys are HMAC hashes made with `AUTH_SECRET`. A refused request gets 429 with `Retry-After`. These limits do not replace protection against floods.
 
-The static build uses an explicit public-file allowlist. Server code, SQL migrations, tests, and environment files are not public assets. User-controlled strings use textContent/value. Content Security Policy permits only same-origin scripts, styles, images, connections, and form submissions; Vercel headers prevent framing and MIME sniffing.
+| Per 15 minutes                            | Limit |
+| ----------------------------------------- | ----- |
+| Sign-in and password requests per IP      | 60    |
+| Sign-in attempts per user name            | 10    |
+| Password changes per account              | 10    |
+| Reads of drafts, reports, accounts, cards | 600   |
+| Graph reads                               | 120   |
+| Draft saves                               | 180   |
+| Report requests that change data          | 120   |
+| Admin changes                             | 40    |
 
-API logs contain a request ID and fixed status/code fields, never request bodies, cookies, passwords, raw exceptions, SQL, or readings. Database audit events record account actions and report saves. Build metadata exposes version, commit, build time, source hash, and local-change status.
+- Permanent deletion of a meter card and publication of a meter configuration ask for the password again. Five failed attempts lock them for the rest of the 15-minute window.
+- Meters and Gateways use their own bearer keys, never cookies. Only the hash checks an upload. A stored copy for a new download is sealed with AES-256-GCM. [Device keys](docs/iot.md#keys-and-files).
 
-NTP is UDP, not authenticated NTS, and must not be used as a machine-control or trusted audit clock. Database write times come from the server. NTP failures remain visible. Browser tests mock NTP and do not establish live synchronization.
+## Browser
 
-CI uses pinned Actions with read-only token permissions and a disposable PostgreSQL service with synthetic data. Vercel uses the existing Git integration. Secret configuration, database grants, backups, restore drills, and deployment access require actual platform setup; repository files alone do not apply these controls.
+- The build copies only the files listed in `scripts/assets.mjs`. Server code, SQL, tests, documents and environment files are not served. Unknown paths return 404.
+- The Content Security Policy allows scripts, styles, connections and form submissions from the same origin only, and images also from `blob:`. Framing and MIME sniffing are blocked. User text is written with `textContent` or `value`, never as HTML.
+- Old guest drafts stay in `localStorage` and are never uploaded by themselves. Drafts lie unencrypted in the browser. The tab copy is in `sessionStorage`; unsaved work of an account is also in `localStorage` until the server confirms it. Use separate browser or OS profiles on shared machines.
+- A lost connection can delay the display of a sign-out; the server still refuses the ended session.
 
-Report security problems privately to the repository owner or through GitHub private vulnerability reporting when enabled. Include a minimal reproduction without operational readings or credentials.
+## Data and logs
 
-See the [dated review, scope and unresolved readiness requirements](docs/security.md). This alpha tool has no security certification, load-test SLA or guarantee against all attacks.
+- Development and production have separate databases, accounts and secrets. The server uses the restricted role `meter_app_runtime`; migrations and recovery use the maintenance connection.
+- Never commit `DATABASE_URL`, `AUTH_SECRET`, device keys, password files, private headers, backups or readings. Replace a credential that appeared in an issue, chat, screenshot or log.
+- API logs hold the request ID, status and a fixed code. They never hold bodies, cookies, passwords, SQL, raw errors or readings. Account and device actions are written to `meter_app.audit_events`.
+- `/build-info.json` publishes version, commit, build time, source hash and the local-change flag.
+- NTP is not authenticated. Do not use it for machine control or as a trusted audit clock. Database times come from the database server.
+- Vercel Web Analytics counts root page views on Vercel production only and never gets account or reading data. [Analytics](docs/architecture.md#analytics).
+
+## Checks before a release
+
+1. `npm run verify` includes the secret check of tracked files and `npm run security:build` checks the deployed file list. The check knows selected patterns; it does not find every secret.
+2. `npm run security:audit`, the integration tests on a disposable PostgreSQL database and both browser projects pass.
+3. Read the headers and `/build-info.json` of the deployed preview and compare the commit.
+4. Review changes of `scripts/assets.mjs` and of the runtime grants.
+
+CI uses pinned actions, a read-only token and synthetic data. Dependabot opens weekly update requests; they need the same checks.
+
+## Open before beta
+
+Not verified for the real environment: multi-factor sign-in for platform administrators, rotation of credentials and device keys, restoration of a backup into a separate database, access rights of database and platform, and data retention. Stay on alpha until the owner has confirmed them. Every production migration or activation needs its own approval. [Deployment](docs/deployment.md).

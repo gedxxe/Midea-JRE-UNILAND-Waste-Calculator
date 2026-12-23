@@ -1,9 +1,8 @@
-import { $, node, svgNode } from './dom.js';
+import { $, node, svgNode, panelIcon } from './dom.js';
 import { confirmMeterConfigChange } from './step-up-confirm.js';
-import { openPageView } from './page-views.js';
+import { openPageView } from './navigation.js';
 import { t, getLanguage } from '../i18n/index.js';
 import { createIotGasView, iotGasMetric } from './iot-gas.js';
-import { panelIcon } from './panel-icons.js';
 import {
   IOT_SCHEDULE_WIB,
   IOT_CURRENT_FIELDS,

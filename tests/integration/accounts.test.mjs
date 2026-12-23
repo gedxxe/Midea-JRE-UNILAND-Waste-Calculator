@@ -8,7 +8,16 @@ import {
 import { iotWatchHandler } from '../../server/iot-gas.js';
 import { iotGatewayHandler, iotGatewaysHandler } from '../../server/iot-gateway.js';
 import { gasCheckpoint, gasHeartbeat, gasLive, gasTrend } from '../fixtures/iot-gas.mjs';
-import { tokenHash } from '../../server/password.js';
+import {
+  tokenHash,
+  hashPassword,
+  audit,
+  getSession,
+  rateKey,
+  issueSession,
+  sessionCookie,
+  withMeterConfigPublish,
+} from '../../server/auth.js';
 import { gasCalibration, GAS_TABLE_VERSION, JRE_GAS_INPUT_VERSION } from '../../gas.js';
 import {
   layout2Draft,
@@ -18,14 +27,17 @@ import {
   layout6JreDraft,
 } from '../fixtures/legacy-layout.mjs';
 import { reportPeriods } from '../fixtures/report-periods.mjs';
-import { selectReport } from '../../report-options.js';
-import { shareElectricityEdits } from '../../observations.js';
+import {
+  selectReport,
+  createDraft,
+  createWorkingHoursDraft,
+  createNightShiftDraft,
+  calculateDraft,
+} from '../../engine.js';
+import { shareElectricityEdits, emptyNightShifts } from '../../observations.js';
 import { layout3Draft } from '../fixtures/uniland-input.mjs';
 import { PLANT_SCHEMAS } from '../../schema.js';
 import { draftsHandler } from '../../server/drafts.js';
-import { createDraft } from '../../engine.js';
-import { createWorkingHoursDraft, createNightShiftDraft } from '../../engine.js';
-import { emptyNightShifts } from '../../shifts.js';
 import { emptyWorkingHours } from '../../storage.js';
 import { importHistory } from '../../server/history-import.js';
 import { graphsHandler } from '../../server/graphs.js';
@@ -34,15 +46,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createPool, transaction } from '../../server/db.js';
-import { hashPassword } from '../../server/password.js';
-import { audit, getSession, rateKey, issueSession, sessionCookie } from '../../server/auth.js';
 import { authHandler, usersHandler } from '../../server/auth-handlers.js';
-import { withMeterConfigPublish } from '../../server/meter-config-auth.js';
 import { HttpError } from '../../server/http.js';
 import { reportsHandler } from '../../server/reports.js';
 import { migrate } from '../../scripts/migrations.mjs';
 import { exampleDraft } from '../../examples.js';
-import { calculateDraft } from '../../engine.js';
 
 if (!process.env.TEST_DATABASE_URL)
   throw new Error('TEST_DATABASE_URL must point to an isolated test/development database.');
