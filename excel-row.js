@@ -85,6 +85,7 @@ function formatWorksheetCell(value) {
   return formatNumber(value, 8);
 }
 
+// The saved worksheet row: a golden baseline checks that its text never changes.
 export function worksheetRowToTSV(worksheet) {
   return worksheet.values.map(formatWorksheetCell).join('\t');
 }

@@ -10,11 +10,6 @@ export function decimalText(raw) {
   return normalized;
 }
 
-export function parseFlexibleNumber(raw) {
-  const text = decimalText(raw);
-  return text === null ? NaN : Number(text);
-}
-
 // Subtract large cumulative counters as integers to retain their decimal digits.
 export function scaledReading(raw) {
   const text = decimalText(raw);

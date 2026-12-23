@@ -15,7 +15,6 @@ import {
   restoreDrafts,
   restoreWorkspace,
   emptyWorkingHours,
-  changeWorkPeriod,
   nextDayDraft,
   useDailyMorning,
   createDraftBackup,
@@ -31,7 +30,8 @@ import { utilityPeriods } from './fixtures/shift-utilities.mjs';
 import { exampleDraft } from '../examples.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphRecords, graphSegments, graphValues } from '../graph-data.js';
-import { workMinutes, graphPeriodText, reportLinkKey } from '../reading-period.js';
+import { graphPeriodLabel } from '../graph-presentation.js';
+import { workMinutes, reportLinkKey } from '../reading-period.js';
 import {
   emptyNightShifts,
   changeShiftPair,
@@ -44,10 +44,20 @@ import {
   shareUtilityEdits,
   utilityConflicts,
   refillConflicts,
-  moveUtilityPeriod,
   electricityConflicts,
   columnEdits,
 } from '../observations.js';
+
+const changeDay = (day, date, startTime, endTime, ...origin) =>
+  changeShiftPair(
+    day,
+    createNightShiftDraft(day.plantKey, day.startDate, day.endTime),
+    'workingHours',
+    date,
+    startTime,
+    endTime,
+    origin,
+  ).day;
 import { reportPeriods } from './fixtures/report-periods.mjs';
 
 function filled(plant) {
@@ -260,11 +270,11 @@ test('date and time changes never relabel readings and Undo origin supports cons
     { start: '10', end: '12' },
     ...Array.from({ length: 3 }, () => ({ start: '', end: '' })),
   ];
-  const next = changeWorkPeriod(d, d.startDate, '08:00', '17:15');
+  const next = changeDay(d, d.startDate, '08:00', '17:15');
   assert.deepEqual(next.rows[0].start, d.rows[0].start);
   assert.deepEqual(next.rows[0].end, ['']);
   assert.equal(next.additionalReadings[0].end, '');
-  const corrected = changeWorkPeriod(next, d.startDate, '08:00', '17:00', d);
+  const corrected = changeDay(next, d.startDate, '08:00', '17:00', d);
   assert.deepEqual(corrected.rows, d.rows);
   assert.deepEqual(corrected.additionalReadings, d.additionalReadings);
   const tomorrow = nextDayDraft(d);
@@ -274,7 +284,7 @@ test('date and time changes never relabel readings and Undo origin supports cons
   assert.ok(
     tomorrow.rows.every((r, i) => [...r.start, ...r.end].every((v) => v === (i === 31 ? '0' : ''))),
   );
-  assert.deepEqual(changeWorkPeriod(d, '2026-09-17', '08:00', '17:00').rows, tomorrow.rows);
+  assert.deepEqual(changeDay(d, '2026-09-17', '08:00', '17:00').rows, tomorrow.rows);
 });
 
 test('explicit morning copy uses matching daily 08:00 observations only and leaves evening/gas untouched', () => {
@@ -393,7 +403,7 @@ test('work graph points keep actual timestamps without averaging or inventing ov
   );
   assert.equal(records[0].minutes, 555);
   assert.equal(records[0].values.r0, 3000);
-  assert.match(graphPeriodText(records[0]), /08:00 → 17:15 WIB \(9.25 hours\)/);
+  assert.match(graphPeriodLabel(records[0], 'en'), /08:00 → 17:15 WIB \(9.25 hours\)/);
   assert.equal(records[0].readingEndDate, '2026-09-16');
   assert.deepEqual(
     graphSegments(records, 'r0').map((s) => s.length),
@@ -641,7 +651,7 @@ test('Night graphs use immutable saved output and real next-date reading time wi
   assert.equal(r.readingEndDate, '2026-09-17');
   assert.equal(r.minutes, 900);
   assert.equal(r.values.r0, 32000);
-  assert.match(graphPeriodText(r), /2026-09-17 08:00 WIB \(15 hours\)/);
+  assert.match(graphPeriodLabel(r, 'en'), /2026-09-17 08:00 WIB \(15 hours\)/);
   night.rows[0].end[0] = '999999';
   assert.equal(r.values.r0, 32000);
 });
@@ -662,7 +672,7 @@ test('coincident shift boundaries do not copy or clear cumulative Water and Air 
   const periods = utilityPeriods();
   const day = periods[1];
   day.airCompressor = { start: '10.00', end: '25.00' };
-  const coincident = changeWorkPeriod(day, day.startDate, day.startTime, day.startTime);
+  const coincident = changeDay(day, day.startDate, day.startTime, day.startTime);
   assert.deepEqual(coincident.water, { start: '1000', end: '' });
   assert.deepEqual(coincident.airCompressor, { start: '10.00', end: '' });
 
@@ -813,7 +823,7 @@ test('date/time movement, next day and Undo origins preserve shared morning stoc
   assert.equal(next.day.gas.entries[0].enabled, true);
   assert.deepEqual(next.day.gas.entries[0].refills, []);
   assert.equal(next.night.gas.entries[0].start.reading, '');
-  assert.deepEqual(changeWorkPeriod(after, after.startDate, '08:00', '17:00').gas, after.gas);
+  assert.deepEqual(changeDay(after, after.startDate, '08:00', '17:00').gas, after.gas);
 });
 
 test('legacy manual Water is not reverse-converted, inactive utility drafts do not enable themselves and factories do not share', () => {

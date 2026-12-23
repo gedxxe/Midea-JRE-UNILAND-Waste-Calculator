@@ -521,6 +521,7 @@ export function syncShiftReading(source, companion, lookup) {
       if (samePoint(next, side, source, key)) copyPoint(next, side, source, key, lookup);
   return moveUtilityPeriod(next, companion, [source, companion]);
 }
+// A time is part of an observation's identity. Never relabel a 17:00 reading as 08:00.
 export function changeShiftPair(day, night, kind, date, startTime, endTime, origin = [], lookup) {
   if (day.plantKey !== night.plantKey) throw Error('Shift factories must match.');
   const morning = kind === 'nightShift' ? day.startTime : startTime;

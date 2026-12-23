@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { createDraft } from '../../engine.js';
 import { restoreWorkspace } from '../../storage.js';
 import { positiveMeterConfig } from '../fixtures/meter-config-positive.mjs';
-import { getMeterConfig } from '../../meter-config.js';
+import { createMeterConfigResolver } from '../../meter-config.js';
 
 test('opening a period adopts the version in force without a dialog and keeps readings', async ({
   page,
@@ -211,7 +211,12 @@ test('the power engineer loads the built editor and stylesheet only when opening
     const index = { enabled: true, catalog: 'synthetic-editor', heads: { JRE: 0, UNILAND: 0 } };
     return route.fulfill({
       json: factory
-        ? { ...index, factory, versions: [getMeterConfig(factory, 0)], nextAfter: null }
+        ? {
+            ...index,
+            factory,
+            versions: [createMeterConfigResolver().get(factory, 0)],
+            nextAfter: null,
+          }
         : index,
     });
   });
@@ -249,7 +254,12 @@ test('the editor entry stays visible while a slow catalog loads and opens once i
     const index = { enabled: true, catalog: 'slow-editor', heads: { JRE: 0, UNILAND: 0 } };
     return route.fulfill({
       json: factory
-        ? { ...index, factory, versions: [getMeterConfig(factory, 0)], nextAfter: null }
+        ? {
+            ...index,
+            factory,
+            versions: [createMeterConfigResolver().get(factory, 0)],
+            nextAfter: null,
+          }
         : index,
     });
   });

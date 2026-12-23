@@ -32,7 +32,6 @@ import {
 } from '../graph-presentation.js';
 import { PLANT_SCHEMAS } from '../schema.js';
 import { metricLabels } from '../i18n/graphs.js';
-import { graphPeriodText } from '../reading-period.js';
 
 const saved = (plant = 'JRE') => reportSnapshot(exampleDraft(plant));
 
@@ -763,5 +762,5 @@ test('localized graph periods preserve combined dates and exact overnight timest
     assert.ok(label.includes('2026-09-18 17:00 → 2026-09-19 08:00 WIB'));
     assert.ok(label.endsWith('15 ' + unit + ')'));
   }
-  assert.equal(graphPeriodText(daily), '2026-09-18 08:00 → 2026-09-21 08:00 (3 days)');
+  assert.equal(graphPeriodLabel(daily, 'en'), '2026-09-18 08:00 → 2026-09-21 08:00 (3 days)');
 });

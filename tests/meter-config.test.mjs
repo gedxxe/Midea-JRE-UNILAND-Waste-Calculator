@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildBuiltinMeterConfig,
-  getMeterConfig,
   publicMeterConfigProjection,
   validateMeterConfig,
   canonicalMeterConfig,
@@ -45,7 +44,7 @@ import { assertMeterConfigEditor, isMeterConfigEditor, username } from '../serve
 import { HttpError } from '../server/http.js';
 
 const nowWIB = '2026-12-06T12:00+07:00';
-const base = getMeterConfig('JRE', 0);
+const base = createMeterConfigResolver().get('JRE', 0);
 const uuid = (ordinal) => `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`;
 const createMeter = (ordinal, label = `Meter ${ordinal}`) => ({
   id: 'meter:' + uuid(ordinal),
@@ -536,7 +535,7 @@ test('resolver is inclusive at the WIB start boundary, accepts equivalent UTC, a
 });
 
 test('JRE worked example preserves archived values, source issues, and the two original deductions', () => {
-  const source = getMeterConfig('JRE', 0);
+  const source = createMeterConfigResolver().get('JRE', 0);
   const input = createDraft('JRE', '2026-12-06', '2026-12-07');
   input.rows[2].start = ['410,00', '19', '-'];
   input.importIssues = [
@@ -585,7 +584,7 @@ test('JRE worked example preserves archived values, source issues, and the two o
 });
 
 test('UNILAND worked example decodes layout 3, keeps Trafo and Dryer observations, and removes Dryer from Excel', () => {
-  const source = getMeterConfig('UNILAND', 0);
+  const source = createMeterConfigResolver().get('UNILAND', 0);
   const draft = createDraft('UNILAND', '2026-12-06', '2026-12-07');
   const originalIndex = source.document.rows.findIndex(({ id }) => id === 'UNILAND:r3');
   draft.rows[originalIndex].start = ['11,0050'];
@@ -617,7 +616,7 @@ test('UNILAND worked example decodes layout 3, keeps Trafo and Dryer observation
 });
 
 test('remapping legacy layout, simple reorder and addition leaves original readings and other draft fields intact', () => {
-  const source = getMeterConfig('JRE', 0);
+  const source = createMeterConfigResolver().get('JRE', 0);
   const old = legacyDraft();
   const migrated = migrateMeterLayout(old);
   const normalized = remapMeterDraft(old, source, source);

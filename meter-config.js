@@ -514,11 +514,6 @@ export function createMeterConfigResolver(catalog = []) {
   };
 }
 
-export function getMeterConfig(factory, version, catalog = []) {
-  if (version === 0 && !catalog.length) return builtin(factory);
-  return createMeterConfigResolver(catalog).get(factory, version);
-}
-
 export function configForFactory(factory, config, version) {
   const selected = config ?? builtin(factory);
   const document = selected?.document ?? selected;

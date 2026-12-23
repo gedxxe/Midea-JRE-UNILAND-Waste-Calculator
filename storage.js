@@ -1,9 +1,4 @@
-import {
-  UTILITY_LAYOUT,
-  moveUtilityPeriod,
-  reconcileShiftPair,
-  matchingElectricityFields,
-} from './observations.js';
+import { UTILITY_LAYOUT, reconcileShiftPair, matchingElectricityFields } from './observations.js';
 import { restoreGasDraft, nextGasDay, copyGasPoint, gasPointUnit, syncGasVersion } from './gas.js';
 import {
   isWorkingHours,
@@ -115,50 +110,6 @@ export function restoreWorkspace(raw, lookup) {
 
 export function emptyWorkingHours() {
   return { JRE: createWorkingHoursDraft('JRE'), UNILAND: createWorkingHoursDraft('UNILAND') };
-}
-
-// A time is part of an observation's identity. Never relabel a 17:00 reading as 08:00.
-export function changeWorkPeriod(draft, date, startTime, endTime, origin = draft, lookup) {
-  const next = (isNightShift(draft) ? createNightShiftDraft : createWorkingHoursDraft)(
-    draft.plantKey,
-    date,
-    startTime,
-    endTime,
-    meterConfigForDraft(draft, lookup),
-  );
-  if (draft.additionalReadings || origin.additionalReadings)
-    next.additionalReadings = emptyAdditionalReadings();
-  next.importIssues = [];
-  next.isExample = draft.isExample;
-  for (const side of ['start', 'end']) {
-    let source;
-    for (const candidate of [draft, origin]) {
-      if (!isWorkingHours(candidate) || candidate.plantKey !== draft.plantKey) continue;
-      const match = ['start', 'end'].find(
-        (key) =>
-          next[side + 'Date'] &&
-          candidate[key + 'Date'] === next[side + 'Date'] &&
-          observationTime(candidate, key) === next[side + 'Time'],
-      );
-      if (match) {
-        source = { draft: candidate, side: match };
-        break;
-      }
-    }
-    if (!source && !draft[side + 'Date'] && draft[side + 'Time'] === next[side + 'Time'])
-      source = { draft, side };
-    if (!source) continue;
-    copyMeterColumn(next, side, source.draft, source.side, lookup);
-    next.additionalReadings?.forEach((row, i) => {
-      row[side] = source.draft.additionalReadings?.[i]?.[source.side] || '';
-    });
-    for (const item of mappedIssues(source.draft, next, lookup))
-      if (!next.importIssues.some((old) => JSON.stringify(old) === JSON.stringify(item)))
-        next.importIssues.push(structuredClone(item));
-  }
-  if (draft.startDate === date && draft.startTime === startTime && draft.endTime === endTime)
-    next.rows = structuredClone(draft.rows);
-  return moveUtilityPeriod(next, draft, [draft, origin]);
 }
 
 function mappedIssues(source, target, lookup) {
