@@ -19,6 +19,8 @@ export function securityFindings(path, content) {
     'literal-auth-secret': /\bAUTH_SECRET\s*[:=]\s*['"]?[A-Za-z0-9+/_=-]{32,}/,
     'literal-service-secret':
       /\b(?:DATABASE_PASSWORD|DB_PASSWORD|NEON_API_KEY|VERCEL_TOKEN|GITHUB_TOKEN|API_KEY|ACCESS_TOKEN|CLIENT_SECRET)\s*[:=]\s*['"][A-Za-z0-9+/_=.-]{20,}['"]/,
+    // The repository is public: use the RFC 5737 range 192.0.2.0/24 in texts.
+    'intranet-address': /\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/,
     'private-key': /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----/,
   };
   for (const [rule, pattern] of Object.entries(patterns))

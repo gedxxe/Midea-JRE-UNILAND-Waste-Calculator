@@ -67,6 +67,10 @@ test('secret guard blocks private files and recognizable credentials without tre
     'postgres' + '://user:synthetic@db.invalid/app',
   ])
     assert.ok(securityFindings('source.js', content).length);
+  assert.ok(
+    securityFindings('notes.md', ['10', '20', '30', '40'].join('.')).includes('intranet-address'),
+  );
+  assert.deepEqual(securityFindings('notes.md', 'https://192.0.2.10:8443 and 0.10.20-alpha'), []);
   assert.deepEqual(securityFindings('.env.example', 'DATABASE_URL=\nAUTH_SECRET='), []);
   assert.deepEqual(securityFindings('test.js', 'postgres://user:synthetic@127.0.0.1/app'), []);
   assert.deepEqual(securityFindings('doc.md', 'postgres://user:placeholder@db.example/app'), []);

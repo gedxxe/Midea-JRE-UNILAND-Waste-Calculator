@@ -1,6 +1,13 @@
 # Current state
 
-Last updated: 2026-12-07 afternoon by the Claude coordinator (v0.12.4 live, #139 merged, test unit commissioned). Update this file at the end of every coordinator session.
+Last updated: 2026-12-23. Update this file at the end of every coordinator session.
+
+## Update 2026-12-23 (Claude coordinator, firmware rc.14 and Gateway v0.3.1)
+
+- Merged into `main`: Client `4.2.0-rc.14` (esp32-modbus-energy#64) and Gateway v0.3.1 (esp32-modbus-energy-gateway#11), both with green CI. The shared contract is the same file in all three repositories.
+- rc.14 passed a bench run without a meter. Next: install it at `flow-02`, then `flow-01`, with one full hour of readings at each. The LoRa turn and records through the Gateway are not proven on hardware.
+- v0.13.6-alpha (PR #179, Quick guide) is merged.
+- Open for the owner: switch on the Gateway route on the intranet server and create a Gateway credential there.
 
 ## Update 2026-12-22 evening (Claude coordinator, v0.13.6-alpha)
 
@@ -9,7 +16,7 @@ Last updated: 2026-12-07 afternoon by the Claude coordinator (v0.12.4 live, #139
 
 ## Update 2026-12-22 (Claude coordinator, v0.13.5-alpha)
 
-- Intranet server (10.96.98.248:8443) is primary since the Neon quota ran out on 2026-12-21; it runs v0.13.4-alpha (c114924). Merging `main` deploys there.
+- The intranet server is primary since the Neon quota ran out on 2026-12-21; it runs v0.13.4-alpha (c114924). Merging `main` deploys there.
 - Field report: operators on shared accounts could not change the After-production date. Reproduced on c114924: a newer account copy from another device raised Review sync, and the date silently returned to its previous value. Fixed on `codex/v0.13.5-alpha` (field merge, empty NTP-dated slots, immediate merged write, explicit message when a real conflict blocks a date change). Lessons are in [guardrails](../policies/guardrails.md).
 - The same branch carries the header, footer and Grafana-style light chart changes. W5 (Codex) ran out of credits; the coordinator finished and audited it.
 - Flow-01 and flow-02 images for the UNILAND gas meters are built; field flashing is not confirmed.

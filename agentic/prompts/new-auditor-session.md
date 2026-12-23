@@ -35,14 +35,12 @@ the end of every session.
 
 First task after reading: verify the facts in current-state.md against git and GitHub
 (branch heads, open PRs, worker states with `orca orchestration worker-list --environment local`),
-tell me what changed, then resume the three meter-config workers using
-agentic/workflows/meter-config-v0.12/resume-messages.md if their usage limit has reset.
+tell me what changed, then continue with the open work named there.
 ```
 
 ## Short version (when the session already has the repository context)
 
 ```text
-Continue as auditor/coordinator. Read agentic/README.md, agentic/workflows/current-state.md and
-agentic/workflows/meter-config-v0.12/ first, verify the state against git/GitHub/Orca, report in
-Indonesian, then resume the workers per resume-messages.md. Follow agentic/policies/ strictly.
+Continue as auditor/coordinator. Read agentic/README.md and agentic/workflows/current-state.md first,
+verify the state against git/GitHub/Orca, report in Indonesian, then continue with the open work. Follow agentic/policies/ strictly.
 ```
