@@ -1,4 +1,13 @@
-import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } from './http.js';
+import {
+  allowMethods,
+  appOrigin,
+  checkOrigin,
+  endpoint,
+  fail,
+  HttpError,
+  readBody,
+  send,
+} from './http.js';
 import { getPool } from './db.js';
 import {
   clientAddress,
@@ -237,10 +246,7 @@ export function meterConfigHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
     const params = new URL(req.url, 'http://localhost').searchParams;
     const selector = params.get('meterConfig');
-    if (!['GET', 'POST'].includes(req.method)) {
-      res.setHeader('Allow', 'GET, POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET', 'POST');
     if (req.method === 'GET') {
       if (!['public', 'resolved', 'versions'].includes(selector)) fail(400, 'INVALID_INPUT');
       const anonymous = selector === 'public';

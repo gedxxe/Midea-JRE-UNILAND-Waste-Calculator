@@ -639,28 +639,32 @@ export function createGraphs({
       tableDetails.append(tableWrap);
       let svg;
       const exports = [];
+      // An export is dropped when the account, period or chart changes while it runs.
+      const beginExport = () => {
+        const identity = epoch,
+          original = data,
+          image = svg;
+        const sameCard = () => identity === epoch && card.isConnected;
+        return {
+          image,
+          sameCard,
+          stillCurrent: () =>
+            sameCard() && original === data && image === svg && !loading && $('graphs-dialog').open,
+        };
+      };
       const copy = node('button', t('graphCopy'), 'button primary');
       copy.dataset.graphCopy = '';
       copy.addEventListener('click', async () => {
         if (copy.disabled || !svg) return;
-        const identity = epoch,
-          original = data,
-          image = svg;
+        const { image, stillCurrent, sameCard } = beginExport();
         copy.disabled = true;
-        const stillCurrent = () =>
-          identity === epoch &&
-          original === data &&
-          image === svg &&
-          card.isConnected &&
-          !loading &&
-          $('graphs-dialog').open;
         try {
           await copyGraph(image, stillCurrent);
           if (stillCurrent()) toast(t('graphCopied'));
         } catch {
           if (stillCurrent()) toast(t('graphCopyError'));
         } finally {
-          if (identity === epoch && card.isConnected) draw();
+          if (sameCard()) draw();
         }
       });
       exports.push(copy);
@@ -674,16 +678,7 @@ export function createGraphs({
         button.dataset.graphExport = format;
         button.addEventListener('click', async () => {
           if (button.disabled || !svg) return;
-          const identity = epoch,
-            original = data,
-            image = svg;
-          const stillCurrent = () =>
-            identity === epoch &&
-            original === data &&
-            image === svg &&
-            card.isConnected &&
-            !loading &&
-            $('graphs-dialog').open;
+          const { image, stillCurrent, sameCard } = beginExport();
           button.disabled = true;
           download.open = false;
           download.querySelector('summary').focus();
@@ -697,7 +692,7 @@ export function createGraphs({
           } catch {
             if (stillCurrent()) toast(t('graphExportError'));
           } finally {
-            if (identity === epoch && card.isConnected) draw();
+            if (sameCard()) draw();
           }
         });
         exports.push(button);

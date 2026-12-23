@@ -22,6 +22,11 @@ export function appOrigin(env = process.env) {
     fail(503, 'NOT_CONFIGURED');
   return url.origin;
 }
+export function allowMethods(req, res, ...methods) {
+  if (methods.includes(req.method)) return;
+  res.setHeader('Allow', methods.join(', '));
+  fail(405, 'METHOD_NOT_ALLOWED');
+}
 export function checkOrigin(req, origin) {
   if (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
     fail(403, 'ORIGIN_REJECTED');

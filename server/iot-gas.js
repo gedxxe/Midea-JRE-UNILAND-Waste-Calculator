@@ -1,4 +1,4 @@
-import { endpoint, appOrigin, checkOrigin, readBody, send, fail } from './http.js';
+import { endpoint, allowMethods, appOrigin, checkOrigin, readBody, send, fail } from './http.js';
 import { getPool, transaction } from './db.js';
 import { requireUser, limit, lockUser } from './auth.js';
 import { validDate } from '../numbers.js';
@@ -113,10 +113,8 @@ const gasRollover = (env) =>
     ? env.IOT_GAS_ROLLOVER_NM3
     : IOT_GAS_ROLLOVER_NM3;
 
-async function readGasHours(db, scope, hours, env) {
-  const serverTime = (await db.query('SELECT clock_timestamp() AS time')).rows[0].time;
-  const end = Math.floor(+serverTime / IOT_GAS_HOUR_MS) * IOT_GAS_HOUR_MS;
-  const start = end - hours * IOT_GAS_HOUR_MS;
+// Hourly counter values from start to start + hours, both ends included.
+async function readCheckpoints(db, scope, start, hours) {
   const result = await db.query(
     `SELECT ARRAY(
        SELECT jsonb_build_object('hour',r.payload->>'scheduled_at',
@@ -128,10 +126,17 @@ async function readGasHours(db, scope, hours, env) {
        AND (r.payload->>'scheduled_at')::timestamptz BETWEEN $5 AND $6
        ORDER BY r.captured_at LIMIT $7
      ) AS checkpoints ${gasSource}`,
-    [...scope, new Date(start), new Date(end), hours + 1],
+    [...scope, new Date(start), new Date(start + hours * IOT_GAS_HOUR_MS), hours + 1],
   );
   if (!result.rowCount) fail(404, 'NOT_FOUND');
-  const { checkpoints } = result.rows[0];
+  return result.rows[0].checkpoints;
+}
+
+async function readGasHours(db, scope, hours, env) {
+  const serverTime = (await db.query('SELECT clock_timestamp() AS time')).rows[0].time;
+  const end = Math.floor(+serverTime / IOT_GAS_HOUR_MS) * IOT_GAS_HOUR_MS;
+  const start = end - hours * IOT_GAS_HOUR_MS;
+  const checkpoints = await readCheckpoints(db, scope, start, hours);
   return {
     start: new Date(start),
     hours,
@@ -173,10 +178,7 @@ async function readGasTrend(db, scope, hours) {
 
 export function iotWatchHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    if (!['GET', 'POST'].includes(req.method)) {
-      res.setHeader('Allow', 'GET, POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET', 'POST');
     if (env.IOT_ENABLED !== '1' || !gasEnabled(env)) fail(404, 'NOT_FOUND');
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
     const origin = appOrigin(env);
@@ -249,26 +251,10 @@ export function iotWatchHandler(database = getPool, env = process.env) {
       const start = day
         ? Date.parse(day + 'T00:00:00+07:00')
         : (Math.floor(+serverTime / IOT_GAS_HOUR_MS) - 24) * IOT_GAS_HOUR_MS;
-      const result = await db.query(
-        `SELECT ARRAY(
-           SELECT jsonb_build_object('hour',r.payload->>'scheduled_at',
-                                     'standard_volume_nm3',r.payload->'readings'->>'standard_volume_nm3')
-           FROM meter_app.iot_readings r
-           WHERE r.device_id=d.device_id AND r.event_type='checkpoint'
-           AND r.payload->'readings' ? 'standard_volume_nm3'
-           AND r.captured_at >= $5 AND r.captured_at <= $6::timestamptz+interval '5 seconds'
-           ORDER BY r.captured_at LIMIT 25
-         ) AS checkpoints ${gasSource}`,
-        [...scope(user, id), new Date(start), new Date(start + 24 * IOT_GAS_HOUR_MS)],
-      );
-      if (!result.rowCount) fail(404, 'NOT_FOUND');
+      const checkpoints = await readCheckpoints(db, scope(user, id), start, 24);
       return send(res, 200, {
         start: new Date(start),
-        consumption_nm3: iotGasHourlyConsumption(
-          result.rows[0].checkpoints,
-          start,
-          gasRollover(env),
-        ),
+        consumption_nm3: iotGasHourlyConsumption(checkpoints, start, gasRollover(env)),
       });
     }
     const result = await db.query(

@@ -1,9 +1,9 @@
 import { iotIdentifier, validIotName } from '../iot-contract.js';
-import { fail, appOrigin, checkOrigin, endpoint, HttpError, readBody, send } from './http.js';
+import { fail, allowMethods, endpoint, HttpError, readBody, send } from './http.js';
 import { crc32 } from 'node:zlib';
 import { openIotCredential, sealIotCredential } from './iot-credential.js';
 import { timingSafeEqual } from 'node:crypto';
-import { audit, limit, lockUser, requireUser, secretToken, tokenHash } from './auth.js';
+import { adminPost, audit, limit, lockUser, secretToken, tokenHash } from './auth.js';
 import { getPool, transaction } from './db.js';
 import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
 
@@ -200,13 +200,6 @@ function bearerMatches(bearer, digest) {
   return timingSafeEqual(Buffer.from(tokenHash(bearer), 'hex'), Buffer.from(digest, 'hex'));
 }
 
-function post(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    fail(405, 'METHOD_NOT_ALLOWED');
-  }
-}
-
 async function requireGatewayFeature(db, env) {
   if (
     env.IOT_ENABLED !== '1' ||
@@ -343,7 +336,7 @@ async function gatewayAction(client, gateway, body, env) {
 
 export function iotGatewayHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    post(req, res);
+    allowMethods(req, res, 'POST');
     if (env.IOT_GATEWAY_ENABLED !== '1' || env.IOT_ENABLED !== '1')
       fail(503, 'IOT_GATEWAY_NOT_CONFIGURED');
     const id = req.headers['x-gateway-id'];
@@ -391,12 +384,7 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
 
 export function iotGatewaysHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    post(req, res);
-    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    const origin = appOrigin(env);
-    checkOrigin(req, origin);
-    const db = database();
-    const user = await requireUser(db, req, origin, { admin: true });
+    const { db, user } = await adminPost(database, req, res, env);
     await requireGatewayFeature(db, env);
     await limit(db, 'admin:' + user.id, 40, env);
     const body = await readBody(req, 4096);

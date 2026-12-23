@@ -1,6 +1,6 @@
 import { hash, verify } from '@node-rs/argon2';
 import { randomBytes, createHash, createHmac, randomUUID } from 'node:crypto';
-import { fail, HttpError } from './http.js';
+import { allowMethods, appOrigin, checkOrigin, fail, HttpError } from './http.js';
 import { isIP } from 'node:net';
 import { transaction } from './db.js';
 
@@ -82,6 +82,15 @@ export async function requireUser(
   if (admin && user.role !== 'admin') fail(403, 'FORBIDDEN');
   return user;
 }
+// The common start of an administrator's write request.
+export async function adminPost(database, req, res, env) {
+  allowMethods(req, res, 'POST');
+  if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
+  const origin = appOrigin(env);
+  checkOrigin(req, origin);
+  const db = database();
+  return { db, user: await requireUser(db, req, origin, { admin: true }) };
+}
 // Call inside the write transaction. A reset/disable cannot race a report or user mutation.
 export async function lockUser(client, user, { exclusive = false } = {}) {
   const { rows } = await client.query(
@@ -148,6 +157,35 @@ export async function audit(client, actorId, action, targetId) {
 
 const MAX_FAILURES = 5;
 
+// Password re-entry before a sensitive change: 'ok', 'failed' or 'locked'. The client must be in
+// a transaction that commits the counter and the audit even when the password is rejected.
+export async function verifyStepUp(
+  client,
+  { userId, password, passwordHash, ip, env, limitKey, auditKey },
+) {
+  // Reserve both limits before Argon2. The limiter's row locks serialize concurrent attempts.
+  // Undo the reservation on success or lockout so only failed verifications consume the budget.
+  await client.query('SAVEPOINT password_step_up');
+  let locked = false;
+  try {
+    await limit(client, limitKey + ':user:' + userId, MAX_FAILURES, env);
+    await limit(client, limitKey + ':ip:' + ip, MAX_FAILURES, env);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.code !== 'RATE_LIMITED') throw error;
+    locked = true;
+  }
+  const valid =
+    !locked &&
+    typeof password === 'string' &&
+    password.length > 0 &&
+    password.length <= 512 &&
+    (await verifyPassword(passwordHash, password));
+  if (locked || valid) await client.query('ROLLBACK TO SAVEPOINT password_step_up');
+  await client.query('RELEASE SAVEPOINT password_step_up');
+  await audit(client, userId, auditKey + (valid ? '_ok' : '_failed'), userId);
+  return locked ? 'locked' : valid ? 'ok' : 'failed';
+}
+
 export function isMeterConfigEditor(account) {
   // Account creation and login trim and lowercase usernames. Compare the stored name exactly.
   return (
@@ -180,32 +218,17 @@ async function verifyMeterConfigStepUp(
   assertMeterConfigEditor(current);
   if (current.auth_version !== session.auth_version) fail(403, 'METER_CONFIG_FORBIDDEN');
 
-  // Reserve both limits before Argon2. The limiter's row locks serialize concurrent attempts.
-  // Undo the reservation on success or lockout so only failed verifications consume the budget.
-  await client.query('SAVEPOINT meter_config_step_up');
-  let locked = false;
-  try {
-    await limit(client, 'meter-config:step-up:user:' + session.id, MAX_FAILURES, env);
-    await limit(client, 'meter-config:step-up:ip:' + ip, MAX_FAILURES, env);
-  } catch (error) {
-    if (!(error instanceof HttpError) || error.code !== 'RATE_LIMITED') throw error;
-    locked = true;
-  }
-  const valid =
-    !locked &&
-    typeof password === 'string' &&
-    password.length <= 512 &&
-    (await verifyPassword(current.password_hash, password));
-  if (locked || valid) await client.query('ROLLBACK TO SAVEPOINT meter_config_step_up');
-  await client.query('RELEASE SAVEPOINT meter_config_step_up');
-  await audit(
-    client,
-    session.id,
-    valid ? 'meter_config_step_up_ok' : 'meter_config_step_up_failed',
-    session.id,
-  );
-  if (locked) fail(429, 'METER_CONFIG_STEP_UP_LOCKED');
-  if (!valid) fail(401, 'METER_CONFIG_STEP_UP_FAILED');
+  const outcome = await verifyStepUp(client, {
+    userId: session.id,
+    password,
+    passwordHash: current.password_hash,
+    ip,
+    env,
+    limitKey: 'meter-config:step-up',
+    auditKey: 'meter_config_step_up',
+  });
+  if (outcome === 'locked') fail(429, 'METER_CONFIG_STEP_UP_LOCKED');
+  if (outcome === 'failed') fail(401, 'METER_CONFIG_STEP_UP_FAILED');
 }
 
 // validate() returns { password, change }. mutate(client, change) receives only validated data.
