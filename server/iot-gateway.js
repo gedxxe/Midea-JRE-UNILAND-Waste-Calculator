@@ -1,15 +1,16 @@
 import { iotIdentifier, validIotName } from '../iot-contract.js';
-import { fail, appOrigin, checkOrigin, endpoint, HttpError, readBody, send } from './http.js';
+import { fail, allowMethods, endpoint, HttpError, readBody, send } from './http.js';
 import { crc32 } from 'node:zlib';
 import { openIotCredential, sealIotCredential } from './iot-credential.js';
 import { timingSafeEqual } from 'node:crypto';
-import { audit, limit, lockUser, requireUser, secretToken, tokenHash } from './auth.js';
+import { adminPost, audit, limit, lockUser, secretToken, tokenHash } from './auth.js';
 import { getPool, transaction } from './db.js';
 import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
 
+// Request validation.
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 const decimal = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-export const nodeId = (value) => integer(value, 2, 128);
+const nodeId = (value) => integer(value, 2, 128);
 const text = (value) => validIotName(value) && value.length > 0;
 const exactFields = (value, required, optional = []) =>
   value &&
@@ -33,7 +34,7 @@ const validDiagnostics = (value) =>
   exactFields(value, [], Object.keys(diagnosticValidators)) &&
   Object.entries(value).every(([key, field]) => diagnosticValidators[key](field));
 
-export const hasSyncDiagnostics = (body) =>
+const hasSyncDiagnostics = (body) =>
   body.action === 'sync' &&
   (Object.hasOwn(body, 'diagnostics') ||
     (Array.isArray(body.nodes) &&
@@ -95,6 +96,7 @@ export function validateGatewayAction(body) {
   return body;
 }
 
+// Queries shared with the device API.
 export const gatewayEnabled = (env) => env.IOT_GATEWAY_ENABLED === '1';
 
 export async function gatewayReady(db, env) {
@@ -183,6 +185,7 @@ export async function listGateways(db, user, includeArchived) {
   }));
 }
 
+// Gateway actions and handlers.
 const gatewayFields =
   'gateway_id,display_name,location,active,archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz';
 const cardFields = 'd.device_id,d.plant,d.meter_id,d.meter_profile,d.display_name,d.location';
@@ -198,13 +201,6 @@ const CANDIDATE_LIMIT = 16;
 function bearerMatches(bearer, digest) {
   if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return false;
   return timingSafeEqual(Buffer.from(tokenHash(bearer), 'hex'), Buffer.from(digest, 'hex'));
-}
-
-function post(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    fail(405, 'METHOD_NOT_ALLOWED');
-  }
 }
 
 async function requireGatewayFeature(db, env) {
@@ -343,7 +339,7 @@ async function gatewayAction(client, gateway, body, env) {
 
 export function iotGatewayHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    post(req, res);
+    allowMethods(req, res, 'POST');
     if (env.IOT_GATEWAY_ENABLED !== '1' || env.IOT_ENABLED !== '1')
       fail(503, 'IOT_GATEWAY_NOT_CONFIGURED');
     const id = req.headers['x-gateway-id'];
@@ -391,12 +387,7 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
 
 export function iotGatewaysHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
-    post(req, res);
-    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    const origin = appOrigin(env);
-    checkOrigin(req, origin);
-    const db = database();
-    const user = await requireUser(db, req, origin, { admin: true });
+    const { db, user } = await adminPost(database, req, res, env);
     await requireGatewayFeature(db, env);
     await limit(db, 'admin:' + user.id, 40, env);
     const body = await readBody(req, 4096);

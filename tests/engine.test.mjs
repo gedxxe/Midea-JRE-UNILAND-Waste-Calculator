@@ -8,13 +8,7 @@ import {
   comparisonMessage,
   groupIncludedMeters,
 } from '../engine.js';
-import {
-  scaledReading,
-  parseFlexibleNumber,
-  shiftDate,
-  formatSignedNumber,
-  decimalText,
-} from '../numbers.js';
+import { scaledReading, shiftDate, formatSignedNumber, decimalText } from '../numbers.js';
 import { buildWorksheet, worksheetRowToTSV, buildExcelRow } from '../excel-row.js';
 import { parseReading, planTablePaste } from '../importer.js';
 import { restoreDrafts, nextDayDraft, changeDraftPeriod, hasEnteredData } from '../storage.js';
@@ -379,7 +373,7 @@ test('blank, invalid, ambiguous and negative raw values block copying', () => {
     set(d, 'Total', value, '1234');
     assert.equal(calculateDraft(d).success, false, value);
   }
-  assert.equal(parseFlexibleNumber('394,850'), 394.85);
+  assert.equal(decimalText('394,850'), '394.850');
   assert.equal(scaledReading('1000000000000'), 1000000000000000000n);
 });
 test('decimal subtraction preserves small changes in large counters', () => {

@@ -101,7 +101,7 @@ export function groupIncludedMeters(children) {
   }
   return [...groups.values()];
 }
-export function meterCheckLabel(item) {
+function meterCheckLabel(item) {
   return item.name + (item.meterIndex === null ? '' : ', meter ' + (item.meterIndex + 1));
 }
 export function comparisonMessage(comparison, unavailable = false) {

@@ -488,6 +488,15 @@ export function mountMeterConfigEditor({
     footer.append(form);
   }
 
+  function closeOnEscape(form, close) {
+    form.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    });
+  }
+
   function editInline(container, { value, key, save, multiline = false }) {
     const previous = document.activeElement;
     const form = node('form', undefined, 'mc-inline');
@@ -508,12 +517,7 @@ export function mountMeterConfigEditor({
       input.removeAttribute('aria-invalid');
       error.textContent = '';
     });
-    form.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      restore();
-    });
+    closeOnEscape(form, restore);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!stillAuthorized()) return;
@@ -632,12 +636,7 @@ export function mountMeterConfigEditor({
     const error = node('p', '', 'mc-error');
     error.setAttribute('role', 'alert');
     form.append(text('button', 'save'), button('cancel', restore), error);
-    form.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      restore();
-    });
+    closeOnEscape(form, restore);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!stillAuthorized()) return;

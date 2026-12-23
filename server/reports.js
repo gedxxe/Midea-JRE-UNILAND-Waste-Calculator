@@ -1,4 +1,13 @@
-import { fail, uuid, endpoint, appOrigin, checkOrigin, readBody, send } from './http.js';
+import {
+  fail,
+  uuid,
+  endpoint,
+  allowMethods,
+  appOrigin,
+  checkOrigin,
+  readBody,
+  send,
+} from './http.js';
 import { randomUUID } from 'node:crypto';
 import { periodKind, reportLinkKey } from '../reading-period.js';
 import { samePeriodContent, workspaceDrafts, periodKey } from '../storage.js';
@@ -16,7 +25,7 @@ import { getPool } from './db.js';
 import { reportSnapshot } from './report-data.js';
 
 // One document per owner/plant/mode/period. Working copies do not replace checkpoints.
-export async function listReportDocuments(db, owner, plant, kind, offset) {
+async function listReportDocuments(db, owner, plant, kind, offset) {
   return (
     await db.query(
       `SELECT * FROM (
@@ -35,7 +44,7 @@ export async function listReportDocuments(db, owner, plant, kind, offset) {
     )
   ).rows;
 }
-export async function readReportDocument(db, owner, id, kind, requested) {
+async function readReportDocument(db, owner, id, kind, requested) {
   // Read working content and checkpoint metadata from one PostgreSQL statement snapshot.
   const document = (
     await db.query(
@@ -78,7 +87,7 @@ export async function readReportDocument(db, owner, id, kind, requested) {
   return { ...metadata, ...revision, autosaved: false };
 }
 
-export async function saveCheckpoint(client, user, body, snapshot) {
+async function saveCheckpoint(client, user, body, snapshot) {
   const modern = body.autosaveLayout === 1,
     draft = snapshot.draft,
     kind = periodKind(draft),
@@ -232,10 +241,7 @@ export function reportsHandler(database = getPool, env = process.env) {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
     const origin = appOrigin(env),
       db = database();
-    if (!['GET', 'POST'].includes(req.method)) {
-      res.setHeader('Allow', 'GET, POST');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET', 'POST');
     if (req.method === 'POST') checkOrigin(req, origin);
     const user = await requireUser(db, req, origin),
       params = new URL(req.url, origin).searchParams;

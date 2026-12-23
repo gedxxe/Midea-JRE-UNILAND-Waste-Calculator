@@ -33,6 +33,7 @@ export function translatePage(root = document) {
   }
 }
 
+// Messages about readings, checks and imports.
 export const readingMessages = {
   invalidPeriod: [
     'Choose a valid period with End after Start, or turn off the multi-day range option.',
