@@ -500,6 +500,25 @@ test('failed and malformed API responses cannot silently use the device clock as
   });
   assert.equal(await malformed.sync(), false);
 });
+test('the browser accepts any NTP host name of the server, but no missing or oversized name', async () => {
+  const synchronizes = (source) =>
+    new NetworkClock({
+      fetcher: async () => ({
+        ok: true,
+        json: async () => ({
+          protocol: 'NTP',
+          source,
+          unixMs: 1790000000000,
+          sampleAgeMs: 0,
+          uncertaintyMs: 1,
+        }),
+      }),
+    }).sync();
+  for (const source of ['time.google.com', 'ntp.example.test', '192.0.2.1', 'a'.repeat(253)])
+    assert.equal(await synchronizes(source), true, source);
+  for (const source of [undefined, null, 1, {}, '', '  ', 'a'.repeat(254)])
+    assert.equal(await synchronizes(source), false, String(source));
+});
 test('time endpoint rejects POST and disables all response caches', async () => {
   const headers = {};
   let body = '';
