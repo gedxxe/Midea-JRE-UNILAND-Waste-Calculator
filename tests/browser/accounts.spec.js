@@ -1,4 +1,20 @@
-import { test, expect, openSignIn, checkpointReply, modernWorkspace } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockNoTime,
+  pageErrors,
+  cell,
+  modernWorkspace,
+  checkpointReply,
+  openSignIn,
+  announceAccountChange,
+  expectNoSidewaysScroll,
+  tabCopy,
+  submitSignIn,
+} from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import { readFile } from 'node:fs/promises';
@@ -11,38 +27,18 @@ import { restoreWorkspace } from '../../storage.js';
 test('account drafts, required password change, historian revisions, and logout work across languages', async ({
   page,
 }, testInfo) => {
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  const account = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'test-operator',
-    role: 'operator',
-    mustChangePassword: true,
-  };
+  const errors = pageErrors(page);
+  const account = testUser('test-operator', { mustChangePassword: true });
   let user = null;
   let saved = null;
   let revision = 0;
   let checkpointPosts = 0;
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 8, 24, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 2,
-      },
-    }),
-  );
-  await page.route('**/api/auth', async (route) => {
-    if (route.request().method() === 'POST') {
-      const body = route.request().postDataJSON();
-      if (body.action === 'login') user = { ...account };
-      if (body.action === 'changePassword') user = { ...account, mustChangePassword: false };
-      if (body.action === 'logout') user = null;
-    }
-    await route.fulfill({ json: { available: true, user } });
+  await mockTime(page, Date.UTC(2026, 8, 24, 1));
+  await mockUser(page, (body) => {
+    if (body?.action === 'login') user = { ...account };
+    if (body?.action === 'changePassword') user = { ...account, mustChangePassword: false };
+    if (body?.action === 'logout') user = null;
+    return user;
   });
   await page.route('**/api/reports**', async (route) => {
     expect(route.request().headers()['x-meter-user']).toBe(account.id);
@@ -104,14 +100,10 @@ test('account drafts, required password change, historian revisions, and logout 
   for (const language of ['zh-CN', 'id', 'en']) {
     await page.locator('#language-select').selectOption(language);
     await expect(page.locator('#report-workspace')).toBeHidden();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    await expectNoSidewaysScroll(page);
   }
   await page.screenshot({ path: testInfo.outputPath('login.png'), fullPage: true });
-  await page.locator('#login-username').fill('test-operator');
-  await page.locator('#login-password').fill('Test-only password 123');
-  await page.locator('#login-submit').click();
+  await submitSignIn(page, 'test-operator');
   await expect(page.locator('#password-required')).toBeVisible();
   await expect(page.locator('#report-workspace')).toBeHidden();
   await expect(page.locator('#save-report')).toBeHidden();
@@ -141,18 +133,13 @@ test('account drafts, required password change, historian revisions, and logout 
   for (const language of ['zh-CN', 'id', 'en']) {
     await page.locator('#language-select').selectOption(language);
     await expect(page.locator('#report-preview')).toHaveValue(original);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
+    await expectNoSidewaysScroll(page);
   }
   await page.locator('#save-report').click();
   await expect(page.locator('#toast')).toContainText('saved and verified');
   expect(checkpointPosts).toBe(0);
   // Seed an existing legacy checkpoint independently of the Save verification action.
-  const recovery = await page.evaluate(
-    (id) => JSON.parse(sessionStorage.getItem('midea_energy_draft_v4_' + id)),
-    account.id,
-  );
+  const recovery = await tabCopy(page);
   saved = reportSnapshot(recovery.drafts.JRE);
   revision = 1;
   await page.locator('#clear-plant').click();
@@ -187,13 +174,8 @@ test('account drafts, required password change, historian revisions, and logout 
 test('an account change in another tab discards stale report responses and clears readings', async ({
   page,
 }) => {
-  let user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'first-user',
-    role: 'operator',
-    mustChangePassword: false,
-  };
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
+  let user = testUser('first-user');
+  await mockUser(page, () => user);
   await page.goto('/');
   await expect(page.locator('#account-name')).toHaveText('first-user');
   await page.locator('#load-example').click();
@@ -201,11 +183,7 @@ test('an account change in another tab discards stale report responses and clear
   await page.locator('#open-raw-export').click();
   await expect(page.locator('#raw-export-preview')).not.toHaveValue('');
   user = { ...user, id: 'eb90c39b-1801-4aa4-98f7-bcb591e68c68', username: 'second-user' };
-  await page.evaluate(() =>
-    window.dispatchEvent(
-      new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
-    ),
-  );
+  await announceAccountChange(page);
   await expect(page.locator('#account-name')).toHaveText('second-user');
   await expect(page.locator('#raw-export-dialog')).not.toBeVisible();
   await expect(page.locator('#raw-export-preview')).toHaveValue('');
@@ -220,16 +198,11 @@ test('an account change in another tab discards stale report responses and clear
 test('admin account creation waits for loading and clears temporary passwords on close', async ({
   page,
 }) => {
-  const user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'test-admin',
-    role: 'admin',
-    mustChangePassword: false,
-  };
+  const user = testUser('test-admin', { role: 'admin' });
   let finishList;
   let listed = false;
   let creates = 0;
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
+  await mockUser(page, user);
   await page.route('**/api/users', async (route) => {
     if (route.request().method() === 'GET') {
       if (!listed) {
@@ -281,9 +254,7 @@ test('session loading and service failure never reveal the table, retry restores
   await expect(page.locator('#retry-account')).toBeVisible();
   await expect(page.locator('#report-workspace')).toBeHidden();
   await page.unroute('**/api/auth');
-  await page.route('**/api/auth', (route) =>
-    route.fulfill({ json: { available: true, user: null } }),
-  );
+  await mockUser(page, null);
   await page.locator('#retry-account').click();
   await expect(page.locator('#login-submit')).toBeEnabled();
   await expect(page.locator('#report-workspace')).toBeHidden();
@@ -293,13 +264,8 @@ test('session loading and service failure never reveal the table, retry restores
 test('an expired session closes the historian and returns to the login screen', async ({
   page,
 }) => {
-  let user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'test-operator',
-    role: 'operator',
-    mustChangePassword: false,
-  };
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
+  let user = testUser('test-operator');
+  await mockUser(page, () => user);
   await page.route('**/api/reports**', (route) => {
     user = null;
     return route.fulfill({ status: 401, json: { error: 'LOGIN_REQUIRED' } });
@@ -328,20 +294,13 @@ test('stored hostile text stays inert in draft inputs, reports, historian and ex
   draft.utilities[0] = { value: '0', note: payload };
   const snapshot = reportSnapshot(draft);
   const workspace = { version: 4, drafts: { JRE: draft, UNILAND: exampleDraft('UNILAND') } };
-  const user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'security-test',
-    role: 'operator',
-    mustChangePassword: false,
-  };
+  const user = testUser('security-test');
   const requests = [];
   page.on('request', (request) => {
     if (request.url().includes('xss-probe')) requests.push(request.url());
   });
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
+  await mockNoTime(page);
+  await mockUser(page, user);
   await page.route('**/api/drafts', (r) => r.fulfill({ json: { workspace, version: 1 } }));
   await page.route('**/api/reports?**', (r) =>
     r.fulfill({
@@ -430,7 +389,7 @@ test('static allowlist rejects sensitive and encoded traversal paths', async ({ 
     '/README.md',
     '/LICENSE',
     '/docs/architecture.md',
-    '/docs/assets/reading-flow.svg',
+    '/docs/figures/reading-flow.svg',
     '/%2e%2e%2f.env.local',
     '/asset/%2e%2e%2fserver%2fauth.js',
   ]) {
@@ -441,12 +400,7 @@ test('static allowlist rejects sensitive and encoded traversal paths', async ({ 
 
 const origin = 'https://analytics.example.test';
 const paths = { scriptSrc: '/test-intake/script.js', viewEndpoint: '/test-intake/view' };
-const user = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'PRIVATE_OPERATOR',
-  role: 'operator',
-  mustChangePassword: false,
-};
+const user = testUser('PRIVATE_OPERATOR');
 // Exercise Vercel's documented queue/beforeSend contract without sending test visits.
 const tracker =
   'const queue = window.vaq || []; let filter = e => e;' +
@@ -510,9 +464,7 @@ async function serveApp(page, { enabled = true, blocked = false, off = false } =
 
 async function signInAndFill(page) {
   await openSignIn(page);
-  await page.locator('#login-username').fill('PRIVATE_OPERATOR');
-  await page.locator('#login-password').fill('Synthetic test password 123');
-  await page.locator('#login-submit').click();
+  await submitSignIn(page, 'PRIVATE_OPERATOR');
   await expect(page.locator('#meter-table')).toBeVisible();
   await page.locator('#load-example').click();
   await expect(page.locator('#report-preview')).not.toHaveValue('');
@@ -572,18 +524,12 @@ test('preview and HTML opt-out never download or initialize a tracker', async ({
   }
 });
 
-const firstUser = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'reliability-one',
-  role: 'operator',
-  mustChangePassword: false,
-};
+const firstUser = testUser('reliability-one');
 const secondUser = {
   ...firstUser,
   id: '70d8ec46-f172-44c6-b274-603c3c3eb3c8',
   username: 'reliability-two',
 };
-const cell = (page) => page.locator('.meter-input').first();
 
 async function setup(page, saved = false) {
   const workspace = {
@@ -601,15 +547,10 @@ async function setup(page, saved = false) {
     version: saved ? 7 : 0,
     writes: [],
   };
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  const errors = pageErrors(page);
   await page.clock.install();
-  await page.route('**/api/time', (route) =>
-    route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/auth', (route) =>
-    route.fulfill({ json: { available: true, user: state.user } }),
-  );
+  await mockNoTime(page);
+  await mockUser(page, () => state.user);
   await page.route('**/api/drafts', (route) => {
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON();
@@ -660,11 +601,7 @@ for (const change of ['edit', 'account']) {
     await expect.poll(() => page.evaluate(() => typeof window.rejectOldCopy)).toBe('function');
     if (change === 'account') {
       state.user = secondUser;
-      await page.evaluate(() =>
-        window.dispatchEvent(
-          new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
-        ),
-      );
+      await announceAccountChange(page);
       await expect(page.locator('#account-name')).toHaveText(secondUser.username);
       await page.locator('#load-example').click();
     }
@@ -745,10 +682,7 @@ for (const reorder of [false, true]) {
     page,
   }) => {
     const { state, errors } = await setup(page, true);
-    const local = await page.evaluate(
-      (id) => JSON.parse(sessionStorage.getItem('midea_energy_draft_v4_' + id)),
-      firstUser.id,
-    );
+    const local = await tabCopy(page);
     state.workspace = restoreWorkspace(JSON.stringify(local));
     state.version = 8;
     state.reorder = reorder;
