@@ -1,4 +1,22 @@
-import { test, expect, modernWorkspace, openSignIn, checkpointReply } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockNoTime,
+  mockDrafts,
+  pageErrors,
+  cell,
+  modernWorkspace,
+  dailyWorkspace,
+  checkpointReply,
+  openSignIn,
+  hideTab,
+  mockMeters,
+  powerMeter,
+  importText,
+} from './fixtures.js';
 import { excelWorkspace } from '../fixtures/excel-periods.mjs';
 import { join } from 'node:path';
 import { exampleDraft } from '../../examples.js';
@@ -30,10 +48,7 @@ test('every recording mode keeps light controls and raw snapshots import without
       const end = page.locator('.meter-input[data-side="end"]').first();
       await end.fill('999999');
       await page.locator('#water-end').fill('999999');
-      await page.locator('#open-import').click();
-      await page.locator('#import-side').selectOption('end');
-      await page.locator('#import-text').fill(raw + '\n\nUnknown: 123');
-      await page.locator('#apply-import').click();
+      await importText(page, raw + '\n\nUnknown: 123');
       await expect(page.locator('#import-dialog')).toBeVisible();
       await expect(end).toHaveValue('999999');
       await page.locator('#import-text').fill(raw);
@@ -49,16 +64,9 @@ test('every recording mode keeps light controls and raw snapshots import without
 });
 
 async function setup(page, { role = 'admin', theme = true, copies = false } = {}) {
-  let workspace = modernWorkspace(excelWorkspace()),
-    version = 1;
-  const errors = [];
-  let user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'engineering-operator-long-name',
-    role,
-    mustChangePassword: false,
-  };
-  page.on('pageerror', (e) => errors.push(e.message));
+  const workspace = modernWorkspace(excelWorkspace());
+  let user = testUser('engineering-operator-long-name', { role });
+  const errors = pageErrors(page);
   if (copies)
     await page.addInitScript(
       ({ workspace, owner }) => {
@@ -113,59 +121,31 @@ async function setup(page, { role = 'admin', theme = true, copies = false } = {}
         },
       }),
     );
-    await page.route('**/api/iot-readings?**', (route) =>
-      route.fulfill({
-        json: {
-          enabled: true,
-          devices: [
-            {
-              device_id: 'visual-meter',
-              display_name: 'Synthetic compressor station power meter',
-              plant: 'JRE',
-              meter_id: 'meter-1',
-              meter_profile: 'fort',
-              active: true,
-              last_received_at: '2026-10-28T01:00:03Z',
-            },
-          ],
-          readings: [
-            {
-              device_id: 'visual-meter',
-              event_id: 'visual-reading',
-              captured_at: '2026-10-28T01:00:00Z',
-              received_at: '2026-10-28T01:00:03Z',
-              event_type: 'checkpoint',
-              payload: { readings: { active_energy_kwh: '123.000001' } },
-            },
-          ],
+    await mockMeters(page, () => ({
+      devices: [
+        powerMeter('visual-meter', {
+          display_name: 'Synthetic compressor station power meter',
+          last_received_at: '2026-10-28T01:00:03Z',
+        }),
+      ],
+      readings: [
+        {
+          device_id: 'visual-meter',
+          event_id: 'visual-reading',
+          captured_at: '2026-10-28T01:00:00Z',
+          received_at: '2026-10-28T01:00:03Z',
+          event_type: 'checkpoint',
+          payload: { readings: { active_energy_kwh: '123.000001' } },
         },
-      }),
-    );
+      ],
+    }));
   }
-  await page.route('**/api/auth', (r) => {
-    if (r.request().method() === 'POST' && r.request().postDataJSON().action === 'logout')
-      user = null;
-    return r.fulfill({ json: { available: true, user } });
+  await mockUser(page, (body) => {
+    if (body?.action === 'logout') user = null;
+    return user;
   });
-  await page.route('**/api/time', (r) =>
-    r.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 9, 28, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 3,
-      },
-    }),
-  );
-  await page.route('**/api/drafts', (r) => {
-    if (r.request().method() === 'POST') {
-      workspace = r.request().postDataJSON().workspace;
-      version++;
-    }
-    return r.fulfill({ json: { workspace, version, updated_at: '2026-10-28T01:00:00Z' } });
-  });
+  await mockTime(page, Date.UTC(2026, 9, 28, 1));
+  await mockDrafts(page, { version: 1, workspace }, { updated_at: '2026-10-28T01:00:00Z' });
   await page.goto('/app');
   await expect(page.locator('#report-workspace')).toBeVisible();
   await expect(page.locator('#save-status')).toHaveText(
@@ -628,79 +608,50 @@ test('signed-in workspace stays light under a dark system preference', async ({ 
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   const timestamp = '2026-11-01T05:00:00Z';
   const workspace = modernWorkspace(excelWorkspace());
-  const user = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'sample-operator',
-    role: 'admin',
-    mustChangePassword: false,
-  };
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/api/auth', (route) => route.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/drafts', (route) =>
-    route.fulfill({ json: { workspace, version: 1, updated_at: timestamp } }),
-  );
-  await page.route('**/api/time', (route) =>
-    route.fulfill({
-      json: {
-        unixMs: Date.parse(timestamp),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 2,
-      },
-    }),
-  );
+  const user = testUser('sample-operator', { role: 'admin' });
+  const errors = pageErrors(page);
+  await mockUser(page, user);
+  await mockDrafts(page, { version: 1, workspace }, { updated_at: timestamp });
+  await mockTime(page, Date.parse(timestamp));
   await page.route('**/api/graphs?**', (route) =>
     route.fulfill({
       json: { ...Object.fromEntries(new URL(route.request().url()).searchParams), records: [] },
     }),
   );
-  await page.route('**/api/iot-readings?**', (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        connection: {
-          gas_ready: true,
-          card_management_ready: true,
-          manual_refresh_enabled: true,
-          telemetry_interval_seconds: 600,
-          endpoint: 'https://iot.example.com/api/iot-ingest',
+  await mockMeters(page, () => ({
+    connection: {
+      gas_ready: true,
+      card_management_ready: true,
+      manual_refresh_enabled: true,
+      telemetry_interval_seconds: 600,
+      endpoint: 'https://iot.example.com/api/iot-ingest',
+    },
+    devices: [
+      powerMeter('power', {
+        display_name: 'Main switchboard',
+        meter_id: 'electricity',
+        last_received_at: timestamp,
+        latest_reading: {
+          captured_at: timestamp,
+          readings: { active_energy_kwh: '10892.5', current_a_l1: '12.01' },
         },
-        devices: [
-          {
-            device_id: 'power',
-            display_name: 'Main switchboard',
-            plant: 'JRE',
-            meter_id: 'electricity',
-            meter_profile: 'fort',
-            active: true,
-            last_received_at: timestamp,
-            latest_reading: {
-              captured_at: timestamp,
-              readings: { active_energy_kwh: '10892.5', current_a_l1: '12.01' },
-            },
-          },
-          {
-            device_id: 'flow',
-            display_name: 'Boiler gas supply',
-            plant: 'UNILAND',
-            meter_id: 'gas',
-            meter_profile: 'gas-turbine',
-            active: true,
-            last_received_at: timestamp,
-            latest_reading: {
-              captured_at: timestamp,
-              readings: { standard_volume_nm3: '740' },
-            },
-          },
-        ],
-        server_time: timestamp,
-        readings: [],
+      }),
+      {
+        device_id: 'flow',
+        display_name: 'Boiler gas supply',
+        plant: 'UNILAND',
+        meter_id: 'gas',
+        meter_profile: 'gas-turbine',
+        active: true,
+        last_received_at: timestamp,
+        latest_reading: {
+          captured_at: timestamp,
+          readings: { standard_volume_nm3: '740' },
+        },
       },
-    }),
-  );
+    ],
+    server_time: timestamp,
+  }));
   let liveReady = false;
   let trendReady = true;
   await page.route('**/api/iot-watch**', (route) => {
@@ -1069,22 +1020,10 @@ const slogans = [
 test('the question-style welcome slogan survives language changes, sign-in navigation and reload', async ({
   page,
 }, info) => {
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  const errors = pageErrors(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
-  await page.route('**/api/time', (r) =>
-    r.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 9, 28, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 3,
-      },
-    }),
-  );
+  await mockUser(page, null);
+  await mockTime(page, Date.UTC(2026, 9, 28, 1));
   await page.goto('/');
   for (const [lang, text] of slogans) {
     await page.locator('#welcome-language').selectOption(lang);
@@ -1106,10 +1045,8 @@ for (const plant of ['JRE', 'UNILAND'])
     plant +
       ' marks all tank stock increases as amber attention in every period and clears resolved states',
     async ({ page }, info) => {
-      let workspace = modernWorkspace(excelWorkspace()),
-        version = 1;
-      const errors = [];
-      page.on('pageerror', (e) => errors.push(e.message));
+      const workspace = modernWorkspace(excelWorkspace());
+      const errors = pageErrors(page);
       for (const [collection, phases] of [
         ['drafts', [0, 2]],
         ['workingHours', [0, 1]],
@@ -1133,38 +1070,9 @@ for (const plant of ['JRE', 'UNILAND'])
             }
           }
       }
-      await page.route('**/api/auth', (r) =>
-        r.fulfill({
-          json: {
-            available: true,
-            user: {
-              id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-              username: 'attention-test',
-              role: 'operator',
-              mustChangePassword: false,
-            },
-          },
-        }),
-      );
-      await page.route('**/api/time', (r) =>
-        r.fulfill({
-          json: {
-            unixMs: Date.UTC(2026, 9, 28, 1),
-            source: 'time.cloudflare.com',
-            protocol: 'NTP',
-            sampleAgeMs: 0,
-            uncertaintyMs: 5,
-            stratum: 3,
-          },
-        }),
-      );
-      await page.route('**/api/drafts', (r) => {
-        if (r.request().method() === 'POST') {
-          workspace = r.request().postDataJSON().workspace;
-          version++;
-        }
-        return r.fulfill({ json: { workspace, version, updated_at: '2026-10-28T01:00:00Z' } });
-      });
+      await mockUser(page, testUser('attention-test'));
+      await mockTime(page, Date.UTC(2026, 9, 28, 1));
+      await mockDrafts(page, { version: 1, workspace }, { updated_at: '2026-10-28T01:00:00Z' });
       await page.goto('/app');
       await page.locator(`[data-plant="${plant}"]`).click();
       for (const [mode, selection] of [
@@ -1231,39 +1139,17 @@ for (const plant of ['JRE', 'UNILAND'])
 
 // dashboard motion
 {
-  const owner = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'motion-test',
-    role: 'operator',
-    mustChangePassword: false,
-  };
+  const owner = testUser('motion-test');
   async function setup(page, { unixMs = Date.UTC(2026, 9, 29, 1, 7, 58) } = {}) {
     const state = {
       user: owner,
-      workspace: modernWorkspace({
-        version: 4,
-        drafts: { JRE: exampleDraft('JRE'), UNILAND: exampleDraft('UNILAND') },
-      }),
+      workspace: dailyWorkspace(exampleDraft('JRE'), exampleDraft('UNILAND')),
       version: 1,
       saves: 0,
     };
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({ json: { available: true, user: state.user } }),
-    );
-    await page.route('**/api/time', (r) =>
-      r.fulfill({
-        json: {
-          unixMs,
-          source: 'time.cloudflare.com',
-          protocol: 'NTP',
-          sampleAgeMs: 0,
-          uncertaintyMs: 5,
-          stratum: 3,
-        },
-      }),
-    );
+    const errors = pageErrors(page);
+    await mockUser(page, () => state.user);
+    await mockTime(page, unixMs);
     await page.route('**/api/drafts', async (r) => {
       if (r.request().method() === 'POST') {
         state.workspace = r.request().postDataJSON().workspace;
@@ -1479,10 +1365,7 @@ for (const plant of ['JRE', 'UNILAND'])
     const frame = await transforms();
     await page.waitForTimeout(100);
     expect(await transforms()).not.toBe(frame);
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    await hideTab(page);
     await expect(main.locator('..')).toHaveAttribute('data-rolling', 'false');
     await expect(main).toHaveCSS('opacity', '1');
     await page.evaluate(() => {
@@ -1659,26 +1542,14 @@ for (const plant of ['JRE', 'UNILAND'])
 
 // button effects
 {
-  const owner = {
-    id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-    username: 'button-test',
-    role: 'operator',
-    mustChangePassword: false,
-  };
-  const cell = (page) => page.locator('.meter-input').first();
+  const owner = testUser('button-test');
   async function setup(page, { animation = false } = {}) {
     await page.clock.install({ time: new Date('2026-10-29T00:00:00Z') });
     await page.clock.pauseAt(new Date('2026-10-29T00:00:01Z'));
     await page.emulateMedia({ reducedMotion: animation ? 'no-preference' : 'reduce' });
     const state = {
       user: owner,
-      workspace: modernWorkspace({
-        version: 4,
-        drafts: {
-          JRE: createDraft('JRE', '2026-10-26', '2026-10-27'),
-          UNILAND: createDraft('UNILAND'),
-        },
-      }),
+      workspace: dailyWorkspace(createDraft('JRE', '2026-10-26', '2026-10-27')),
       version: 1,
       writes: 0,
       checks: 0,
@@ -1689,12 +1560,8 @@ for (const plant of ['JRE', 'UNILAND'])
       hold: null,
     };
     state.workspace.drafts.JRE.rows[0].start[0] = '100';
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({ json: { available: true, user: state.user } }),
-    );
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
+    await mockUser(page, () => state.user);
+    await mockNoTime(page);
     await page.route('**/api/drafts', async (r) => {
       if (r.request().method() === 'POST') {
         state.workspace = r.request().postDataJSON().workspace;
@@ -1795,10 +1662,7 @@ for (const plant of ['JRE', 'UNILAND'])
     });
     await page.locator('#save-report').click();
     await expect.poll(() => state.checks).toBe(1);
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    await hideTab(page);
     await expect(page.locator('#save-report')).toHaveAttribute('data-save-motion', 'off');
     state.fail = true;
     release();
@@ -1825,9 +1689,7 @@ for (const plant of ['JRE', 'UNILAND'])
       }
       return r.fulfill({ json: { available: true, user: null } });
     });
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
+    await mockNoTime(page);
     await page.goto('/');
     await openSignIn(page);
     await expect(page.locator('#login-submit')).toHaveAttribute('type', 'submit');
@@ -1856,8 +1718,7 @@ for (const plant of ['JRE', 'UNILAND'])
   test('Specular follows the pointer, stops settled and covered frames, and releases its canvas on leaving Sign in', async ({
     page,
   }, info) => {
-    const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    const errors = pageErrors(page);
     await page.addInitScript(() => {
       window.__specularDraws = 0;
       const context = HTMLCanvasElement.prototype.getContext;
@@ -1873,10 +1734,8 @@ for (const plant of ['JRE', 'UNILAND'])
         return gl;
       };
     });
-    await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
+    await mockUser(page, null);
+    await mockNoTime(page);
     await page.goto('/');
     await openSignIn(page);
     await expect(page.locator('#login-submit canvas')).toHaveCount(1);
@@ -1914,10 +1773,7 @@ for (const plant of ['JRE', 'UNILAND'])
     page,
   }) => {
     const state = await setup(page);
-    let release;
-    const hold = new Promise((resolve) => {
-      release = resolve;
-    });
+    const { promise: hold, resolve: release } = Promise.withResolvers();
     let blocked = false;
     await page.route('**/api/drafts', async (r) => {
       if (r.request().method() !== 'POST') return r.fallback();
