@@ -1,6 +1,20 @@
 import { PLANT_SCHEMAS } from '../../schema.js';
 import { unilandInput, layout3Draft } from '../fixtures/uniland-input.mjs';
-import { test, expect, modernWorkspace, checkpointReply } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  mockDrafts,
+  pageErrors,
+  cell,
+  modernWorkspace,
+  periodWorkspace,
+  checkpointReply,
+  clipboardText,
+  importText,
+} from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 import { createWorkingHoursDraft, calculateDraft, createDraft } from '../../engine.js';
 import { emptyNightShifts } from '../../observations.js';
@@ -11,14 +25,7 @@ import { utilityPeriods } from '../fixtures/shift-utilities.mjs';
 import { reportPeriods } from '../fixtures/report-periods.mjs';
 import { excelWorkspace } from '../fixtures/excel-periods.mjs';
 
-const user = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'trial-user',
-  role: 'operator',
-  mustChangePassword: false,
-};
-const cell = (page, side = 'start') =>
-  page.locator(`.meter-input[data-row="0"][data-meter="0"][data-side="${side}"]`);
+const user = testUser('trial-user');
 const work = (plant) => ({
   ...createWorkingHoursDraft(plant, '2026-09-16'),
   rows: exampleDraft(plant).rows,
@@ -34,35 +41,13 @@ async function setup(page, { undated = false, legacyUniland = false, undatedNigh
     writes: 0,
     saved: [],
   };
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
-  await page.route('**/api/time', (r) =>
-    r.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 8, 16, 10),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 2,
-      },
-    }),
-  );
-  await page.route('**/api/drafts', (r) => {
-    if (r.request().method() === 'POST') {
-      const body = r.request().postDataJSON();
-      state.workspace = body.workspace;
-      state.version++;
-      state.writes++;
-    }
-    return r.fulfill({
-      json: {
-        ...state,
-        workspace: modernWorkspace(state.workspace),
-        updated_at: '2026-09-16T10:00:00Z',
-      },
-    });
+  const errors = pageErrors(page);
+  await mockUser(page, user);
+  await mockTime(page, Date.UTC(2026, 8, 16, 10));
+  await mockDrafts(page, state, {
+    onSave: () => state.writes++,
+    view: modernWorkspace,
+    updated_at: '2026-09-16T10:00:00Z',
   });
   await page.route('**/api/reports', (r) => {
     const body = r.request().postDataJSON();
@@ -96,10 +81,10 @@ test('NTP defaults and mode switching retain undated partial work readings', asy
   await expect(page.locator('#clock-status')).toHaveText('NTP synchronized');
   await page.locator('#reading-mode').selectOption('workingHours');
   await expect(page.locator('#work-date')).toHaveValue('');
-  await expect(cell(page, 'end')).toHaveValue('123.5');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.5');
   await page.locator('#reading-mode').selectOption('daily');
   await page.locator('#reading-mode').selectOption('workingHours');
-  await expect(cell(page, 'end')).toHaveValue('123.5');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.5');
   await page.keyboard.press('Control+s');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   expect(state.workspace.workingHours.JRE.startDate).toBe('');
@@ -122,8 +107,8 @@ test('work drafts reuse matching daily readings through plant/language switching
   await page.locator('#work-date').fill('2026-09-16');
   await page.locator('#work-copy-morning').click();
   await expect(cell(page)).toHaveValue('100000');
-  await expect(cell(page, 'end')).toHaveValue('');
-  await cell(page, 'end').fill('100125.25');
+  await expect(cell(page, 0, 'end')).toHaveValue('');
+  await cell(page, 0, 'end').fill('100125.25');
   await page.locator('#save-report').click();
   await expect(page.locator('#toast')).toContainText('saved and verified');
   expect(state.saved).toHaveLength(0);
@@ -134,10 +119,10 @@ test('work drafts reuse matching daily readings through plant/language switching
   await page.locator('#work-copy-morning').click();
   await expect(cell(page)).toHaveValue('1000');
   await page.locator('[data-plant="JRE"]').click();
-  await expect(cell(page, 'end')).toHaveValue('100125.25');
+  await expect(cell(page, 0, 'end')).toHaveValue('100125.25');
   for (const language of ['zh-CN', 'id', 'en']) {
     await page.locator('#language-select').selectOption(language);
-    await expect(cell(page, 'end')).toHaveValue('100125.25');
+    await expect(cell(page, 0, 'end')).toHaveValue('100125.25');
   }
   await page.locator('#work-period').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('working-hours.png'), fullPage: false });
@@ -149,7 +134,7 @@ test('work drafts reuse matching daily readings through plant/language switching
   await page.reload();
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   await page.locator('#reading-mode').selectOption('workingHours');
-  await expect(cell(page, 'end')).toHaveValue('100125.25');
+  await expect(cell(page, 0, 'end')).toHaveValue('100125.25');
   expect(errors).toEqual([]);
 });
 
@@ -175,10 +160,7 @@ test('work reports, timed raw imports, next-morning reuse and Undo keep date/tim
   await page.locator('#apply-import').click();
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expect(page.locator('#work-end-time')).toHaveValue('17:00');
-  await page.locator('#open-import').click();
-  await page.locator('#import-side').selectOption('end');
-  await page.locator('#import-text').fill(raw);
-  await page.locator('#apply-import').click();
+  await importText(page, raw);
   await expect(page.locator('#import-dialog')).toBeHidden();
   await page.locator('#save-report').click();
   await expect(page.locator('#toast')).toContainText('saved and verified');
@@ -188,22 +170,22 @@ test('work reports, timed raw imports, next-morning reuse and Undo keep date/tim
   expect(state.saved).toHaveLength(0);
   expect(state.workspace.workingHours.JRE.startDate).toBe(state.workspace.workingHours.JRE.endDate);
   await page.locator('#work-end-time').fill('17:15');
-  await expect(cell(page, 'end')).toHaveValue('');
+  await expect(cell(page, 0, 'end')).toHaveValue('');
   await page.locator('#undo-change').click();
-  await expect(cell(page, 'end')).toHaveValue('103000');
+  await expect(cell(page, 0, 'end')).toHaveValue('103000');
   await page.locator('#next-day').click();
   await expect(page.locator('#work-date')).toHaveValue('2026-09-17');
   await expect(cell(page)).toHaveValue('103000');
-  await expect(cell(page, 'end')).toHaveValue('');
+  await expect(cell(page, 0, 'end')).toHaveValue('');
   await page.locator('#undo-change').click();
-  await expect(cell(page, 'end')).toHaveValue('103000');
+  await expect(cell(page, 0, 'end')).toHaveValue('103000');
   expect(errors).toEqual([]);
 });
 
 test('legacy backup retains work data and workspace Undo restores both modes', async ({ page }) => {
   const { state, errors } = await setup(page);
   await page.locator('#reading-mode').selectOption('workingHours');
-  await cell(page, 'end').fill('123.5');
+  await cell(page, 0, 'end').fill('123.5');
   const legacy = {
     version: 4,
     drafts: { JRE: exampleDraft('JRE'), UNILAND: exampleDraft('UNILAND') },
@@ -214,12 +196,12 @@ test('legacy backup retains work data and workspace Undo restores both modes', a
   await page
     .locator('#draft-backup-file')
     .setInputFiles({ name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
-  await expect(cell(page, 'end')).toHaveValue('123.5');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.5');
   await page.locator('#reading-mode').selectOption('daily');
   await expect(cell(page)).toHaveValue('99999');
   await page.locator('#undo-change').click();
   await expect(page.locator('#reading-mode')).toHaveValue('workingHours');
-  await expect(cell(page, 'end')).toHaveValue('123.5');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.5');
   await page.locator('#reading-mode').selectOption('daily');
   await expect(cell(page)).toHaveValue('100000');
   expect(errors).toEqual([]);
@@ -367,7 +349,7 @@ test('Day and Night share readings, copy separately or together, retain overnigh
   const { state, errors } = await setup(page);
   await page.locator('#reading-mode').selectOption('workingHours');
   await page.locator('#load-example').click();
-  const evening = await cell(page, 'end').inputValue();
+  const evening = await cell(page, 0, 'end').inputValue();
   await expect(page.locator('#report-periods')).toHaveValue('after');
   await expect(page.locator('#copy-report')).toBeEnabled();
   await page.locator('#reading-mode').selectOption('nightShift');
@@ -378,7 +360,7 @@ test('Day and Night share readings, copy separately or together, retain overnigh
   await expect(page.locator('#water-section')).toBeVisible();
   await cell(page).fill('103010');
   await page.locator('#reading-mode').selectOption('workingHours');
-  await expect(cell(page, 'end')).toHaveValue('103010');
+  await expect(cell(page, 0, 'end')).toHaveValue('103010');
   await page.locator('#reading-mode').selectOption('nightShift');
   // Fill only the unknown next-morning column through the actual text import path.
   await page.locator('#open-import').click();
@@ -400,7 +382,7 @@ test('Day and Night share readings, copy separately or together, retain overnigh
   await page.locator('#apply-import').click();
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expect(page.locator('#work-date')).toHaveValue('2026-09-16');
-  await expect(cell(page, 'end')).toHaveValue('103100');
+  await expect(cell(page, 0, 'end')).toHaveValue('103100');
   for (const [selection, label] of [
     ['daily', '24 HOURS'],
     ['dailyAfter', 'AFTER PRODUCTION:'],
@@ -426,16 +408,16 @@ test('Day and Night share readings, copy separately or together, retain overnigh
   await expect(cell(page)).toHaveValue('');
   await page.locator('#reading-mode').selectOption('workingHours');
   await expect(cell(page)).toHaveValue('103100');
-  await expect(cell(page, 'end')).toHaveValue('');
+  await expect(cell(page, 0, 'end')).toHaveValue('');
   await page.locator('#undo-change').click();
   await expect(page.locator('#reading-mode')).toHaveValue('nightShift');
-  await expect(cell(page, 'end')).toHaveValue('103100');
+  await expect(cell(page, 0, 'end')).toHaveValue('103100');
   await page.keyboard.press('Control+s');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   await page.reload();
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   await page.locator('#reading-mode').selectOption('nightShift');
-  await expect(cell(page, 'end')).toHaveValue('103100');
+  await expect(cell(page, 0, 'end')).toHaveValue('103100');
   const before = await page.locator('#report-preview').inputValue();
   for (const lang of ['zh-CN', 'id', 'en']) {
     await page.locator('#language-select').selectOption(lang);
@@ -463,7 +445,7 @@ test('legacy backup cannot overwrite a conflicting shared evening; Night templat
     .locator('#draft-backup-file')
     .setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
   await expect(page.locator('#toast')).toContainText('backup');
-  await expect(cell(page, 'end')).toHaveValue('103000');
+  await expect(cell(page, 0, 'end')).toHaveValue('103000');
   await page.locator('#reading-mode').selectOption('nightShift');
   await expect(cell(page)).toHaveValue('103000');
   await page.locator('[data-open-raw-template]').last().click();
@@ -479,9 +461,9 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
   await expect(page.locator('#clock-status')).toHaveText('NTP synchronized');
   await page.locator('#reading-mode').selectOption('nightShift');
   await expect(page.locator('#work-date')).toHaveValue('');
-  await expect(cell(page, 'end')).toHaveValue('123.');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.');
   await page.locator('#work-date').fill('2026-09-16');
-  await expect(cell(page, 'end')).toHaveValue('123.');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.');
   // The source reading stays visible while the dated destination loads.
   await expect(page.locator('.entry-column')).not.toHaveAttribute('inert', '');
   await page.keyboard.press('Control+s');
@@ -490,7 +472,7 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
   await page.reload();
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
   await page.locator('#reading-mode').selectOption('nightShift');
-  await expect(cell(page, 'end')).toHaveValue('123.');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.');
   await page.locator('[data-plant="UNILAND"]').click();
   await expect(page.locator('#reading-mode')).toHaveValue('nightShift');
   await expect(page.locator('.meter-input')).toHaveCount(96);
@@ -504,57 +486,13 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
       u = utilityPeriods('UNILAND');
     const state = {
       version: 1,
-      workspace: {
-        version: 4,
-        drafts: { JRE: j[0], UNILAND: u[0] },
-        workingHours: { JRE: j[1], UNILAND: u[1] },
-        nightShifts: { JRE: j[2], UNILAND: u[2] },
-      },
+      workspace: periodWorkspace(j, u),
       saved: [],
     };
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(m.text());
-    });
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'shift-utility-test',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
-    );
-    await page.route('**/api/time', (r) =>
-      r.fulfill({
-        json: {
-          unixMs: Date.UTC(2026, 8, 16, 10),
-          source: 'time.cloudflare.com',
-          protocol: 'NTP',
-          sampleAgeMs: 0,
-          uncertaintyMs: 5,
-          stratum: 2,
-        },
-      }),
-    );
-    await page.route('**/api/drafts', (r) => {
-      if (r.request().method() === 'POST') {
-        state.workspace = r.request().postDataJSON().workspace;
-        state.version++;
-      }
-      return r.fulfill({
-        json: {
-          workspace: modernWorkspace(state.workspace),
-          version: state.version,
-          updated_at: '2026-09-16T10:00:00Z',
-        },
-      });
-    });
+    const errors = pageErrors(page, { console: true });
+    await mockUser(page, testUser('shift-utility-test'));
+    await mockTime(page, Date.UTC(2026, 8, 16, 10));
+    await mockDrafts(page, state, { view: modernWorkspace, updated_at: '2026-09-16T10:00:00Z' });
     await page.route('**/api/reports', (r) => {
       state.saved.push(r.request().postDataJSON());
       return checkpointReply(
@@ -611,13 +549,7 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
           await expect(gas(page, 'R32', 'start', true)).toHaveValue('33.75');
         }
         await page.locator('#copy-report').click();
-        await expect
-          .poll(() =>
-            page.evaluate(async () =>
-              (await navigator.clipboard.readText()).replace(/\r\n/g, '\n'),
-            ),
-          )
-          .toBe(text);
+        await expect.poll(() => clipboardText(page)).toBe(text);
         await page.locator('#save-report').click();
         await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
         await expect(page.locator('#toast')).toContainText('saved and verified');
@@ -694,10 +626,6 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
 
 // report options
 {
-  const cell = (page, side = 'start', row = 0, meter = 0) =>
-    page.locator(
-      '.meter-input[data-row="' + row + '"][data-meter="' + meter + '"][data-side="' + side + '"]',
-    );
   async function setup(
     page,
     { incomplete = false, conflict = false, missingDailyWater = false } = {},
@@ -716,56 +644,14 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
     if (conflict) j[0].rows[0].start[0] = '999';
     if (missingDailyWater) j[0].water.end = '';
     const state = {
-      workspace: {
-        version: 4,
-        drafts: { JRE: j[0], UNILAND: u[0] },
-        workingHours: { JRE: j[1], UNILAND: u[1] },
-        nightShifts: { JRE: j[2], UNILAND: u[2] },
-      },
+      workspace: periodWorkspace(j, u),
       version: 1,
       saved: [],
     };
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/time', (r) =>
-      r.fulfill({
-        json: {
-          unixMs: Date.UTC(2026, 8, 16, 10),
-          source: 'time.cloudflare.com',
-          protocol: 'NTP',
-          stratum: 2,
-          sampleAgeMs: 0,
-          uncertaintyMs: 5,
-        },
-      }),
-    );
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'report-options-test',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
-    );
-    await page.route('**/api/drafts', (r) => {
-      if (r.request().method() === 'POST') {
-        const body = r.request().postDataJSON();
-        state.workspace = body.workspace;
-        state.version++;
-      }
-      return r.fulfill({
-        json: {
-          workspace: modernWorkspace(state.workspace),
-          version: state.version,
-          updated_at: '2026-09-16T10:00:00Z',
-        },
-      });
-    });
+    const errors = pageErrors(page);
+    await mockTime(page, Date.UTC(2026, 8, 16, 10));
+    await mockUser(page, testUser('report-options-test'));
+    await mockDrafts(page, state, { view: modernWorkspace, updated_at: '2026-09-16T10:00:00Z' });
     await page.route('**/api/reports', (r) => {
       const body = r.request().postDataJSON();
       state.saved.push(body);
@@ -810,13 +696,7 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
           await expect(page.locator('#report-periods')).toHaveValue(selection);
         }
         await page.locator('#copy-report').click();
-        await expect
-          .poll(() =>
-            page.evaluate(async () =>
-              (await navigator.clipboard.readText()).replace(/\r\n/g, '\n'),
-            ),
-          )
-          .toBe(text);
+        await expect.poll(() => clipboardText(page)).toBe(text);
       }
     }
     await page.locator('#report-periods').selectOption('all');
@@ -826,11 +706,7 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
     expect(all).toContain('B) UNILAND');
     expect(all.split('NIGHT SHIFT:')).toHaveLength(3);
     await page.locator('#copy-combined').click();
-    await expect
-      .poll(() =>
-        page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n')),
-      )
-      .toBe(all);
+    await expect.poll(() => clipboardText(page)).toBe(all);
     await page
       .locator('.report-options')
       .screenshot({ path: info.outputPath('five-report-options.png') });
@@ -856,11 +732,7 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
       expect(raw).toMatch(/1\. Total: 1004/);
       expect(raw).not.toMatch(/Water:|T1 consumption|AFTER PRODUCTION/);
       await page.locator('#copy-raw-export').click();
-      await expect
-        .poll(() =>
-          page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n')),
-        )
-        .toBe(raw);
+      await expect.poll(() => clipboardText(page)).toBe(raw);
       await page.locator('#raw-export-side').selectOption('start');
       await expect(page.locator('#copy-raw-export')).toBeDisabled();
       await page.locator('#raw-export-dialog [data-i18n="close"]').click();
@@ -882,22 +754,22 @@ test('an undated partial Night reading survives NTP defaults, first date assignm
     await gas.locator('[data-gas-temperature="start"]').fill('33.5');
     await gas.locator('[data-gas-point="end"]').fill('990');
     await gas.locator('[data-gas-temperature="end"]').fill('33.5');
-    await cell(page, 'start', 1).fill('1001');
+    await cell(page, 1).fill('1001');
     await gas.locator('[data-gas-point="start"]').fill('995');
     await page.locator('#reading-mode').selectOption('workingHours');
-    await expect(cell(page, 'start', 1)).toHaveValue('1001');
+    await expect(cell(page, 1)).toHaveValue('1001');
     await expect(cell(page)).toHaveValue('1000');
     await expect(page.locator('#shared-reading-note')).toBeVisible();
     await cell(page).fill('1002');
     await expect(page.locator('#shared-reading-note')).toBeHidden();
     await expect(page.locator('#copy-report')).toBeEnabled();
-    await cell(page, 'end').fill('1006');
+    await cell(page, 0, 'end').fill('1006');
     await page.locator('#reading-mode').selectOption('nightShift');
     await expect(cell(page)).toHaveValue('1006');
-    await cell(page, 'end').fill('1013');
+    await cell(page, 0, 'end').fill('1013');
     await page.locator('#reading-mode').selectOption('daily');
     await expect(cell(page)).toHaveValue('1002');
-    await expect(cell(page, 'end')).toHaveValue('1013');
+    await expect(cell(page, 0, 'end')).toHaveValue('1013');
     await page.keyboard.press('Control+s');
     await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
     expect(state.workspace.drafts.JRE.water).toEqual({ start: '100', end: '102' });
@@ -999,19 +871,7 @@ test.describe('date entry', () => {
         }
       }
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'date-test',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
-    );
+    await mockUser(page, testUser('date-test'));
     await page.route('**/api/time', async (r) => {
       if (!deferTime) return r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } });
       if (!timeReleased)
