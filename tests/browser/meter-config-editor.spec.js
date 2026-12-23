@@ -39,8 +39,7 @@ test.beforeEach(async ({ page, baseURL }, info) => {
     route.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">
-      <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css">
-      <link rel="stylesheet" href="/step-up-confirm.css"></head><body><main id="application-surface">
+      <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css"></head><body><main id="application-surface">
       <button id="edit">Edit configuration</button></main></body></html>`,
     }),
   );
@@ -48,8 +47,6 @@ test.beforeEach(async ({ page, baseURL }, info) => {
     'ui/meter-config-editor.js',
     'i18n/meter-config.js',
     'meter-config-editor.css',
-    'meter-config.js',
-    'meter-config.js',
     'meter-config.js',
   ]) {
     await page.route(new URL(file, baseURL).href, (route) =>

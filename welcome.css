@@ -1,3 +1,260 @@
+/* Sign-in only. Authenticated reporting styles remain in style.css. */
+body.login-page {
+  background: #f1f5f8;
+  color: #131d25;
+}
+.login-page #application-surface {
+  min-height: 100svh;
+  background:
+    radial-gradient(ellipse at 20% 25%, #cde8f57a, transparent 48%),
+    radial-gradient(ellipse at 85% 75%, #d8e4fa80, transparent 45%), #f3f6f8;
+}
+.login-page .site-header {
+  border: 0;
+  background: transparent;
+  padding: 22px clamp(24px, 4vw, 72px);
+}
+.login-page .language-control > span,
+.login-page .clock-block,
+.login-page .page-heading,
+.login-page .release-footer {
+  display: none;
+}
+.login-page .workspace {
+  max-width: 1600px;
+  min-height: calc(100svh - 100px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 460px);
+  align-items: center;
+  gap: clamp(40px, 7vw, 128px);
+  margin: 0 auto;
+  padding: 44px clamp(24px, 4vw, 72px) 72px;
+}
+.login-page .workspace:has(#signin-greeting[hidden]) {
+  grid-template-columns: minmax(0, 460px);
+  justify-content: center;
+}
+.signin-greeting {
+  min-width: 0;
+  padding: 24px 0 40px;
+}
+.signin-greeting-eyebrow {
+  margin-bottom: clamp(32px, 4vw, 64px);
+  color: #5c707c;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+}
+#signin-greeting-label {
+  font-family: var(--font-display);
+  font-size: clamp(42px, 4.8vw, 78px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: #0015ff;
+}
+.signin-greeting-line {
+  display: block;
+}
+.signin-greeting-line + .signin-greeting-line {
+  margin-top: 0.12em;
+}
+.signin-greeting-line:last-child {
+  margin-top: 0.65em;
+  max-width: 18ch;
+  font-size: 0.62em;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+.signin-reveal-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+.signin-reveal-cut {
+  display: inline-block;
+  overflow: clip;
+  vertical-align: bottom;
+  padding-block: 0.12em;
+  margin-block: -0.12em;
+}
+.signin-reveal-character {
+  display: inline-block;
+}
+.signin-greeting-line [data-emoji] {
+  letter-spacing: 0;
+  padding-inline: 0.04em;
+}
+.login-page .account-card {
+  width: 100%;
+  margin-bottom: 0;
+  padding: 38px 40px 32px;
+  border: 1px solid #ffffffd9;
+  border-radius: 30px;
+  background: #ffffffa8;
+  backdrop-filter: blur(24px) saturate(1.25);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 22px 72px -28px #405c7c42,
+    0 2px 10px #16394b08;
+}
+.login-page .account-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+.login-page #account-label {
+  font-size: 30px;
+  letter-spacing: -1px;
+  color: #15232b;
+  font-weight: 600;
+}
+.login-page #account-hint {
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: 8px;
+  color: #526978;
+}
+.login-page .account-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  margin-top: 28px;
+}
+.login-page .account-form label {
+  font-size: 13px;
+  color: #293f4b;
+}
+.login-page .account-form input {
+  min-height: 54px;
+  padding: 13px 16px;
+  border: 1px solid #d3e0e9;
+  border-radius: 14px;
+  background: #ffffffa8;
+  color: #111c24;
+  transition:
+    border-color 180ms,
+    box-shadow 180ms;
+}
+.login-page .account-form input:focus,
+#meter-config-confirm input:focus {
+  border-color: #2695bd;
+  box-shadow: 0 0 0 4px #2695bd17;
+  background: #fff;
+}
+.login-page .account-form button {
+  position: relative;
+  min-height: 54px;
+  width: 100%;
+  border: 1px solid #1c4454;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #254858, #142c39);
+  box-shadow:
+    inset 0 1px 0 #ffffff21,
+    0 8px 20px -12px #16485f66;
+  color: white;
+  transition:
+    background 180ms,
+    box-shadow 180ms;
+}
+.login-page .account-form button:hover:not(:disabled) {
+  background: #244b5e;
+  box-shadow: 0 9px 24px -12px #16485f80;
+}
+.login-page .account-form button:disabled {
+  opacity: 0.6;
+}
+.login-page #login-raw-template {
+  display: block;
+  width: 100%;
+  margin-top: 26px;
+  padding: 20px 0 0;
+  border-top: 1px solid #cddde680;
+  border-radius: 0;
+  color: #496978;
+  font-size: 12px;
+  text-align: center;
+}
+.login-page #account-status:empty {
+  display: none;
+}
+.login-page #account-status {
+  margin-top: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.login-page #retry-account {
+  margin-top: 8px;
+}
+@media (max-width: 900px) {
+  .login-page .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+    max-width: 600px;
+    align-content: center;
+    padding-top: 24px;
+  }
+  .signin-greeting {
+    padding: 0;
+  }
+  .signin-greeting-eyebrow {
+    display: none;
+  }
+  #signin-greeting-label {
+    font-size: clamp(32px, 6vw, 48px);
+  }
+  .signin-greeting-line:last-child {
+    margin-top: 0.35em;
+    max-width: none;
+  }
+}
+@media (max-width: 560px) {
+  .login-page .site-header {
+    padding: 16px 22px;
+  }
+  .login-page .workspace {
+    padding: 24px 20px 40px;
+    min-height: calc(100svh - 78px);
+  }
+  .login-page .account-card {
+    padding: 28px 24px;
+    border-radius: 26px;
+  }
+  .login-page #account-label {
+    font-size: 28px;
+  }
+  .login-page .account-form {
+    margin-top: 24px;
+  }
+}
+@media (max-height: 520px) and (min-width: 720px) {
+  .login-page .workspace {
+    max-width: 1400px;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    align-items: start;
+    gap: 28px;
+  }
+  .signin-greeting {
+    padding-top: 36px;
+  }
+}
+@media (forced-colors: active) {
+  #signin-greeting-label {
+    color: CanvasText;
+  }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .login-page .account-card {
+    background: #fff;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-page .account-form * {
+    transition: none;
+  }
+}
+
 /* Fullscreen signed-out surface. Workspace and reporting styles are unchanged. */
 .energy-welcome {
   min-height: 100svh;

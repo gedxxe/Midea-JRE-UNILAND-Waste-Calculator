@@ -3,7 +3,7 @@ import { catalog } from '../i18n/catalog.js';
 import { createLazyGlassSurface } from './dialog-motion.js';
 import { node } from './dom.js';
 
-// React Bits Lattice Loader orbit pattern; see signin-effects.css and third-party notices.
+// React Bits Lattice Loader orbit pattern; see effects.css and third-party notices.
 export function createSignInTransition({ moving }) {
   const overlay = document.getElementById('signin-transition');
   const lattice = overlay?.querySelector('.lattice-loader');
