@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildBuiltinMeterConfig,
-  getMeterConfig,
   publicMeterConfigProjection,
   validateMeterConfig,
   canonicalMeterConfig,
@@ -45,7 +44,7 @@ import { assertMeterConfigEditor, isMeterConfigEditor, username } from '../serve
 import { HttpError } from '../server/http.js';
 
 const nowWIB = '2026-12-06T12:00+07:00';
-const base = getMeterConfig('JRE', 0);
+const base = createMeterConfigResolver().get('JRE', 0);
 const uuid = (ordinal) => `00000000-0000-4000-8000-${String(ordinal).padStart(12, '0')}`;
 const createMeter = (ordinal, label = `Meter ${ordinal}`) => ({
   id: 'meter:' + uuid(ordinal),
@@ -200,6 +199,32 @@ test('A4 Excel allows moving special sources and separators, adding blanks, and 
   assert.equal(result.document.excel.columns[0].ref, moved.ref);
   assert.ok(result.diff.excel.some(({ column, to }) => column === 'AW' && to.kind === 'separator'));
   assert.ok(result.diff.excel.some(({ column, to }) => column === 'BA' && to.kind === 'blank'));
+});
+
+test('a removed or repeated special Excel column warns and does not block publishing', () => {
+  const special = ({ warnings }) =>
+    warnings.filter(({ code }) => /^EXCEL_(SPECIAL|TARGET)/.test(code));
+  const removed = scenario();
+  const at = columns(removed).findIndex(({ kind }) => kind === 'water');
+  const water = columns(removed)[at];
+  columns(removed)[at] = { column: water.column, kind: 'blank' };
+  const first = validateMeterConfig(removed, { nowWIB });
+  assert.deepEqual(first.issues, []);
+  assert.deepEqual(
+    special(first).map(({ code, id }) => [code, id]),
+    [['EXCEL_SPECIAL_REMOVED', water.ref]],
+  );
+
+  const repeated = scenario();
+  const blank = columns(repeated).at(-2);
+  const source = columns(repeated).find(({ kind }) => kind === 'water');
+  columns(repeated)[columns(repeated).length - 2] = { ...source, column: blank.column };
+  const second = validateMeterConfig(repeated, { nowWIB });
+  assert.deepEqual(second.issues, []);
+  assert.ok(special(second).some(({ code }) => code === 'EXCEL_TARGET_REPEATED'));
+
+  // An unchanged mapping gives neither warning.
+  assert.deepEqual(special(validateMeterConfig(scenario(), { nowWIB })), []);
 });
 
 test('validator warns on backdates, affected factors and deliberate repeat targets', () => {
@@ -536,7 +561,7 @@ test('resolver is inclusive at the WIB start boundary, accepts equivalent UTC, a
 });
 
 test('JRE worked example preserves archived values, source issues, and the two original deductions', () => {
-  const source = getMeterConfig('JRE', 0);
+  const source = createMeterConfigResolver().get('JRE', 0);
   const input = createDraft('JRE', '2026-12-06', '2026-12-07');
   input.rows[2].start = ['410,00', '19', '-'];
   input.importIssues = [
@@ -585,7 +610,7 @@ test('JRE worked example preserves archived values, source issues, and the two o
 });
 
 test('UNILAND worked example decodes layout 3, keeps Trafo and Dryer observations, and removes Dryer from Excel', () => {
-  const source = getMeterConfig('UNILAND', 0);
+  const source = createMeterConfigResolver().get('UNILAND', 0);
   const draft = createDraft('UNILAND', '2026-12-06', '2026-12-07');
   const originalIndex = source.document.rows.findIndex(({ id }) => id === 'UNILAND:r3');
   draft.rows[originalIndex].start = ['11,0050'];
@@ -617,7 +642,7 @@ test('UNILAND worked example decodes layout 3, keeps Trafo and Dryer observation
 });
 
 test('remapping legacy layout, simple reorder and addition leaves original readings and other draft fields intact', () => {
-  const source = getMeterConfig('JRE', 0);
+  const source = createMeterConfigResolver().get('JRE', 0);
   const old = legacyDraft();
   const migrated = migrateMeterLayout(old);
   const normalized = remapMeterDraft(old, source, source);
@@ -787,6 +812,52 @@ for (const factory of ['JRE', 'UNILAND']) {
     assert.ok(imported.success, JSON.stringify(imported.issues));
     assert.equal(imported.meterConfigSource, 0);
     assert.equal(imported.suppliedMeters[hidden][0], false);
+  });
+
+  test(`${factory} draft moved before the start of its version follows version 0 by meter id`, () => {
+    const { config, resolver, archivedId, renamedId, addedId } = positiveMeterConfig(factory);
+    const builtin = resolver.get(factory, 0);
+    const draft = createDraft(factory, date, endDate, config);
+    // One value for each meter, so a reading at a wrong meter is visible.
+    const values = new Map();
+    config.document.rows.forEach((row, ri) =>
+      row.meters.forEach((meter, mi) => {
+        const value = [`${ri + 1}${mi},50`, `${ri + 2}${mi}.250`];
+        values.set(meter.id, value);
+        [draft.rows[ri].start[mi], draft.rows[ri].end[mi]] = value;
+      }),
+    );
+    const position = (source, id) => source.document.rows.findIndex((row) => row.id === id);
+    assert.notEqual(position(config, renamedId), position(builtin, renamedId));
+    assert.equal(position(builtin, addedId), -1);
+    assert.equal(builtin.document.rows[position(builtin, archivedId)].archived, false);
+
+    for (const startDate of ['2026-12-04', '', 'not a date']) {
+      const input = { ...structuredClone(draft), startDate };
+      const prior = structuredClone(input);
+      const moved = prepareMeterDraftEdit(input, resolver);
+      assert.deepEqual(input, prior);
+      assert.equal(moved.changed, true);
+      assert.equal(moved.target.version, 0);
+      assert.ok(!Object.hasOwn(moved.draft, 'meterConfigVersion'));
+      assert.equal(moved.draft.rows.length, builtin.document.rows.length);
+      builtin.document.rows.forEach((row, ri) =>
+        row.meters.forEach((meter, mi) =>
+          assert.deepEqual(
+            [moved.draft.rows[ri].start[mi], moved.draft.rows[ri].end[mi]],
+            values.get(meter.id),
+            meter.id,
+          ),
+        ),
+      );
+      assert.equal(prepareMeterDraftEdit(moved.draft, resolver).changed, false);
+    }
+    assert.equal(prepareMeterDraftEdit(draft, resolver).changed, false);
+    for (const startDate of [date, '2026-12-04', ''])
+      assert.throws(
+        () => prepareMeterDraftEdit({ ...draft, startDate, meterConfigVersion: 9 }, resolver),
+        RangeError,
+      );
   });
 }
 

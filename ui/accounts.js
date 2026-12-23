@@ -8,7 +8,7 @@ import { cancelMeterConfigConfirmation } from './step-up-confirm.js';
 
 // React Bits FuseButton rim adapted to immediate, read-only save verification.
 // David Haz, MIT + Commons Clause: asset/licenses/react-bits.txt.
-export function createSaveFuse(button, { context, commit }) {
+function createSaveFuse(button, { context, commit }) {
   const face = document.createElement('span');
   face.className = 'fuse-face fuse-idle';
   face.append(...button.childNodes);

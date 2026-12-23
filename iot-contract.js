@@ -2,7 +2,7 @@ import { decimalText, scaledReading } from './numbers.js';
 
 // A device RTC that lost power can restart at 2000. Readings before this date are rejected
 // instead of being filed into a wrong slot; the firmware also refuses clocks before 2024.
-export const IOT_EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
+const IOT_EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
 
 export const IOT_SCHEDULE_WIB = [
   '06:00',
@@ -33,7 +33,7 @@ export const IOT_GAS_TREND_RETENTION_DAYS = 14;
 // so a late point is accepted for the whole retention period instead of 15 minutes.
 export const IOT_GAS_TREND_MAX_AGE_SECONDS = IOT_GAS_TREND_RETENTION_DAYS * 24 * 60 * 60;
 // The first fresh sample inside the first two minutes of a slot belongs to that slot.
-export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
+const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
 export const IOT_GAS_ROLLOVER_NM3 = '100000000';
 export const IOT_GAS_METRICS = {
   standard_volume_nm3: ['iotGasTotal', 'Nm³'],
@@ -42,7 +42,7 @@ export const IOT_GAS_METRICS = {
   pressure_kpa: ['iotGasPressure', 'kPa'],
   temperature_c: ['iotGasTemperature', '°C'],
 };
-export const IOT_GAS_ALARMS = ['pressure_low', 'pressure_high', 'flow_high', 'link_lost'];
+const IOT_GAS_ALARMS = ['pressure_low', 'pressure_high', 'flow_high', 'link_lost'];
 export const iotIdentifier = (value) =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 export const validIotName = (value) =>
@@ -182,23 +182,25 @@ export function iotNodeConfig(device, credential, endpoint) {
 }
 export const IOT_MAX_FUTURE_MS = 300000;
 
+function invalidEvent() {
+  throw Error('INVALID_IOT_EVENT');
+}
+
+function eventTime(value, now) {
+  if (typeof value !== 'string' || !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value))
+    return invalidEvent();
+  const ms = Date.parse(value);
+  if (
+    !Number.isFinite(ms) ||
+    new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
+    ms > now + IOT_MAX_FUTURE_MS ||
+    ms < IOT_EARLIEST_DEVICE_TIME
+  )
+    return invalidEvent();
+  return ms;
+}
+
 export function validateIotEvent(value, now = Date.now()) {
-  const invalid = () => {
-    throw Error('INVALID_IOT_EVENT');
-  };
-  const time = (text) => {
-    if (typeof text !== 'string' || !/^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(text))
-      return invalid();
-    const ms = Date.parse(text);
-    if (
-      !Number.isFinite(ms) ||
-      new Date(ms).toISOString() !== text.replace('Z', '.000Z') ||
-      ms > now + IOT_MAX_FUTURE_MS ||
-      ms < IOT_EARLIEST_DEVICE_TIME
-    )
-      return invalid();
-    return ms;
-  };
   const keys = [
     'schema_version',
     'event_id',
@@ -220,10 +222,10 @@ export function validateIotEvent(value, now = Date.now()) {
     value.quality !== 'valid' ||
     !['telemetry', 'checkpoint'].includes(value.event_type)
   )
-    return invalid();
+    return invalidEvent();
   for (const field of ['event_id', 'device_id', 'meter_id', 'meter_profile'])
-    if (!iotIdentifier(value[field])) return invalid();
-  const captured = time(value.captured_at);
+    if (!iotIdentifier(value[field])) return invalidEvent();
+  const captured = eventTime(value.captured_at, now);
   const readingKeys = ['active_energy_kwh', ...IOT_CURRENT_FIELDS];
   if (
     !value.readings ||
@@ -236,10 +238,10 @@ export function validateIotEvent(value, now = Date.now()) {
     (Object.hasOwn(value.readings, 'current_a') &&
       IOT_CURRENT_FIELDS.slice(1).some((key) => Object.hasOwn(value.readings, key)))
   )
-    return invalid();
+    return invalidEvent();
   if (value.event_type === 'checkpoint') {
-    const scheduled = time(value.scheduled_at),
-      started = time(value.started_at);
+    const scheduled = eventTime(value.scheduled_at, now),
+      started = eventTime(value.started_at, now);
     const wib = new Date(scheduled + 7 * 3600000).toISOString().slice(11, 19);
     if (
       !IOT_SCHEDULE_WIB.some((t) => t + ':00' === wib) ||
@@ -248,8 +250,9 @@ export function validateIotEvent(value, now = Date.now()) {
       captured - scheduled > 5000 ||
       captured - started > 2000
     )
-      return invalid();
-  } else if (value.scheduled_at !== undefined || value.started_at !== undefined) return invalid();
+      return invalidEvent();
+  } else if (value.scheduled_at !== undefined || value.started_at !== undefined)
+    return invalidEvent();
   // Fixed key ordering makes reordered JSON retries identical; raw decimal text stays exact.
   return Object.fromEntries(
     keys
@@ -265,24 +268,6 @@ export function validateIotEvent(value, now = Date.now()) {
           : value[k],
       ]),
   );
-}
-
-function invalidGasEvent() {
-  throw Error('INVALID_IOT_EVENT');
-}
-
-function gasEventTime(value, now) {
-  if (typeof value !== 'string' || !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value))
-    return invalidGasEvent();
-  const ms = Date.parse(value);
-  if (
-    !Number.isFinite(ms) ||
-    new Date(ms).toISOString() !== value.replace('Z', '.000Z') ||
-    ms > now + IOT_MAX_FUTURE_MS ||
-    ms < IOT_EARLIEST_DEVICE_TIME
-  )
-    return invalidGasEvent();
-  return ms;
 }
 
 function validGasReadings(readings) {
@@ -316,7 +301,7 @@ function orderedGasEvent(value, keys) {
   );
 }
 
-export function validateIotGasTrendEvent(value, now = Date.now()) {
+function validateIotGasTrendEvent(value, now = Date.now()) {
   const keys = [
     'schema_version',
     'device_id',
@@ -342,9 +327,9 @@ export function validateIotGasTrendEvent(value, now = Date.now()) {
     !validGasReadings(value.readings) ||
     !Object.hasOwn(value.readings, 'standard_flow_nm3h')
   )
-    return invalidGasEvent();
-  const scheduled = gasEventTime(value.scheduled_at, now);
-  const captured = gasEventTime(value.captured_at, now);
+    return invalidEvent();
+  const scheduled = eventTime(value.scheduled_at, now);
+  const captured = eventTime(value.captured_at, now);
   const eventId = 'gast_' + value.scheduled_at.slice(0, 16).replace(/[-:]/g, '') + 'Z';
   if (
     scheduled % (IOT_GAS_TREND_SECONDS * 1000) ||
@@ -352,7 +337,7 @@ export function validateIotGasTrendEvent(value, now = Date.now()) {
     captured < scheduled ||
     captured - scheduled > IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS * 1000
   )
-    return invalidGasEvent();
+    return invalidEvent();
   return orderedGasEvent(value, keys);
 }
 
@@ -381,19 +366,19 @@ export function validateIotGasEvent(value, now = Date.now()) {
     !isIotGasProfile(value.meter_profile) ||
     Object.keys(value).some((key) => !keys.includes(key))
   )
-    return invalidGasEvent();
-  const captured = gasEventTime(value.captured_at, now);
-  if (!validGasReadings(value.readings)) return invalidGasEvent();
+    return invalidEvent();
+  const captured = eventTime(value.captured_at, now);
+  if (!validGasReadings(value.readings)) return invalidEvent();
   if (live) {
     if (
       Object.hasOwn(value, 'alarms') &&
       (!Array.isArray(value.alarms) ||
         value.alarms.some((alarm) => !IOT_GAS_ALARMS.includes(alarm)))
     )
-      return invalidGasEvent();
+      return invalidEvent();
   } else {
-    const scheduled = gasEventTime(value.scheduled_at, now),
-      started = gasEventTime(value.started_at, now);
+    const scheduled = eventTime(value.scheduled_at, now),
+      started = eventTime(value.started_at, now);
     const eventId = 'gas_' + value.scheduled_at.slice(0, 13).replaceAll('-', '') + 'Z';
     if (
       scheduled % IOT_GAS_HOUR_MS ||
@@ -403,7 +388,7 @@ export function validateIotGasEvent(value, now = Date.now()) {
       captured - scheduled > 5000 ||
       captured - started > 2000
     )
-      return invalidGasEvent();
+      return invalidEvent();
   }
   return orderedGasEvent(value, keys);
 }

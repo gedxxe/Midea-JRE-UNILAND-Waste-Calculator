@@ -204,6 +204,7 @@ export function renderMonthlyTable({
   return root;
 }
 
+// Crosshair, tooltip and legend of one chart.
 export function attachGraphInteraction(frame, svg, config, records, onToggle) {
   const metrics = config.metricCatalog ?? graphMetrics(config.plant);
   const periods = records.filter((r) => !r.overlap && !r.superseded && !r.noValues && r.days > 0);

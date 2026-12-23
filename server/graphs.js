@@ -1,4 +1,4 @@
-import { endpoint, appOrigin, send, fail } from './http.js';
+import { endpoint, allowMethods, appOrigin, send, fail } from './http.js';
 import { getPool } from './db.js';
 import { requireUser, limit } from './auth.js';
 import { dayDiff, shiftDate } from '../numbers.js';
@@ -220,10 +220,7 @@ export function workingDailyRows(rows, plant, start, endDate, gasRows = [], cata
 export function graphsHandler(database = getPool, env = process.env) {
   return endpoint(async (req, res) => {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) fail(503, 'NOT_CONFIGURED');
-    if (req.method !== 'GET') {
-      res.setHeader('Allow', 'GET');
-      fail(405, 'METHOD_NOT_ALLOWED');
-    }
+    allowMethods(req, res, 'GET');
     const origin = appOrigin(env),
       db = database(),
       user = await requireUser(db, req, origin);

@@ -1,4 +1,4 @@
-// Reference mass tables only. No operational readings. See docs/gas.md.
+// Reference mass tables only. No operational readings. See docs/calculation.md.
 export const GAS_TABLE_VERSION = 'jre-2026-09-v1';
 export const R32_TEMPERATURES = [-20, -10, 0, 10, 20, 30, 40, 50];
 export const GAS_TABLES = {
@@ -980,7 +980,7 @@ export const GAS_TABLES = {
   ],
 };
 
-// UNILAND workbook mass columns, inspected 2026-10-09. See docs/gas.md.
+// UNILAND workbook mass columns, inspected 2026-10-09. See docs/calculation.md.
 export const UNILAND_GAS_TABLES = {
   LPG: [
     [1, 94.71],

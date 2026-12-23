@@ -39,7 +39,8 @@ test.beforeEach(async ({ page, baseURL }, info) => {
     route.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">
-      <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css"></head><body><main id="application-surface">
+      <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css">
+      <link rel="stylesheet" href="/panels.css"></head><body><main id="application-surface">
       <button id="edit">Edit configuration</button></main></body></html>`,
     }),
   );
@@ -416,6 +417,27 @@ test('Excel row actions still apply to their source when a pending letter is swa
   await activate(action('T2 (F)', 'Remove column'));
   await expect(letter('T1 (F)')).toHaveValue('F');
   await expect(dialog.getByRole('textbox', { name: /^Excel column for T2 / })).toHaveCount(0);
+});
+
+test('the review names a removed special Excel column and publishing stays possible', async ({
+  page,
+}) => {
+  await openBuiltin(page);
+  const dialog = editor(page);
+  await dialog.getByRole('button', { name: 'Excel column mapping' }).click();
+  await dialog
+    .locator('.mc-column')
+    .filter({ has: page.getByRole('textbox', { name: 'Excel column for T2 (F)' }) })
+    .getByRole('button', { name: 'Remove column' })
+    .click();
+  await dialog.getByLabel('Effective date').fill('2026-12-12');
+  await dialog.getByLabel('Effective time (WIB)').fill('08:00');
+  await dialog.getByLabel('Reason').fill('Synthetic column review');
+  await dialog.getByRole('button', { name: 'Review and submit' }).click();
+  const review = page.getByRole('dialog', { name: 'Review JRE meter changes' });
+  await expect(review).toContainText('The Excel row no longer contains: T2.');
+  await submitReview(review);
+  await expect(dialog).toContainText('Version 1 published.');
 });
 
 test('starts an Excel pointer drag after committing a pending letter', async ({ page }, info) => {

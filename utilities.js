@@ -8,6 +8,7 @@ import {
 import { observationTime } from './reading-period.js';
 import { meterConfigView } from './meter-config.js';
 
+// Water: cumulative m³.
 export function restoreWater(input) {
   if (input === undefined) return undefined;
   if (
@@ -40,6 +41,7 @@ export function nextWaterDay(input) {
   return { start: input.end, end: '' };
 }
 
+// T1 to T4: extra JRE electricity meters.
 export const ADDITIONAL_METERS = ['T1', 'T2', 'T3', 'T4'];
 export const emptyAdditionalReadings = () => ADDITIONAL_METERS.map(() => ({ start: '', end: '' }));
 
@@ -94,7 +96,8 @@ export function nextAdditionalReadings(input) {
   });
 }
 
-export const AIR_FLOW_FROM = '2026-11-12T08:00';
+// Air Compressor flow: cumulative Nm³, reported from this first baseline.
+const AIR_FLOW_FROM = '2026-11-12T08:00';
 export const COMPRESSOR_EQUIPMENT = Object.freeze([
   'New Air Compressor 1#',
   'New Air Compressor 2#',

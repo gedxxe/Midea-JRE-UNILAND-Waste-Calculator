@@ -37,7 +37,7 @@ These files use **MIT + Commons Clause License Condition v1.0**, not the reposit
 
 ## Lucide SVG icons
 
-The small inline icon set in ui/panel-icons.js is adapted from [Lucide](https://github.com/lucide-icons/lucide), pinned to be09619c1c1124ad09c19fc3e87ee3b939409bbd. Full upstream ISC and Feather-derived MIT notices are retained in [asset/licenses/lucide.txt](asset/licenses/lucide.txt) and distributed with public builds. No Lucide runtime package or remote icon/font service is used. Midea marks are separate and are not supplied by Lucide.
+The small inline icon set in ui/dom.js is adapted from [Lucide](https://github.com/lucide-icons/lucide), pinned to be09619c1c1124ad09c19fc3e87ee3b939409bbd. Full upstream ISC and Feather-derived MIT notices are retained in [asset/licenses/lucide.txt](asset/licenses/lucide.txt) and distributed with public builds. No Lucide runtime package or remote icon/font service is used. Midea marks are separate and are not supplied by Lucide.
 
 The N₂, O₂ and R32 formula marks are original SVG drawings in this repository, separate from the Lucide geometry.
 

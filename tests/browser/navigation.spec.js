@@ -1392,7 +1392,7 @@ test('direct HTTP routes serve the app while unknown paths, private files and un
     '/app/unknown',
     '/app/history/unknown',
     '/server/auth.js',
-    '/docs/navigation.md',
+    '/docs/interface.md',
     '/.env.local',
     '/api/unknown',
   ])

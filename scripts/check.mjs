@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { PUBLIC_FILES, RUNTIME_FILES } from './assets.mjs';
 import { readingMessages } from '../i18n/index.js';
@@ -27,10 +29,13 @@ async function sources(path = root) {
   }
   return files;
 }
-for (const file of await sources()) {
-  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
-  assert.equal(result.status, 0, `${file}\n${result.stderr}`);
+const run = promisify(execFile);
+const queue = await sources();
+async function checkSyntax() {
+  for (let file = queue.pop(); file; file = queue.pop())
+    await run(process.execPath, ['--check', file]);
 }
+await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, checkSyntax));
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
 const lock = JSON.parse(await readFile(resolve(root, 'package-lock.json'), 'utf8'));
 assert.match(pkg.version, /^0\.\d+\.\d+-alpha$/);
@@ -83,44 +88,7 @@ for (const file of PUBLIC_FILES) {
     }
   }
 }
-// Bound total allowlisted static bytes, including calibration tables and optional effects.
-// Keep historical footprint changes in CHANGELOG.md; review any increase to this limit.
-// Diagnostic meter controls/cards add translations and UI without a browser dependency.
-// On-demand meter controls add a bounded status channel and cooldown animation.
-// Reversible card management adds bounded forms and three-language labels.
-// Cumulative air flow, shared utility UI and import feedback add no browser dependency.
-// Adjacent import previews and recorded-daily graph notices reuse existing modules.
-// Two local OFL variable subsets replace the original 106 KB greeting face.
-// Gas cards add viewer polling, an hourly chart, and localized labels.
-// The standard-flow gauge adds a small pure scale module, dial markup and labels.
-// Gauge sweep, count-up and the navigation hover glide add a little presentation code.
-// Gas history adds a trend chart, range controls and an hourly table; the shared
-// contract module also carries the trend validator.
-// The resolved meter model, browser catalog and consumers measured 1,486,921 bytes total.
-// This includes the inherited equipment hover and localized step-up dialog.
-// The meter configuration editor adds 97,473 bytes (ui/meter-config-editor.js,
-// meter-config-editor.css, i18n/meter-config.js). It is imported only when the
-// power-engineer opens it, so other sessions never download it. Measured total 1,585,123.
-// v0.12.1 keeps the editor entry visible while the catalog loads and shows a notice with an
-// Apply button when a saved draft predates the version in force (measured 1,588,889).
-// v0.12.2 adopts the version in force automatically, gates the table while the catalog loads,
-// retries the catalog and times IoT freshness by server receipt.
-// v0.12.3 documents the wider trend window in the shared contract (measured 1,592,626).
-// v0.12.4 waits for the catalog in the signed-in template and graphs (measured 1,593,743).
-// v0.12.5 adds Delete permanently for removed IoT cards in three languages (measured 1,599,161).
-// v0.12.6 adds the re-downloadable firmware header in three languages (measured 1,603,317).
-// v0.12.7 adds the workspace shell: shell.css, page views and the tab bar (measured 1,625,570).
-// v0.12.8 adds Excel letter editing, including combining a pending edit with a pointer action.
-// v0.13.0 adds Gateway cards, pairing details and transport status in all three languages.
-// v0.13.0 sync diagnostics adds the admin card's counters and translated labels.
-// v0.13.1 keeps coincident gas endpoints independent (measured 1,654,126).
-// v0.13.3 allows 3,517 bytes for workspace-panels.css.
-// v0.13.4 adds 378 bytes to validate private provisioning endpoints in the shared IoT contract.
-// v0.13.5 adds chart statistics, gradient rendering and workspace styling, and merges
-// another device's edits field by field instead of raising a conflict, and explains a date
-// change a real conflict refuses; Clear also clears shared gas and Water (measured 1,674,524).
-// v0.13.6 replaces the guide illustrations with a spotlight tour of the real controls; the
-// guide loads on demand (measured 1,680,966).
-assert.ok(size < 1681000, `Static assets grew to ${size} bytes; review the footprint.`);
+// Limits everything the browser can download. Review what grew before raising it.
+assert.ok(size < 1671915, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

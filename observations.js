@@ -27,6 +27,7 @@ import {
 } from './gas.js';
 import { createWorkingHoursDraft, createNightShiftDraft } from './engine.js';
 
+// Electricity readings shared by exact factory, date and time.
 const identity = (value) =>
   scaledReading(value) === null ? value.trim() : scaledReading(value).toString();
 function coordinates(draft, lookup) {
@@ -193,6 +194,7 @@ export function columnEdits(draft, sides = ['start', 'end'], suppliedRows, looku
   );
 }
 
+// Gas, Water and flow readings shared the same way.
 export const UTILITY_LAYOUT = 1;
 export const hasUtilityData = (d) =>
   d.utilities.some((v) => v.value.trim() || v.note.trim()) ||
@@ -477,6 +479,7 @@ export function moveUtilityPeriod(target, previous, sources) {
   return target;
 }
 
+// After production and Night as a pair.
 const samePoint = (a, side, b, key) => {
   const stamp = sharedObservationStamp(a, side);
   return Boolean(stamp && stamp === sharedObservationStamp(b, key));
@@ -521,6 +524,7 @@ export function syncShiftReading(source, companion, lookup) {
       if (samePoint(next, side, source, key)) copyPoint(next, side, source, key, lookup);
   return moveUtilityPeriod(next, companion, [source, companion]);
 }
+// A time is part of an observation's identity. Never relabel a 17:00 reading as 08:00.
 export function changeShiftPair(day, night, kind, date, startTime, endTime, origin = [], lookup) {
   if (day.plantKey !== night.plantKey) throw Error('Shift factories must match.');
   const morning = kind === 'nightShift' ? day.startTime : startTime;

@@ -419,17 +419,7 @@ const backupControls = createBackupControls({
       }),
       lookupMeterConfig,
     );
-    undo = {
-      plant,
-      mode,
-      workspace: structuredClone({
-        drafts,
-        workingHours,
-        nightShifts,
-        reportLinks: accounts.getLinks(),
-        pendingPeriods: autosave?.workspace().pendingPeriods || [],
-      }),
-    };
+    rememberUndo();
     drafts = workspace.drafts;
     // Legacy backups predate this trial. Keep the current trial copy when absent.
     workingHours = workspace.workingHours || workingHours;
@@ -440,7 +430,6 @@ const backupControls = createBackupControls({
     rawExport.reset();
     importEditor.reset();
     $('import-dialog').close();
-    $('undo-change').hidden = false;
     mountPlant();
     changed();
   },
@@ -1047,15 +1036,7 @@ function renderResults() {
     done: report.completeRows,
     total: report.calculatedRows.length,
   });
-  const metricScope = JSON.stringify([
-    accountUser?.id,
-    plant,
-    mode,
-    current().startDate,
-    current().endDate,
-    current().startTime,
-    current().endTime,
-  ]);
+  const metricScope = currentDateContext();
   panelEffects.setText(
     $('main-total'),
     formatRowValue(
