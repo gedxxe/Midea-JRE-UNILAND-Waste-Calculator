@@ -115,7 +115,7 @@ The page works when browser storage is blocked, but then it cannot recover unsav
 
 Dates and times of the reports are WIB (UTC+7).
 
-Known limit: `clock.js` accepts only samples from `time.cloudflare.com` and `time.google.com`. With another server in `NTP_SERVERS`, `/api/time` answers correctly, but the page still shows "Device clock · NTP unavailable".
+`clock.js` accepts any server name of at most 253 characters, because `NTP_SERVERS` can name a server of the local network. It shows the name as text only.
 
 ## Analytics
 

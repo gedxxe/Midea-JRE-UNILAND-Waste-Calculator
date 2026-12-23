@@ -37,6 +37,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 Website:
 
 - The missing readings of October 2026 are not explained. Never call them solved.
+- Undo disappears after a date change that ran before the autosave; the value stays in the left period.
 - Archived meters keep their readings when a new configuration is adopted, but the page gives no hint of it.
 - Not examined: the configuration flag is switched off after a version was published.
 - Read now depends on the device clock. A tolerance on the server was tried in v0.12.2 and withdrawn; it needs a design by time of receipt.

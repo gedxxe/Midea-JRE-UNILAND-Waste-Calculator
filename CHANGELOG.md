@@ -2,6 +2,13 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.8-alpha - 2026-12-24
+
+- Fix the start date that stopped saving. When the date of an open period was changed to a day before a new equipment version applies, or was cleared, the page stayed in Review sync and nothing more was saved, also not for the other factory. The period now takes the equipment list of its own date.
+- A page that is still in Review sync for this reason: reload it, open the sync menu and press **Keep this draft** once.
+- The clock accepts the time server of the factory network. It no longer says "NTP unavailable" when that server works.
+- The equipment editor warns when gas, Water or another special Excel column is removed or used twice. Publishing stays possible.
+
 ## v0.13.7-alpha - 2026-12-24
 
 - Clean up the repository: fewer files, one place for each rule, shorter documents and new figures. Operators see no change. Calculations, API, stored data and interface texts are the same. No migration.
