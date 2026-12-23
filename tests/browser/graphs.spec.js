@@ -1,4 +1,13 @@
-import { test, expect } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockTime,
+  pageErrors,
+  announceAccountChange,
+  expectNoSidewaysScroll,
+} from './fixtures.js';
 import { readFile } from 'node:fs/promises';
 import { exampleDraft } from '../../examples.js';
 import { reportSnapshot } from '../../server/report-data.js';
@@ -8,12 +17,7 @@ import { graphRecords } from '../../graph-data.js';
 import { defaultGraphs } from '../../graph-schema.js';
 import { utilityPeriods } from '../fixtures/shift-utilities.mjs';
 
-const account = {
-  id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-  username: 'graph-operator',
-  role: 'operator',
-  mustChangePassword: false,
-};
+const account = testUser('graph-operator');
 function records(plant, revision = 1) {
   return graphRecords(
     [1, 2, 3, 5, 6].map((day, index) => {
@@ -38,24 +42,9 @@ async function setup(page, { pending = false, role = 'operator' } = {}) {
     revision = 1,
     release,
     started = false;
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
-  });
-  await page.route('**/api/time', (r) =>
-    r.fulfill({
-      json: {
-        unixMs: Date.UTC(2026, 8, 24, 1),
-        source: 'time.cloudflare.com',
-        protocol: 'NTP',
-        sampleAgeMs: 0,
-        uncertaintyMs: 5,
-        stratum: 2,
-      },
-    }),
-  );
-  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user } }));
+  const errors = pageErrors(page, { console: true });
+  await mockTime(page, Date.UTC(2026, 8, 24, 1));
+  await mockUser(page, () => user);
   await page.route('**/api/graphs?**', async (r) => {
     expect(r.request().headers()['x-meter-user']).toBe(user.id);
     const params = Object.fromEntries(new URL(r.request().url()).searchParams);
@@ -160,7 +149,7 @@ test('graphs use saved revisions, show one language and export white SVG and PNG
   await page.locator('#graph-end').fill('2026-09-30');
   await expect(first.locator('svg')).toContainText('2026-09-01 to 2026-09-30');
   await first.screenshot({ path: info.outputPath('graph-card.png') });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expectNoSidewaysScroll(page);
   await page.locator('[data-close-dialog="graphs-dialog"]').click();
   for (const language of ['zh-CN', 'id', 'en']) {
     await page.locator('#language-select').selectOption(language);
@@ -213,11 +202,7 @@ test('account changes invalidate pending graphs and isolate saved layouts', asyn
   await page.locator('#open-graphs').click();
   await expect.poll(state.started).toBe(true);
   state.changeUser();
-  await page.evaluate(() =>
-    window.dispatchEvent(
-      new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
-    ),
-  );
+  await announceAccountChange(page);
   await expect(page.locator('#account-name')).toHaveText('other-operator');
   await expect(page.locator('#graphs-dialog')).not.toBeVisible();
   state.release();
@@ -409,7 +394,7 @@ test('all period labels survive monthly exports and manual Y limits change only 
   await first.locator('.graph-settings > summary').click();
   await first.screenshot({ path: info.outputPath('all-periods-card.png') });
   await expect(page.locator('#graphs-dialog')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expectNoSidewaysScroll(page);
   await expect(page).toHaveURL(/\/app\/monitoring$/);
   await page.reload();
   await expect(page.locator('#graphs-dialog')).toBeVisible();
@@ -788,11 +773,7 @@ test('monthly view drops delayed data on account changes and keeps period filter
   await page.locator('#graph-view-table').click();
   await expect.poll(state.started).toBe(true);
   state.changeUser();
-  await page.evaluate(() =>
-    window.dispatchEvent(
-      new StorageEvent('storage', { key: 'midea_account_changed', newValue: 'changed' }),
-    ),
-  );
+  await announceAccountChange(page);
   await expect(page.locator('#account-name')).toHaveText('other-operator');
   state.release();
   await expect(page.locator('#graphs-dialog')).not.toBeVisible();
