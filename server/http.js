@@ -63,6 +63,16 @@ export async function readBody(req, max = 65536, limitForBody) {
   }
   return body;
 }
+// Device handlers read the body before their transaction, so that a stalled upload holds no
+// connection or row lock. They report a body error only after the key check and the budget.
+export async function receiveBody(req, max, limitForBody) {
+  try {
+    return { body: await readBody(req, max, limitForBody) };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return { error };
+  }
+}
 export function send(res, status, body) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');

@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { endpoint, allowMethods, appOrigin, readBody, send, fail, HttpError } from './http.js';
+import {
+  endpoint,
+  allowMethods,
+  appOrigin,
+  readBody,
+  receiveBody,
+  send,
+  fail,
+  HttpError,
+} from './http.js';
 import { getPool, transaction } from './db.js';
 import {
   requireUser,
@@ -129,6 +138,7 @@ export function iotIngestHandler(database = getPool, env = process.env) {
       fail(401, 'DEVICE_UNAUTHORIZED');
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || ''))
       fail(415, 'INVALID_CONTENT_TYPE');
+    const received = await receiveBody(req, 16384);
     const db = database();
     const result = await transaction(db, async (client) => {
       const device = (
@@ -148,14 +158,8 @@ export function iotIngestHandler(database = getPool, env = process.env) {
       if (budget.hits > 120) return { status: 429, error: 'RATE_LIMITED' };
       if (isIotGasProfile(device.meter_profile) && !gasEnabled(env))
         return { status: 503, error: 'IOT_GAS_NOT_READY' };
-      let value;
-      try {
-        value = await readBody(req, 16384);
-      } catch (error) {
-        if (!(error instanceof HttpError)) throw error;
-        return { status: error.status, error: error.code };
-      }
-      return acceptIotEvent(client, device, value, env, {
+      if (received.error) return { status: received.error.status, error: received.error.code };
+      return acceptIotEvent(client, device, received.body, env, {
         wifiTracking: await gatewayReady(client, env),
       });
     });
