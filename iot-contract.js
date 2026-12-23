@@ -2,7 +2,7 @@ import { decimalText, scaledReading } from './numbers.js';
 
 // A device RTC that lost power can restart at 2000. Readings before this date are rejected
 // instead of being filed into a wrong slot; the firmware also refuses clocks before 2024.
-export const IOT_EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
+const IOT_EARLIEST_DEVICE_TIME = Date.UTC(2024, 0, 1);
 
 export const IOT_SCHEDULE_WIB = [
   '06:00',
@@ -33,7 +33,7 @@ export const IOT_GAS_TREND_RETENTION_DAYS = 14;
 // so a late point is accepted for the whole retention period instead of 15 minutes.
 export const IOT_GAS_TREND_MAX_AGE_SECONDS = IOT_GAS_TREND_RETENTION_DAYS * 24 * 60 * 60;
 // The first fresh sample inside the first two minutes of a slot belongs to that slot.
-export const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
+const IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
 export const IOT_GAS_ROLLOVER_NM3 = '100000000';
 export const IOT_GAS_METRICS = {
   standard_volume_nm3: ['iotGasTotal', 'Nm³'],
@@ -42,7 +42,7 @@ export const IOT_GAS_METRICS = {
   pressure_kpa: ['iotGasPressure', 'kPa'],
   temperature_c: ['iotGasTemperature', '°C'],
 };
-export const IOT_GAS_ALARMS = ['pressure_low', 'pressure_high', 'flow_high', 'link_lost'];
+const IOT_GAS_ALARMS = ['pressure_low', 'pressure_high', 'flow_high', 'link_lost'];
 export const iotIdentifier = (value) =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 export const validIotName = (value) =>
@@ -316,7 +316,7 @@ function orderedGasEvent(value, keys) {
   );
 }
 
-export function validateIotGasTrendEvent(value, now = Date.now()) {
+function validateIotGasTrendEvent(value, now = Date.now()) {
   const keys = [
     'schema_version',
     'device_id',

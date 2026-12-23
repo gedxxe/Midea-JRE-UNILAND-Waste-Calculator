@@ -391,7 +391,6 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
   return next;
 }
 
-export const AUTOSAVE_LAYOUT = 1;
 export const PERIOD_BATCH_SIZE = 8;
 export const WORKSPACE_COLLECTIONS = ['drafts', 'workingHours', 'nightShifts'];
 

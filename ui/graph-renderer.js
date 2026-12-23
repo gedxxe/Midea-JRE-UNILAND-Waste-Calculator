@@ -13,7 +13,7 @@ import { graphMetrics, periodLabel, graphYAxis } from '../graph-schema.js';
 import { graphSegments } from '../graph-data.js';
 
 // PNG pHYs uses pixels per metre. The pixel dimensions remain unchanged.
-export function pngResolution(bytes, dpi = 400) {
+function pngResolution(bytes, dpi = 400) {
   const signature = [137, 80, 78, 71, 13, 10, 26, 10];
   if (!signature.every((v, i) => bytes[i] === v) || !Number.isFinite(dpi) || dpi <= 0 || dpi > 1200)
     throw new Error('Invalid PNG resolution');
@@ -593,7 +593,7 @@ function svgBlob(svg) {
     type: 'image/svg+xml;charset=utf-8',
   });
 }
-export async function graphPng(svg) {
+async function graphPng(svg) {
   const url = URL.createObjectURL(svgBlob(svg));
   try {
     const img = new Image();

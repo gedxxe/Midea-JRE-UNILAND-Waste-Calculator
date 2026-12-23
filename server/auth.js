@@ -34,8 +34,8 @@ export const tokenHash = (token) => createHash('sha256').update(token).digest('h
 let dummy;
 export const dummyHash = () => (dummy ||= hashPassword(secretToken()));
 
-export const SESSION_SECONDS = 8 * 60 * 60;
-export function cookieName(origin) {
+const SESSION_SECONDS = 8 * 60 * 60;
+function cookieName(origin) {
   return origin.startsWith('https:') ? '__Host-meter_session' : 'meter_session';
 }
 export function sessionCookie(origin, token, age = SESSION_SECONDS) {
@@ -163,7 +163,7 @@ export function assertMeterConfigEditor(session) {
 }
 
 // Pass the address from clientAddress(req, env). The client must be in a transaction.
-export async function verifyMeterConfigStepUp(
+async function verifyMeterConfigStepUp(
   client,
   session,
   password,

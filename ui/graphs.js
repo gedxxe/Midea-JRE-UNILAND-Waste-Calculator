@@ -26,7 +26,7 @@ import { dayDiff, validDate } from '../numbers.js';
 import { renderGraph, exportGraph, copyGraph } from './graph-renderer.js';
 
 // Viewport expansion is local presentation state, never native fullscreen or saved settings.
-export function createGraphWindow(dialog, filters, button) {
+function createGraphWindow(dialog, filters, button) {
   let expanded = false;
   let filtersWereOpen = true;
   function render() {
@@ -67,7 +67,7 @@ export function createGraphWindow(dialog, filters, button) {
 }
 
 // Shared, value-free date diagnostics above all charts and the monthly table.
-export function renderGraphReview(records) {
+function renderGraphReview(records) {
   const relevant = records.filter(
     (r) => r.overlap || r.noValues || r.dailyCoverage || (r.autosaved && r.complete === false),
   );

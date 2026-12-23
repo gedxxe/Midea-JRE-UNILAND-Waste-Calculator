@@ -6,7 +6,7 @@ import { transaction } from './db.js';
 import { canonicalMeterConfig, createMeterConfigResolver } from '../meter-config.js';
 
 export const factories = ['JRE', 'UNILAND'];
-export const firstMeterConfigBoundary = '2026-12-05T00:00+07:00';
+const firstMeterConfigBoundary = '2026-12-05T00:00+07:00';
 const builtins = createMeterConfigResolver();
 const catalogCache = new Map();
 

@@ -9,7 +9,7 @@ import { acceptIotEvent, iotProvisioningEndpoint } from './iot.js';
 
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 const decimal = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-export const nodeId = (value) => integer(value, 2, 128);
+const nodeId = (value) => integer(value, 2, 128);
 const text = (value) => validIotName(value) && value.length > 0;
 const exactFields = (value, required, optional = []) =>
   value &&
@@ -33,7 +33,7 @@ const validDiagnostics = (value) =>
   exactFields(value, [], Object.keys(diagnosticValidators)) &&
   Object.entries(value).every(([key, field]) => diagnosticValidators[key](field));
 
-export const hasSyncDiagnostics = (body) =>
+const hasSyncDiagnostics = (body) =>
   body.action === 'sync' &&
   (Object.hasOwn(body, 'diagnostics') ||
     (Array.isArray(body.nodes) &&

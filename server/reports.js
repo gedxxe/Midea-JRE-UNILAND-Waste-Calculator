@@ -16,7 +16,7 @@ import { getPool } from './db.js';
 import { reportSnapshot } from './report-data.js';
 
 // One document per owner/plant/mode/period. Working copies do not replace checkpoints.
-export async function listReportDocuments(db, owner, plant, kind, offset) {
+async function listReportDocuments(db, owner, plant, kind, offset) {
   return (
     await db.query(
       `SELECT * FROM (
@@ -35,7 +35,7 @@ export async function listReportDocuments(db, owner, plant, kind, offset) {
     )
   ).rows;
 }
-export async function readReportDocument(db, owner, id, kind, requested) {
+async function readReportDocument(db, owner, id, kind, requested) {
   // Read working content and checkpoint metadata from one PostgreSQL statement snapshot.
   const document = (
     await db.query(
@@ -78,7 +78,7 @@ export async function readReportDocument(db, owner, id, kind, requested) {
   return { ...metadata, ...revision, autosaved: false };
 }
 
-export async function saveCheckpoint(client, user, body, snapshot) {
+async function saveCheckpoint(client, user, body, snapshot) {
   const modern = body.autosaveLayout === 1,
     draft = snapshot.draft,
     kind = periodKind(draft),

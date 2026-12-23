@@ -94,7 +94,7 @@ export function nextAdditionalReadings(input) {
   });
 }
 
-export const AIR_FLOW_FROM = '2026-11-12T08:00';
+const AIR_FLOW_FROM = '2026-11-12T08:00';
 export const COMPRESSOR_EQUIPMENT = Object.freeze([
   'New Air Compressor 1#',
   'New Air Compressor 2#',

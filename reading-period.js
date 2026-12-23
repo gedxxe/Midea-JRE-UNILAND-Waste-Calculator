@@ -1,6 +1,6 @@
 import { validDate, formatReportDate, formatNumber, dayDiff, shiftDate } from './numbers.js';
-export const WORKING_HOURS = 'workingHours';
-export const NIGHT_SHIFT = 'nightShift';
+const WORKING_HOURS = 'workingHours';
+const NIGHT_SHIFT = 'nightShift';
 export const periodKind = (draft) => draft?.periodKind || draft?.kind || 'daily';
 export const isNightShift = (draft) => periodKind(draft) === NIGHT_SHIFT;
 // Shared predicate for timed shifts; the persisted Day kind remains compatible.
