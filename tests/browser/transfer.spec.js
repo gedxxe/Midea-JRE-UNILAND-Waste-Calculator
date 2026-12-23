@@ -1,4 +1,17 @@
-import { test, expect, modernWorkspace } from './fixtures.js';
+import {
+  test,
+  expect,
+  testUser,
+  mockUser,
+  mockNoTime,
+  mockDrafts,
+  pageErrors,
+  cell,
+  modernWorkspace,
+  clipboardText,
+  expectNoSidewaysScroll,
+  importText,
+} from './fixtures.js';
 import { formatBlankReadingTemplate, exportAllRawReadings } from '../../raw-export.js';
 import {
   createDraft,
@@ -14,10 +27,6 @@ import { parseReading } from '../../importer.js';
 import { readFile } from 'node:fs/promises';
 import { buildExcelRow, excelRowToTSV } from '../../excel-row.js';
 
-const cell = (page, row, side = 'start', meter = 0) =>
-  page.locator(
-    '.meter-input[data-row="' + row + '"][data-side="' + side + '"][data-meter="' + meter + '"]',
-  );
 // Autosave coalesces for up to five seconds before the HTTP acknowledgment can arrive.
 const autosaveAckTimeout = 10000;
 const expectSynced = (page) =>
@@ -42,24 +51,9 @@ async function setup(page, filled = false) {
   let state = modernWorkspace(workspace),
     version = 1,
     nextAckDelay = 0;
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/api/time', (r) =>
-    r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-  );
-  await page.route('**/api/auth', (r) =>
-    r.fulfill({
-      json: {
-        available: true,
-        user: {
-          id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-          username: 'import-test',
-          role: 'operator',
-          mustChangePassword: false,
-        },
-      },
-    }),
-  );
+  const errors = pageErrors(page);
+  await mockNoTime(page);
+  await mockUser(page, testUser('import-test'));
   await page.route('**/api/drafts', async (r) => {
     if (r.request().method() === 'POST') {
       const body = r.request().postDataJSON();
@@ -94,12 +88,6 @@ async function setup(page, filled = false) {
       nextAckDelay = milliseconds;
     },
   };
-}
-async function apply(page, text, side = 'end') {
-  await page.locator('#open-import').click();
-  await page.selectOption('#import-side', side);
-  await page.locator('#import-text').fill(text);
-  await page.locator('#apply-import').click();
 }
 for (const plant of ['JRE', 'UNILAND']) {
   for (const mode of ['daily', 'workingHours', 'nightShift']) {
@@ -136,7 +124,7 @@ for (const plant of ['JRE', 'UNILAND']) {
             ? await page.locator('#air-flow-' + (side === 'start' ? 'end' : 'start')).inputValue()
             : null;
         expect(values).toHaveLength(meterCount + (plant === 'JRE' ? 1 : 0));
-        await apply(page, text, side);
+        await importText(page, text, side);
         await expect(page.locator('#import-dialog')).toBeHidden();
         expect(
           await page
@@ -161,11 +149,11 @@ for (const plant of ['JRE', 'UNILAND']) {
       const partial = formatBlankReadingTemplate(plant)
         .replace('DD/MM/YYYY', '28/10/2026')
         .replace('____', '1099');
-      await apply(page, partial);
+      await importText(page, partial);
       await expect(page.locator('#import-dialog')).toBeHidden();
       await expect(cell(page, 0, 'end')).toHaveValue('1099');
       await expect(cell(page, 1, 'end')).toHaveValue('1010');
-      await apply(page, partial.replace('28/10/2026', '29/10/2026'));
+      await importText(page, partial.replace('28/10/2026', '29/10/2026'));
       await expect(page.locator('#import-dialog')).toBeHidden();
       await expect(cell(page, 0, 'end')).toHaveValue('1099');
       await expect(cell(page, 1, 'end')).toHaveValue('');
@@ -211,7 +199,7 @@ test('timed placeholder uses the selected time and old UNILAND lists retain new 
     .split('\n')
     .filter((line) => !/^\d+[.)] (SV window|Painting|Dryer):/.test(line))
     .join('\n');
-  await apply(page, partial);
+  await importText(page, partial);
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expect(cell(page, 0, 'end')).toHaveValue('1044');
   await expect(page.locator('#end-reading-date')).toContainText('17:00');
@@ -254,7 +242,7 @@ test('parent checks group meters, navigate exactly and clear private details on 
   await expect(page.locator('#validation-list')).toBeEmpty();
   await page.locator('#check-data').click();
   await expect(page.locator('#validation-list .comparison-values')).not.toHaveCount(0);
-  await page.route('**/api/auth', (r) => r.fulfill({ json: { available: true, user: null } }));
+  await mockUser(page, null);
   page.on('dialog', (d) => d.accept());
   await page.locator('#account-session > summary').click();
   await page.locator('#logout').click();
@@ -302,7 +290,7 @@ for (const plant of ['JRE', 'UNILAND'])
         .replace(/^(\d{2}\/\d{2}\/\d{4})$/m, '$1 (Morning)\nReading time: ' + range + ' WIB')
         .replace(/\n\n/g, '\n')
         .replace(/: /g, '：');
-      await apply(page, text);
+      await importText(page, text);
       await expect(page.locator('#import-dialog')).toBeHidden();
       await expect(cell(page, 0, 'end')).toHaveValue('001234,123456');
       await expect(cell(page, 0, 'start')).toHaveValue(before[collection][plant].rows[0].start[0]);
@@ -337,7 +325,7 @@ for (const plant of ['JRE', 'UNILAND'])
       );
       await expectSynced(page);
       expect(workspace()[collection][plant]).toEqual(before[collection][plant]);
-      await apply(page, text);
+      await importText(page, text);
       await expect(page.locator('#import-dialog')).toBeHidden();
       await expectSynced(page);
       await page.reload();
@@ -367,7 +355,7 @@ test('import loads a stored destination before changing values and rejects a fai
   const partial = formatBlankReadingTemplate('JRE')
     .replace('DD/MM/YYYY', '29/10/2026')
     .replace('____', '7000');
-  await apply(page, partial);
+  await importText(page, partial);
   await expect(page.locator('#import-feedback')).toContainText(
     'Could not load the destination period',
   );
@@ -424,7 +412,7 @@ test('full timed import loads destination utilities, preserves the other boundar
     if (draft) pending.set(key, draft);
     await r.fulfill({ json: { key, draft: draft || null, version: draft ? 3 : 0 } });
   });
-  await apply(page, text);
+  await importText(page, text);
   await expect.poll(() => reads).toBe(1);
   await page.keyboard.press('Escape');
   await expect(page.locator('#import-dialog')).toBeHidden();
@@ -434,7 +422,7 @@ test('full timed import loads destination utilities, preserves the other boundar
   await response;
   await expect.poll(() => reads).toBe(2);
   await expect(cell(page, 0, 'end')).toHaveValue('1004');
-  await apply(page, text);
+  await importText(page, text);
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expect(cell(page, 0, 'start')).toHaveValue('777.123456');
   await expect(cell(page, 0, 'end')).toHaveValue('888.123456');
@@ -510,7 +498,7 @@ test('sequential morning imports create adjacent daily copies and afternoon refi
     ['2026-11-15', 'start', 1300],
     ['2026-11-16', 'end', 1400],
   ]) {
-    await apply(page, observation(date, false, value), side);
+    await importText(page, observation(date, false, value), side);
     await expect(page.locator('#import-dialog')).toBeHidden();
     await expectSynced(page);
     const daily = workspace().drafts.JRE;
@@ -529,9 +517,9 @@ test('sequential morning imports create adjacent daily copies and afternoon refi
     ['1300', '1400'],
   ]);
   await page.selectOption('#reading-mode', 'workingHours');
-  await apply(page, observation('2026-11-13', false, 1100), 'start');
+  await importText(page, observation('2026-11-13', false, 1100), 'start');
   await expect(page.locator('#import-dialog')).toBeHidden();
-  await apply(page, observation('2026-11-13', true, 1150, true));
+  await importText(page, observation('2026-11-13', true, 1150, true));
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expectSynced(page);
   const shift = workspace().workingHours.JRE;
@@ -580,7 +568,7 @@ test('an older morning copy imports all named fields without selection metadata 
   const text = observation('2026-11-12', false, 1234)
     .replace(/\n\nSelected observation:[^\n]+/, '')
     .replace(/\n\nCumulative Air Compressor reading:\nAir Compressor: [^\n]+/, '');
-  await apply(page, text, 'start');
+  await importText(page, text, 'start');
   await expect(page.locator('#import-dialog')).toBeHidden();
   await expectSynced(page);
   const draft = workspace().drafts.JRE;
@@ -597,9 +585,8 @@ test('an older morning copy imports all named fields without selection metadata 
 // raw meter export
 {
   async function setup(page) {
-    let workspace = modernWorkspace(excelWorkspace()),
-      version = 1,
-      writes = 0;
+    const workspace = modernWorkspace(excelWorkspace());
+    let writes = 0;
     for (const collection of ['drafts', 'workingHours', 'nightShifts'])
       for (const plant of ['JRE', 'UNILAND'])
         workspace[collection][plant].gas.entries[3].refills = [
@@ -608,33 +595,15 @@ test('an older morning copy imports all named fields without selection metadata 
             after: { reading: '800,000002', temperature: '32.5', unit: 'mm' },
           },
         ];
-    const original = structuredClone(workspace),
-      errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'raw-test',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
+    const original = structuredClone(workspace);
+    const errors = pageErrors(page);
+    await mockUser(page, testUser('raw-test'));
+    await mockNoTime(page);
+    await mockDrafts(
+      page,
+      { version: 1, workspace },
+      { onSave: () => writes++, updated_at: '2026-11-01T01:00:00Z' },
     );
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
-    await page.route('**/api/drafts', (r) => {
-      if (r.request().method() === 'POST') {
-        writes++;
-        workspace = r.request().postDataJSON().workspace;
-        version++;
-      }
-      return r.fulfill({ json: { workspace, version, updated_at: '2026-11-01T01:00:00Z' } });
-    });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/app');
     await expect(page.locator('#save-status')).toContainText('All changes saved');
@@ -682,13 +651,7 @@ test('an older morning copy imports all named fields without selection metadata 
           if (side === 'end') endText = text;
         }
         await page.locator('#copy-raw-export').click();
-        await expect
-          .poll(() =>
-            page.evaluate(async () =>
-              (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'),
-            ),
-          )
-          .toBe(endText);
+        await expect.poll(() => clipboardText(page)).toBe(endText);
         await page.locator('#raw-export-scope').selectOption('electricity');
         const electric = await page.locator('#raw-export-preview').inputValue();
         expect(parseReading(electric, plant).success).toBe(true);
@@ -741,17 +704,14 @@ test('an older morning copy imports all named fields without selection metadata 
 
 test.describe('raw template', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/time', (route) =>
-      route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
+    await mockNoTime(page);
   });
 
   test('blank templates copy and download before login even when the account service is unavailable', async ({
     page,
     context,
   }, info) => {
-    const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    const errors = pageErrors(page);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.route('**/api/auth', (route) =>
       route.fulfill({ json: { available: false, user: null } }),
@@ -769,13 +729,7 @@ test.describe('raw template', () => {
         const expected = formatBlankReadingTemplate(plant);
         await expect(page.locator('#raw-template-preview')).toHaveValue(expected);
         await page.locator('#copy-raw-template').click();
-        await expect
-          .poll(() =>
-            page.evaluate(async () =>
-              (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'),
-            ),
-          )
-          .toBe(expected);
+        await expect.poll(() => clipboardText(page)).toBe(expected);
         const downloading = page.waitForEvent('download');
         await page.locator('#download-raw-template').click();
         const download = await downloading;
@@ -784,9 +738,7 @@ test.describe('raw template', () => {
         const box = await page.locator('#raw-template-dialog').boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
+        await expectNoSidewaysScroll(page);
       }
       if (language === 'en')
         await page.screenshot({ path: info.outputPath('blank-template.png'), fullPage: true });
@@ -800,19 +752,7 @@ test.describe('raw template', () => {
   test('blank template leaves a filled draft and report unchanged and supports manual copy', async ({
     page,
   }, info) => {
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'test-operator',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
-    );
+    await mockUser(page, testUser('test-operator'));
     await page.goto('/');
     await expect(page.locator('#report-workspace')).toBeVisible();
     await expect(page.locator('#login-raw-template')).toBeHidden();
@@ -865,9 +805,7 @@ test.describe('raw template', () => {
     await expect(page.locator('#raw-template-dialog')).toBeHidden();
     await page.locator('#report-workspace [data-open-raw-template]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('workspace-template.png') });
-    await page.route('**/api/auth', (route) =>
-      route.fulfill({ json: { available: true, user: null } }),
-    );
+    await mockUser(page, null);
     page.once('dialog', (dialog) => dialog.accept());
     await page.locator('#account-session > summary').click();
     await page.locator('#logout').click();
@@ -884,33 +822,11 @@ test.describe('raw template', () => {
 // excel row
 {
   async function setup(page, zero = false) {
-    let workspace = modernWorkspace(excelWorkspace(zero)),
-      version = 1;
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.route('**/api/time', (r) =>
-      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
-    );
-    await page.route('**/api/auth', (r) =>
-      r.fulfill({
-        json: {
-          available: true,
-          user: {
-            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
-            username: 'excel-operator',
-            role: 'operator',
-            mustChangePassword: false,
-          },
-        },
-      }),
-    );
-    await page.route('**/api/drafts', (r) => {
-      if (r.request().method() === 'POST') {
-        workspace = r.request().postDataJSON().workspace;
-        version++;
-      }
-      return r.fulfill({ json: { workspace, version, updated_at: '2026-10-28T00:00:00Z' } });
-    });
+    const workspace = modernWorkspace(excelWorkspace(zero));
+    const errors = pageErrors(page);
+    await mockNoTime(page);
+    await mockUser(page, testUser('excel-operator'));
+    await mockDrafts(page, { version: 1, workspace }, { updated_at: '2026-10-28T00:00:00Z' });
     await page.goto('/app');
     await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
     return { errors };
