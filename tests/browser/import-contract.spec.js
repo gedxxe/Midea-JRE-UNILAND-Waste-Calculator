@@ -1,8 +1,7 @@
 import { test, expect, modernWorkspace } from './fixtures.js';
-import { formatBlankReadingTemplate } from '../../raw-export.js';
+import { formatBlankReadingTemplate, exportAllRawReadings } from '../../raw-export.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../../engine.js';
-import { exportAllRawReadings } from '../../raw-meter-export.js';
-import { periodKey } from '../../draft-records.js';
+import { periodKey } from '../../storage.js';
 import { PLANT_SCHEMAS } from '../../schema.js';
 import { reportPeriods } from '../fixtures/report-periods.mjs';
 const cell = (page, row, side = 'start', meter = 0) =>

@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { graphValues, graphRecords, graphSegments } from '../graph-data.js';
-import { defaultGraphs, GRAPH_METRICS, validGraph } from '../graph-schema.js';
+import {
+  defaultGraphs,
+  GRAPH_METRICS,
+  validGraph,
+  periodLabel,
+  graphYAxis,
+} from '../graph-schema.js';
 import { reportSnapshot } from '../server/report-data.js';
-import { electricityConflicts } from '../observations.js';
-import { utilityConflicts } from '../utility-periods.js';
+import { electricityConflicts, utilityConflicts } from '../observations.js';
 import { workingDailyRows } from '../server/graphs.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../engine.js';
 import { calculateGas, gasCalibration } from '../gas.js';
 import { exampleDraft } from '../examples.js';
-import { periodLabel, graphYAxis } from '../graph-axis.js';
 import { graphValueLabel } from '../graph-presentation.js';
 import { PLANT_SCHEMAS } from '../schema.js';
 const saved = (plant = 'JRE') => reportSnapshot(exampleDraft(plant));

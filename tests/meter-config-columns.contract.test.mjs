@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateDraft } from '../engine.js';
 import { buildExcelRow, excelRowToTSV } from '../excel-row.js';
-import { validateMeterConfig } from '../meter-config.js';
 import {
+  validateMeterConfig,
   assignColumnLetter,
   columnLetter,
   columnNumber,
   normalizeColumnInput,
   setStartColumn,
-} from '../meter-config-columns.js';
-import { buildBuiltinMeterConfig } from '../meter-config-seed.js';
+  buildBuiltinMeterConfig,
+} from '../meter-config.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
 
 const seedLayouts = [

@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import { calculateDraft, createDraft } from '../engine.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
 import { layout4JreDraft, legacyText } from './fixtures/legacy-layout.mjs';
-import { migrateMeterLayout } from '../meter-layout.js';
-import { restoreWorkspace, changeDraftPeriod } from '../storage.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
+import { migrateMeterLayout } from '../meter-config.js';
+import {
+  restoreWorkspace,
+  changeDraftPeriod,
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 import { parseReading } from '../importer.js';
 import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
 import { reportSnapshot } from '../server/report-data.js';

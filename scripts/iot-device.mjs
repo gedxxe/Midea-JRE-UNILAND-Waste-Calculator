@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { secretToken, tokenHash } from '../server/password.js';
+import { secretToken, tokenHash } from '../server/auth.js';
 import { createPool } from '../server/db.js';
 import { iotIdentifier } from '../iot-contract.js';
 const [action, owner, id, plant, meter, profile] = process.argv.slice(2);

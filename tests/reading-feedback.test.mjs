@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setLanguage } from '../i18n/index.js';
-import { readingText, readingIssueMessage, importFeedback } from '../i18n/reading-feedback.js';
+import { setLanguage, readingText, readingIssueMessage, importFeedback } from '../i18n/index.js';
 import { parseReading } from '../importer.js';
 import { formatBlankReadingTemplate } from '../raw-export.js';
 test('import feedback is bounded and complete in all three interface languages', () => {

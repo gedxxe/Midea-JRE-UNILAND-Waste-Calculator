@@ -1,6 +1,6 @@
 import { test, expect, modernWorkspace } from './fixtures.js';
 import { excelWorkspace } from '../fixtures/excel-periods.mjs';
-import { periodKey } from '../../draft-records.js';
+import { periodKey } from '../../storage.js';
 import { createDraft } from '../../engine.js';
 
 test.use({ locale: 'en-GB' });

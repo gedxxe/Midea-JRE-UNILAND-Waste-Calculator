@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PLANT_SCHEMAS } from '../schema.js';
 import { createDraft, calculateDraft } from '../engine.js';
 import { exampleDraft } from '../examples.js';
-import { migrateMeterLayout } from '../meter-layout.js';
+import { migrateMeterLayout } from '../meter-config.js';
 import { restoreDrafts } from '../storage.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';

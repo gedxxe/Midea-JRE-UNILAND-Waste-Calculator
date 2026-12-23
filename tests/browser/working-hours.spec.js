@@ -3,11 +3,10 @@ import { unilandInput, layout3Draft } from '../fixtures/uniland-input.mjs';
 import { test, expect, modernWorkspace, checkpointReply } from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
 import { createWorkingHoursDraft, calculateDraft } from '../../engine.js';
-import { emptyNightShifts } from '../../shifts.js';
-import { emptyWorkingHours } from '../../storage.js';
+import { emptyNightShifts } from '../../observations.js';
+import { emptyWorkingHours, createDraftBackup } from '../../storage.js';
 import { graphRecords } from '../../graph-data.js';
 import { reportSnapshot } from '../../server/report-data.js';
-import { createDraftBackup } from '../../draft-backup.js';
 
 const user = {
   id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',

@@ -2,7 +2,7 @@ import { loadEnvFile } from 'node:process';
 import { randomUUID } from 'node:crypto';
 
 import { createPool, transaction } from '../server/db.js';
-import { hashPassword, username, secretToken } from '../server/password.js';
+import { hashPassword, username, secretToken } from '../server/auth.js';
 import { migrate } from './migrations.mjs';
 try {
   loadEnvFile('.env.local');

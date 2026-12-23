@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { monthRange, adjacentMonth, monthlyPeriods } from '../graph-month.js';
-import { smoothPath } from '../graph-curve.js';
+import { monthRange, adjacentMonth, monthlyPeriods } from '../graph-data.js';
+import { smoothPath } from '../graph-presentation.js';
 
 test('monthly calendars validate boundaries, leap years and month navigation', () => {
   assert.deepEqual(monthRange('2024-02'), { start: '2024-02-01', end: '2024-02-29', days: 29 });

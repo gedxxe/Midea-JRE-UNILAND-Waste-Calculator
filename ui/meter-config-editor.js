@@ -5,11 +5,11 @@ import {
   columnNumber,
   normalizeColumnInput,
   setStartColumn,
-} from '../meter-config-columns.js';
-import { canonicalMeterConfig, validateMeterConfig } from '../meter-config.js';
+  canonicalMeterConfig,
+  validateMeterConfig,
+} from '../meter-config.js';
 import { normalizeName } from '../numbers.js';
-import { node } from './dom.js';
-import { panelIcon } from './panel-icons.js';
+import { node, panelIcon } from './dom.js';
 import { cancelMeterConfigConfirmation, showStepUpError } from './step-up-confirm.js';
 
 const factories = ['JRE', 'UNILAND'];

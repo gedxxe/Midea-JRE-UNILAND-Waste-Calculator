@@ -6,10 +6,10 @@ import {
   createNightShiftDraft,
   calculateDraft,
 } from '../engine.js';
-import { migrateMeterLayout } from '../meter-layout.js';
-import { restoreDrafts } from '../storage.js';
+import { migrateMeterLayout } from '../meter-config.js';
+import { restoreDrafts, changeDraftPeriod } from '../storage.js';
 import { parseReading } from '../importer.js';
-import { exportRawReading } from '../raw-export.js';
+import { exportRawReading, exportAllRawReadings, parseRawReading } from '../raw-export.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';
 import {
@@ -19,9 +19,7 @@ import {
   layout6JreDraft,
 } from './fixtures/legacy-layout.mjs';
 import { reportPeriods } from './fixtures/report-periods.mjs';
-import { exportAllRawReadings, parseRawReading } from '../raw-meter-export.js';
 import { shareElectricityEdits } from '../observations.js';
-import { changeDraftPeriod } from '../storage.js';
 
 test('Outdoor meter 3 starts at the confirmed evening baseline and moves usage from Window exactly once', () => {
   for (const date of ['2026-11-05', '2026-11-06', '2026-11-07']) {

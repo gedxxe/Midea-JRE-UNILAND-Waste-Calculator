@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { PUBLIC_FILES, RUNTIME_FILES } from './assets.mjs';
-import { readingMessages } from '../i18n/reading-feedback.js';
+import { readingMessages } from '../i18n/index.js';
 import { catalog } from '../i18n/catalog.js';
 import { guideMessages } from '../i18n/guide.js';
 

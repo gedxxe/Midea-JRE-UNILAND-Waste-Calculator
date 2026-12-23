@@ -1,17 +1,33 @@
-import { periodKey } from './draft-records.js';
+import {
+  periodKey,
+  prepareMeterDraftEdit,
+  STORAGE_KEY,
+  restoreWorkspace,
+  nextDayDraft,
+  changeDraftPeriod,
+  emptyWorkingHours,
+  useDailyMorning,
+} from './storage.js';
 import { createIotReading } from './ui/iot.js';
-import { initPageViews } from './ui/page-views.js';
-import { fitResultsColumn } from './ui/result-layout.js';
+import { initPageViews, createNavigation, showBuildInfo } from './ui/navigation.js';
+import { fitResultsColumn, renderReadingChecks, createMeterTable } from './ui/table.js';
 import { createPanelEffects } from './ui/panel-effects.js';
-import { createDateEntry } from './ui/date-entry.js';
-import { mountPanelIcons, setPanelIcon } from './ui/panel-icons.js';
+import { createDateEntry, createWorkingHoursPicker, createPeriodPicker } from './ui/period.js';
+import { mountPanelIcons, setPanelIcon, $, node } from './ui/dom.js';
 import {
   seedUtilityReadings,
   shareUtilityEdits,
   utilityConflicts,
   hasUtilityData,
-} from './utility-periods.js';
-import { createWorkingHoursPicker } from './ui/working-hours.js';
+  emptyNightShifts,
+  changeShiftPair,
+  nextShiftPair,
+  syncShiftReading,
+  seedElectricity,
+  shareElectricityEdits,
+  electricityConflicts,
+  columnEdits,
+} from './observations.js';
 import {
   isWorkingHours,
   isNightShift,
@@ -20,55 +36,35 @@ import {
   observationTime,
   validTime,
 } from './reading-period.js';
-import { emptyNightShifts, changeShiftPair, nextShiftPair, syncShiftReading } from './shifts.js';
 import {
-  seedElectricity,
-  shareElectricityEdits,
-  electricityConflicts,
-  columnEdits,
-} from './observations.js';
-import { selectReport, combineReportSelections, selectionForMode } from './report-options.js';
-import { createBackupControls } from './ui/draft-backup.js';
-import { createDraftAutosave } from './ui/drafts.js';
-import { createGraphs } from './ui/graphs.js';
-import { createPeriodPicker } from './ui/period.js';
-import { createGasPanel } from './ui/gas.js';
-import { createRawExport } from './ui/raw-export.js';
-import { initRawTemplate } from './ui/raw-template.js';
-import { createImportEditor } from './ui/import.js';
-import { parseRawReading } from './raw-meter-export.js';
-import { createWaterPanel } from './ui/water.js';
-import { calculateAirCompressor } from './air-compressor.js';
-import { createAdditionalReadingsPanel } from './ui/additional-readings.js';
-import { createWelcome } from './ui/welcome.js';
-import { createGuideLauncher } from './ui/guide-launcher.js';
-import { createAccounts } from './ui/accounts.js';
-import { createNavigation } from './ui/navigation.js';
-import { $, node } from './ui/dom.js';
-import { renderReadingChecks } from './ui/reading-checks.js';
-import { createMeterTable } from './ui/table.js';
-import { t, setLanguage, getLanguage, translatePage, LANGUAGE_KEY } from './i18n/index.js';
-import { showBuildInfo } from './ui/build-info.js';
-import { meterConfigForDraft } from './meter-config.js';
-import { prepareMeterDraftEdit } from './period-document.js';
-import { createMeterConfigClient } from './ui/meter-config-client.js';
-import {
+  selectReport,
+  combineReportSelections,
+  selectionForMode,
   createDraft,
   createWorkingHoursDraft,
   createNightShiftDraft,
   calculateDraft,
   formatRowValue,
 } from './engine.js';
+import {
+  createBackupControls,
+  createRawExport,
+  initRawTemplate,
+  createImportEditor,
+} from './ui/transfer.js';
+import { createDraftAutosave } from './ui/drafts.js';
+import { createGraphs } from './ui/graphs.js';
+import { createGasPanel, createWaterPanel, createAdditionalReadingsPanel } from './ui/utilities.js';
+import { parseRawReading } from './raw-export.js';
+import { calculateAirCompressor } from './utilities.js';
+import { createWelcome } from './ui/welcome.js';
+import { createGuideLauncher } from './ui/guide-launcher.js';
+import { createAccounts } from './ui/accounts.js';
+import { t, setLanguage, getLanguage, translatePage, LANGUAGE_KEY } from './i18n/index.js';
+import { meterConfigForDraft } from './meter-config.js';
+import { createMeterConfigClient } from './ui/meter-config-client.js';
 import { formatNumber, formatSignedNumber, validDate, shiftDate, dayDiff } from './numbers.js';
 import { buildExcelRow, excelRowToTSV, excelRowPreview } from './excel-row.js';
-import {
-  STORAGE_KEY,
-  restoreWorkspace,
-  nextDayDraft,
-  changeDraftPeriod,
-  emptyWorkingHours,
-  useDailyMorning,
-} from './storage.js';
 import { NetworkClock, wibDate } from './clock.js';
 import { exampleDraft } from './examples.js';
 

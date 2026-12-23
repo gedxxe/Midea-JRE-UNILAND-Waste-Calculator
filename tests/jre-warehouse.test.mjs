@@ -9,9 +9,8 @@ import {
 } from '../engine.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
 import { layout5JreDraft, legacyText } from './fixtures/legacy-layout.mjs';
-import { migrateMeterLayout } from '../meter-layout.js';
-import { hasEnteredData } from '../draft-records.js';
-import { changeDraftPeriod, nextDayDraft } from '../storage.js';
+import { migrateMeterLayout } from '../meter-config.js';
+import { hasEnteredData, changeDraftPeriod, nextDayDraft } from '../storage.js';
 import { seedElectricity, shareElectricityEdits, electricityConflicts } from '../observations.js';
 import { parseReading } from '../importer.js';
 import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';

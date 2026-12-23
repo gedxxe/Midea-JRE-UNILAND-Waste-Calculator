@@ -5,11 +5,12 @@ import {
   gatewayReady,
   listGateways,
   loraCredentialContext,
-} from '../server/iot-gateway-data.js';
-import { validateGatewayAction } from '../server/iot-gateway-validation.js';
-import { iotGatewayHandler, iotGatewaysHandler } from '../server/iot-gateway.js';
+  validateGatewayAction,
+  iotGatewayHandler,
+  iotGatewaysHandler,
+} from '../server/iot-gateway.js';
 import { iotIngestHandler } from '../server/iot.js';
-import { tokenHash } from '../server/password.js';
+import { tokenHash } from '../server/auth.js';
 import { gasCheckpoint } from './fixtures/iot-gas.mjs';
 import { openIotCredential, sealIotCredential } from '../server/iot-credential.js';
 

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { endpoint, appOrigin, checkOrigin, readBody, send, fail, uuid } from './http.js';
 import { getPool, transaction } from './db.js';
-import { isMeterConfigEditor } from './meter-config-auth.js';
 import {
+  isMeterConfigEditor,
   username,
   validatePassword,
   hashPassword,
@@ -10,8 +10,6 @@ import {
   dummyHash,
   secretToken,
   tokenHash,
-} from './password.js';
-import {
   getSession,
   requireUser,
   lockUser,

@@ -5,7 +5,7 @@ import {
   JRE_LAYOUT2_FACTORS,
   JRE_LAYOUT3_FACTORS,
   JRE_LAYOUT6_FACTORS,
-} from '../../meter-layout.js';
+} from '../../meter-config.js';
 import { scaledReading } from '../../numbers.js';
 
 export function legacyDraft() {

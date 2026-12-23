@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
 import { endpoint, appOrigin, checkOrigin, readBody, send, fail, HttpError } from './http.js';
 import { getPool, transaction } from './db.js';
-import { requireUser, limit, lockUser, audit, clientAddress } from './auth.js';
-import { tokenHash, secretToken, verifyPassword } from './password.js';
+import {
+  requireUser,
+  limit,
+  lockUser,
+  audit,
+  clientAddress,
+  tokenHash,
+  secretToken,
+  verifyPassword,
+} from './auth.js';
 import {
   gatewayEnabled,
   gatewayReady,
@@ -11,7 +19,7 @@ import {
   readLoraCredential,
   transportFields,
   transportJoins,
-} from './iot-gateway-data.js';
+} from './iot-gateway.js';
 import { sealIotCredential, openIotCredential } from './iot-credential.js';
 import {
   gasEnabled,

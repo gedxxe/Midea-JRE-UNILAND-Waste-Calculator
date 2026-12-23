@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GRAPH_METRICS, defaultGraphs, validGraph } from '../graph-schema.js';
-import { metricLabels } from '../i18n/graph-labels.js';
+import { metricLabels } from '../i18n/graphs.js';
 import {
   metricLabel,
   graphTitleField,

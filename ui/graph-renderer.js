@@ -1,19 +1,133 @@
-import { smoothPath } from '../graph-curve.js';
-import { getLanguage, t } from '../i18n/index.js';
+import { node, svgNode } from './dom.js';
+import { t, getLanguage } from '../i18n/index.js';
+import { formatNumber } from '../numbers.js';
 import {
+  smoothPath,
   graphTitleField,
   metricLabel,
   graphPeriodLabel,
   graphSourceLabel,
   graphValueLabel,
 } from '../graph-presentation.js';
-import { pngResolution } from '../png.js';
-import { graphMetrics } from '../graph-schema.js';
+import { graphMetrics, periodLabel, graphYAxis } from '../graph-schema.js';
 import { graphSegments } from '../graph-data.js';
-import { formatNumber } from '../numbers.js';
-import { periodLabel, graphYAxis } from '../graph-axis.js';
-import { svgNode } from './dom.js';
-import { addChartGradient, chartStats } from './chart-panel.js';
+
+// PNG pHYs uses pixels per metre. The pixel dimensions remain unchanged.
+export function pngResolution(bytes, dpi = 400) {
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (!signature.every((v, i) => bytes[i] === v) || !Number.isFinite(dpi) || dpi <= 0 || dpi > 1200)
+    throw new Error('Invalid PNG resolution');
+  const chunk = new Uint8Array(21),
+    view = new DataView(chunk.buffer);
+  view.setUint32(0, 9);
+  chunk.set([112, 72, 89, 115], 4);
+  const pixelsPerMetre = Math.round(dpi / 0.0254);
+  view.setUint32(8, pixelsPerMetre);
+  view.setUint32(12, pixelsPerMetre);
+  chunk[16] = 1;
+  let crc = 0xffffffff;
+  for (const byte of chunk.subarray(4, 17)) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  view.setUint32(17, (crc ^ 0xffffffff) >>> 0);
+  const parts = [bytes.subarray(0, 8)];
+  let offset = 8,
+    inserted = false,
+    ended = false;
+  while (offset + 12 <= bytes.length) {
+    const length = new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0);
+    if (offset + length + 12 > bytes.length) throw new Error('Invalid PNG chunk');
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    if (type === 'IDAT' && !inserted) {
+      parts.push(chunk);
+      inserted = true;
+    }
+    if (type !== 'pHYs') parts.push(bytes.subarray(offset, offset + length + 12));
+    offset += length + 12;
+    if (type === 'IEND') {
+      ended = true;
+      break;
+    }
+  }
+  if (!inserted || !ended || offset !== bytes.length) throw new Error('Incomplete PNG');
+  const output = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let position = 0;
+  for (const part of parts) {
+    output.set(part, position);
+    position += part.length;
+  }
+  return output;
+}
+
+export function addChartGradient(defs, id, color, top, bottom) {
+  const gradient = svgNode('linearGradient', {
+    id,
+    gradientUnits: 'userSpaceOnUse',
+    x1: 0,
+    x2: 0,
+    y1: top,
+    y2: bottom,
+  });
+  gradient.append(
+    svgNode('stop', { offset: 0, 'stop-color': color, 'stop-opacity': 0.25 }),
+    svgNode('stop', { offset: 1, 'stop-color': color, 'stop-opacity': 0 }),
+  );
+  defs.append(gradient);
+  return 'url(#' + id + ')';
+}
+
+// One compact row per series, like a dashboard legend table: Last, Min, Max and Avg of the
+// recorded points. Gaps are not points, so they never pull a minimum or average to zero.
+export function chartStats(series) {
+  const rows = series.filter(({ values }) => values.length);
+  const stats = node('div', undefined, 'chart-stats');
+  if (!rows.length) return stats;
+  const labelled = rows.some(({ label }) => label);
+  const display = (value) => (typeof value === 'string' ? value : formatNumber(value, 8));
+  const keys = ['graphStatLast', 'graphStatMin', 'graphStatMax', 'graphStatAvg'];
+  const table = node('table', undefined, labelled ? undefined : 'chart-stats-single');
+  const head = node('tr');
+  if (labelled) head.append(node('td'));
+  for (const key of keys) {
+    const cell = node('th', t(key));
+    cell.scope = 'col';
+    head.append(cell);
+  }
+  const thead = node('thead'),
+    tbody = node('tbody');
+  thead.append(head);
+  for (const { label, color, values, prefix = '' } of rows) {
+    let min = values[0],
+      max = values[0],
+      total = 0;
+    for (const value of values) {
+      if (Number(value) < Number(min)) min = value;
+      if (Number(value) > Number(max)) max = value;
+      total += Number(value);
+    }
+    const average = total / values.length;
+    const averageText =
+      average !== 0 && Math.abs(average) < 0.001
+        ? average.toExponential(2)
+        : formatNumber(average, 3);
+    const row = node('tr', undefined, 'chart-stat-row');
+    row.style.setProperty('--series-color', color);
+    if (labelled) {
+      const name = node('th', undefined, 'chart-stat-label');
+      name.scope = 'row';
+      name.append(node('span', undefined, 'chart-stat-swatch'), node('span', label || ''));
+      row.append(name);
+    }
+    for (const value of [values.at(-1), min, max, averageText])
+      row.append(node('td', prefix + display(value)));
+    tbody.append(row);
+  }
+  table.append(thead, tbody);
+  stats.append(table);
+  return stats;
+}
+
 const NS = 'http://www.w3.org/2000/svg';
 const COLORS = [
   '#165a9c',

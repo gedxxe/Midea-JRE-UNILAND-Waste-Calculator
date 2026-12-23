@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createDraft } from '../engine.js';
-import { EXCEL_LAYOUTS } from '../excel-row.js';
+import { EXCEL_LAYOUTS, buildWorksheet } from '../excel-row.js';
 import { DEPARTMENTS, GRAPH_METRICS, defaultGraphs } from '../graph-schema.js';
 import {
   buildBuiltinMeterConfig,
@@ -12,10 +12,9 @@ import {
   meterConfigHash,
   publicMeterConfigProjection,
   remapMeterDraft,
+  migrateMeterLayout,
 } from '../meter-config.js';
-import { migrateMeterLayout } from '../meter-layout.js';
 import { PLANT_SCHEMAS } from '../schema.js';
-import { buildWorksheet } from '../worksheet.js';
 import { legacyDraft } from './fixtures/legacy-layout.mjs';
 import { layout3Draft } from './fixtures/uniland-input.mjs';
 

@@ -10,7 +10,7 @@ import { PLANT_SCHEMAS } from '../schema.js';
 import { restoreDrafts } from '../storage.js';
 import { parseReading } from '../importer.js';
 import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
-import { migrateMeterLayout } from '../meter-layout.js';
+import { migrateMeterLayout } from '../meter-config.js';
 import { graphValues } from '../graph-data.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { legacyDraft, legacyText, layout2Draft } from './fixtures/legacy-layout.mjs';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyAdditionalReadings, calculateAdditionalReadings } from '../additional-readings.js';
+import { emptyAdditionalReadings, calculateAdditionalReadings } from '../utilities.js';
 import { createDraft, calculateDraft, generateFullIndonesiaReport } from '../engine.js';
 import { exampleDraft } from '../examples.js';
 import { restoreDrafts, nextDayDraft, changeDraftPeriod } from '../storage.js';

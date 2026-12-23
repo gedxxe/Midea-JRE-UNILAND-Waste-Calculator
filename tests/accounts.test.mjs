@@ -6,8 +6,10 @@ import {
   username,
   tokenHash,
   secretToken,
-} from '../server/password.js';
-import { sessionCookie, readToken, clientAddress } from '../server/auth.js';
+  sessionCookie,
+  readToken,
+  clientAddress,
+} from '../server/auth.js';
 import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';

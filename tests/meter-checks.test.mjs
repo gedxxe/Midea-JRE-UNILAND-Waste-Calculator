@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateDraft } from '../engine.js';
+import { calculateDraft, comparisonMessage, groupIncludedMeters } from '../engine.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
-import { comparisonMessage, groupIncludedMeters } from '../meter-checks.js';
 test('Building2 warning identifies the exact parent, grouped children and converted excess', () => {
   const d = reportPeriods('JRE', '2026-10-27')[0];
   d.rows[18].end[0] = '1001';

@@ -1,8 +1,7 @@
 import { test, expect, modernWorkspace } from './fixtures.js';
 import { excelWorkspace } from '../fixtures/excel-periods.mjs';
 import { gasPoint, GAS_TABLE_VERSION } from '../../gas.js';
-import { periodKey, workspaceDrafts } from '../../draft-records.js';
-import { sameWorkspace } from '../../storage.js';
+import { periodKey, workspaceDrafts, sameWorkspace } from '../../storage.js';
 import { exampleDraft } from '../../examples.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import { observationTime } from '../../reading-period.js';

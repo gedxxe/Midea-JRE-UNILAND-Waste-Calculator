@@ -9,7 +9,7 @@ import {
 import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
 import { parseReading } from '../importer.js';
 import { restoreDrafts } from '../storage.js';
-import { migrateMeterLayout } from '../meter-layout.js';
+import { migrateMeterLayout } from '../meter-config.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';
 import { layout3JreDraft, legacyText } from './fixtures/legacy-layout.mjs';

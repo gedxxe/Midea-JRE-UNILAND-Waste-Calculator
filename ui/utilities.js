@@ -1,4 +1,13 @@
-import { panelIcon, setPanelIcon, gasMark } from './panel-icons.js';
+import { observationLabel, isWorkingHours, observationTime } from '../reading-period.js';
+import { scaledReading } from '../numbers.js';
+import {
+  calculateWater,
+  ADDITIONAL_METERS,
+  emptyAdditionalReadings,
+  calculateAdditionalReadings,
+} from '../utilities.js';
+import { t } from '../i18n/index.js';
+import { $, node, panelIcon, setPanelIcon, gasMark } from './dom.js';
 import {
   gasCalibration,
   MAX_REFILLS,
@@ -11,9 +20,157 @@ import {
   gasMassText,
   gasUsageText,
 } from '../gas.js';
-import { isWorkingHours, observationLabel, observationTime } from '../reading-period.js';
-import { t } from '../i18n/index.js';
-import { $, node } from './dom.js';
+
+export function createWaterPanel({
+  current,
+  changed,
+  rememberUndo,
+  field = 'water',
+  prefix = 'water',
+  unit = 'm³',
+  utilityIndex = 4,
+  calculate = (draft) => calculateWater(draft[field]),
+}) {
+  const element = (name) => $(prefix + '-' + name);
+  function startReadings() {
+    rememberUndo();
+    current()[field] = { start: '', end: '' };
+    current().utilities[utilityIndex].value = '';
+  }
+  for (const side of ['start', 'end'])
+    element(side).addEventListener('input', () => {
+      if (!current()[field]) startReadings();
+      current()[field][side] = element(side).value;
+      changed(false, [], [{ kind: field, side }]);
+    });
+  element('note').addEventListener('input', () => {
+    current().utilities[utilityIndex].note = element('note').value;
+    changed();
+  });
+  element('use-readings').addEventListener('click', () => {
+    startReadings();
+    rebuild();
+    changed();
+    element('start').focus();
+  });
+  function update() {
+    const draft = current();
+    if (field === 'airCompressor') {
+      element('section').hidden = draft.plantKey !== 'JRE';
+      if (draft.plantKey !== 'JRE') return;
+    }
+    const legacy = !draft[field] && Boolean(draft.utilities[utilityIndex].value.trim());
+    element('legacy').hidden = !legacy;
+    element('readings').hidden = legacy;
+    element('legacy-text').textContent = legacy
+      ? t('waterLegacy', { value: draft.utilities[utilityIndex].value })
+      : '';
+    for (const side of ['start', 'end']) {
+      element(side + '-date').textContent = observationLabel(draft, side);
+      if (document.activeElement !== element(side))
+        element(side).value = draft[field]?.[side] || '';
+    }
+    const result = calculate(draft);
+    element('total').textContent =
+      `${t('consumption')}: ${legacy ? draft.utilities[utilityIndex].value : result.value || '-'} ${unit}`;
+    element('status').textContent =
+      result.applicable === false
+        ? t('airFlowStarts')
+        : result.error
+          ? t(field === 'airCompressor' ? result.error.replace('water', 'airFlow') : result.error)
+          : result.value === '-'
+            ? t(field === 'airCompressor' ? 'airFlowUnavailable' : 'waterUnavailable')
+            : '';
+    for (const side of ['start', 'end'])
+      element(side).setAttribute('aria-invalid', String(Boolean(result.error)));
+  }
+  function rebuild() {
+    if (field === 'airCompressor' && current().plantKey !== 'JRE') {
+      update();
+      return;
+    }
+    for (const side of ['start', 'end']) element(side).value = current()[field]?.[side] || '';
+    element('note').value = current().utilities[utilityIndex].note;
+    update();
+  }
+  function focusIssue() {
+    let input;
+    if (!current()[field] && current().utilities[utilityIndex].value.trim())
+      input = element('use-readings');
+    else {
+      const side =
+        ['start', 'end'].find((key) => {
+          const value = current()[field]?.[key]?.trim() || '';
+          return !value || value === '-' || scaledReading(value) === null;
+        }) || 'end';
+      input = element(side);
+    }
+    input.scrollIntoView({ block: 'center' });
+    input.focus();
+  }
+  return { rebuild, update, focusIssue };
+}
+
+export function createAdditionalReadingsPanel({ current, changed }) {
+  function update() {
+    if (current().plantKey !== 'JRE') return;
+    for (const side of ['start', 'end'])
+      $('additional-' + side + '-date').textContent = observationLabel(current(), side);
+    calculateAdditionalReadings(current().additionalReadings).forEach((result, i) => {
+      $('additional-value-' + i).textContent = result.value ? result.value + ' kWh' : '-';
+      $('additional-status-' + i).textContent = result.error ? t(result.error) : '';
+      for (const side of ['start', 'end']) {
+        $(`additional-${i}-${side}`).setAttribute('aria-invalid', String(Boolean(result.error)));
+        $(`additional-${i}-${side}`).parentElement.dataset.label =
+          `${t(side === 'start' ? 'startReading' : 'endReading')} (kWh)\n${observationLabel(current(), side)}`;
+      }
+    });
+  }
+  function rebuild() {
+    $('additional-section').hidden = current().plantKey !== 'JRE';
+    $('additional-body').replaceChildren();
+    if (current().plantKey !== 'JRE') return;
+    ADDITIONAL_METERS.forEach((name, i) => {
+      const row = node('tr');
+      const heading = node('th', name);
+      heading.scope = 'row';
+      row.append(heading);
+      for (const side of ['start', 'end']) {
+        const cell = node('td'),
+          input = node('input');
+        input.id = `additional-${i}-${side}`;
+        input.inputMode = 'decimal';
+        input.maxLength = 50;
+        input.autocomplete = 'off';
+        input.value = current().additionalReadings?.[i]?.[side] || '';
+        input.setAttribute(
+          'aria-label',
+          `${name} ${t(side === 'start' ? 'startReading' : 'endReading')} (kWh)`,
+        );
+        input.setAttribute('aria-describedby', 'additional-status-' + i);
+        input.addEventListener('input', () => {
+          current().additionalReadings ??= emptyAdditionalReadings();
+          current().additionalReadings[i][side] = input.value;
+          changed(false, [{ index: i, side }]);
+        });
+        cell.append(input);
+        row.append(cell);
+      }
+      const usage = node('td'),
+        value = node('output'),
+        status = node('p');
+      usage.dataset.label = t('consumption');
+      value.id = 'additional-value-' + i;
+      status.id = 'additional-status-' + i;
+      status.className = 'small';
+      usage.append(value, status);
+      row.append(usage);
+      $('additional-body').append(row);
+    });
+    update();
+  }
+  return { rebuild, update };
+}
 
 export function createGasPanel({ current, changed, rememberUndo, rebuildUtilities }) {
   const views = [];

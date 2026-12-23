@@ -1,15 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
+import {
+  createDraftBackup,
+  restoreDraftBackup,
+  mergePeriodEdits,
+  restoreDrafts,
+  nextDayDraft,
+  restoreWorkspace,
+  changeDraftPeriod,
+} from '../storage.js';
 import { utilityPeriods } from './fixtures/shift-utilities.mjs';
 import {
   projectGasPeriod,
   seedUtilityReadings,
   shareUtilityEdits,
   utilityConflicts,
-} from '../utility-periods.js';
-import { mergePeriodEdits } from '../period-document.js';
-import { exportAllRawReadings } from '../raw-meter-export.js';
+} from '../observations.js';
+import { exportAllRawReadings } from '../raw-export.js';
 import { buildExcelRow } from '../excel-row.js';
 import { graphValues } from '../graph-data.js';
 import {
@@ -23,7 +30,6 @@ import {
 } from '../gas.js';
 import { GAS_TABLES, R32_TEMPERATURES } from '../gas-tables.js';
 import { createDraft, calculateDraft } from '../engine.js';
-import { restoreDrafts, nextDayDraft, restoreWorkspace, changeDraftPeriod } from '../storage.js';
 import { exampleDraft } from '../examples.js';
 import { reportSnapshot } from '../server/report-data.js';
 const point = (reading, temperature) => ({

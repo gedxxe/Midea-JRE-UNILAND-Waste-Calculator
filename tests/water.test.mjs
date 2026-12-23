@@ -1,15 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateWater } from '../water.js';
+import { calculateWater } from '../utilities.js';
 import { createDraft, calculateDraft } from '../engine.js';
 import { exampleDraft } from '../examples.js';
-import { restoreDrafts, nextDayDraft, changeDraftPeriod } from '../storage.js';
+import { restoreDrafts, nextDayDraft, changeDraftPeriod, hasEnteredData } from '../storage.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
 import { buildExcelRow } from '../excel-row.js';
-import { shareUtilityEdits, utilityConflicts, moveUtilityPeriod } from '../utility-periods.js';
-import { hasEnteredData } from '../draft-records.js';
+import { shareUtilityEdits, utilityConflicts, moveUtilityPeriod } from '../observations.js';
 
 test('JRE air flow and compressor efficiency use the confirmed boundary in all modes', () => {
   for (const draft of reportPeriods('JRE', '2026-11-12')) {

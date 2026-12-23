@@ -1,6 +1,6 @@
 import { createDraft } from './engine.js';
 import { meterConfigView } from './meter-config.js';
-import { beforeMeterReporting, beforeMeterSlotReporting } from './meter-activation.js';
+import { beforeMeterReporting, beforeMeterSlotReporting } from './schema.js';
 
 export function exampleDraft(plant, config) {
   const draft = createDraft(plant, '2026-09-16', '2026-09-17', config);

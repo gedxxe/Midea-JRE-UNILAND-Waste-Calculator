@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, modernWorkspace } from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
-import { createDraftBackup } from '../../draft-backup.js';
+import { createDraftBackup } from '../../storage.js';
 
 const user = {
   id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',

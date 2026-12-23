@@ -1,7 +1,6 @@
 import { test, expect, modernWorkspace, checkpointReply } from './fixtures.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../../engine.js';
-import { restoreWorkspace } from '../../storage.js';
-import { periodKey } from '../../draft-records.js';
+import { restoreWorkspace, periodKey } from '../../storage.js';
 const id = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
 
 async function browserRecoverySetup(page, context) {

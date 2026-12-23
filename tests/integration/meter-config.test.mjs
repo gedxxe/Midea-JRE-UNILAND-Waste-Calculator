@@ -6,19 +6,18 @@ import { after, before, test } from 'node:test';
 import { usersApiHandler } from '../../api/users.js';
 import { createDraft, createNightShiftDraft, createWorkingHoursDraft } from '../../engine.js';
 import { migrate } from '../../scripts/migrations.mjs';
-import { issueSession, rateKey, sessionCookie } from '../../server/auth.js';
+import { issueSession, rateKey, sessionCookie, hashPassword } from '../../server/auth.js';
 import { createPool, transaction } from '../../server/db.js';
 import { draftsHandler } from '../../server/drafts.js';
 import { graphsHandler } from '../../server/graphs.js';
-import { hashPassword } from '../../server/password.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import {
   insertMeterConfigVersion,
   loadMeterConfigCatalog,
 } from '../../server/meter-config-store.js';
-import { buildBuiltinMeterConfig } from '../../server/meter-config-model.js';
+import { buildBuiltinMeterConfig } from '../../meter-config.js';
 import { emptyWorkingHours } from '../../storage.js';
-import { emptyNightShifts } from '../../shifts.js';
+import { emptyNightShifts } from '../../observations.js';
 
 if (!process.env.TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL must be disposable.');
 const admin = createPool(process.env.TEST_DATABASE_URL);

@@ -1,14 +1,15 @@
 import { validTime } from './reading-period.js';
-import { meterConfigView, activeMeterCoordinates } from './meter-config.js';
-import { beforeMeterReporting } from './meter-activation.js';
-import { normalizeName, decimalText, validDate } from './numbers.js';
 import {
+  meterConfigView,
+  activeMeterCoordinates,
   LEGACY_JRE_FACTORS,
   JRE_LAYOUT2_FACTORS,
   JRE_LAYOUT3_FACTORS,
   moveLegacyValues,
   moveLegacyIssues,
-} from './meter-layout.js';
+} from './meter-config.js';
+import { beforeMeterReporting } from './schema.js';
+import { normalizeName, decimalText, validDate } from './numbers.js';
 
 // Tolerate presentation differences without changing numeric reading strings.
 export const importLine = (value) =>

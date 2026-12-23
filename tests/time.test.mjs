@@ -8,8 +8,8 @@ import {
   queryNtp,
   createTimeService,
   ntpServers,
+  timeLog,
 } from '../server/ntp.js';
-import { timeLog } from '../server/log.js';
 import { NetworkClock, wibDate } from '../clock.js';
 import time from '../api/time.js';
 

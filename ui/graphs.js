@@ -1,32 +1,114 @@
-import { openPageView } from './page-views.js';
-import { monthRange, adjacentMonth } from '../graph-month.js';
-import { renderGraphReview } from './graph-review.js';
-import { renderMonthlyTable } from './graph-matrix.js';
-import { createGraphWindow } from './graph-window.js';
-import { attachGraphInteraction } from './graph-interaction.js';
-import { periodKind } from '../reading-period.js';
-import { $, node } from './dom.js';
-import { getLanguage, t } from '../i18n/index.js';
+import { t, getLanguage } from '../i18n/index.js';
+import { node, $ } from './dom.js';
 import {
+  graphPeriodLabel,
+  graphSourceLabel,
+  graphRecordStatus,
   graphTitleField,
   metricLabel,
   departmentLabel,
   graphDepartment,
   upgradeGraph,
-  graphPeriodLabel,
-  graphSourceLabel,
-  graphRecordStatus,
   graphValueLabel,
 } from '../graph-presentation.js';
+import { relatedGraphPeriods, monthRange, adjacentMonth } from '../graph-data.js';
+import { openPageView } from './navigation.js';
+import { renderMonthlyTable, attachGraphInteraction } from './graph-matrix.js';
+import { periodKind } from '../reading-period.js';
 import {
   canonicalGraphRecord,
   graphMetrics,
   graphDepartmentIds,
   defaultGraphs,
+  validYAxis,
 } from '../graph-schema.js';
 import { dayDiff, validDate } from '../numbers.js';
 import { renderGraph, exportGraph, copyGraph } from './graph-renderer.js';
-import { validYAxis } from '../graph-axis.js';
+
+// Viewport expansion is local presentation state, never native fullscreen or saved settings.
+export function createGraphWindow(dialog, filters, button) {
+  let expanded = false;
+  let filtersWereOpen = true;
+  function render() {
+    dialog.classList.toggle('graph-expanded', expanded);
+    button.setAttribute('aria-pressed', String(expanded));
+    const label = t(expanded ? 'graphRestoreWindow' : 'graphFullScreen');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.querySelector('.graph-window-label').textContent = label;
+  }
+  function setExpanded(value) {
+    if (value === expanded) return;
+    if (value) {
+      filtersWereOpen = filters.open;
+      filters.open = false;
+    } else filters.open = filtersWereOpen;
+    expanded = value;
+    render();
+    dialog.scrollTop = 0;
+  }
+  button.addEventListener('click', () => setExpanded(!expanded));
+  dialog.addEventListener('cancel', (event) => {
+    if (!expanded) return;
+    event.preventDefault();
+    setExpanded(false);
+    button.focus({ preventScroll: true });
+  });
+  return {
+    render,
+    reset() {
+      expanded = false;
+      filtersWereOpen = true;
+      filters.open = true;
+      dialog.scrollTop = 0;
+      render();
+    },
+  };
+}
+
+// Shared, value-free date diagnostics above all charts and the monthly table.
+export function renderGraphReview(records) {
+  const relevant = records.filter(
+    (r) => r.overlap || r.noValues || r.dailyCoverage || (r.autosaved && r.complete === false),
+  );
+  if (!relevant.length) return null;
+  const details = node('details', undefined, 'graph-data graph-period-review');
+  details.open = relevant.some((r) => r.overlap);
+  details.append(node('summary', t('graphReviewPeriods', { count: relevant.length })));
+  const scroller = node('div', undefined, 'graph-data-scroll');
+  scroller.tabIndex = 0;
+  scroller.setAttribute('role', 'region');
+  scroller.setAttribute('aria-label', t('graphReviewDates'));
+  const table = node('table'),
+    head = node('thead'),
+    headers = node('tr'),
+    body = node('tbody');
+  for (const key of ['graphPeriod', 'graphSource', 'graphReviewReason', 'graphRelatedPeriods']) {
+    const header = node('th', t(key));
+    header.scope = 'col';
+    headers.append(header);
+  }
+  head.append(headers);
+  table.append(head);
+  for (const record of relevant) {
+    const row = node('tr');
+    row.append(
+      node('td', graphPeriodLabel(record, getLanguage())),
+      node('td', graphSourceLabel(record, t)),
+      node('td', graphRecordStatus(record, t)),
+    );
+    const related = node('td');
+    for (const other of relatedGraphPeriods(record, records))
+      related.append(node('p', graphPeriodLabel(other, getLanguage())));
+    row.append(related);
+    body.append(row);
+  }
+  table.append(body);
+  scroller.append(table);
+  details.append(scroller, node('p', t('graphReviewKept'), 'small muted'));
+  return details;
+}
+
 export function createGraphs({
   current,
   request,

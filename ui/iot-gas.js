@@ -1,6 +1,6 @@
 import { node, svgNode } from './dom.js';
 import { getLanguage, t } from '../i18n/index.js';
-import { graphYAxis } from '../graph-axis.js';
+import { graphYAxis } from '../graph-schema.js';
 import { formatNumber } from '../numbers.js';
 import {
   IOT_GAS_HOUR_MS,
@@ -11,7 +11,7 @@ import {
   formatIotReading,
 } from '../iot-contract.js';
 import { gaugeFraction, nextGaugeScale, retainGasSample } from '../iot-gauge.js';
-import { addChartGradient, chartStats } from './chart-panel.js';
+import { addChartGradient, chartStats } from './graph-renderer.js';
 
 const alarmLabels = {
   pressure_low: 'iotGasPressureLow',

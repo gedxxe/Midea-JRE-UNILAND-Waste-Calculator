@@ -2,15 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDraft, calculateDraft } from '../engine.js';
 import { buildExcelRow } from '../excel-row.js';
-import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
-import { exportAllRawReadings, parseRawReading } from '../raw-meter-export.js';
-import { graphRecords, graphValues } from '../graph-data.js';
+import {
+  exportRawReading,
+  formatBlankReadingTemplate,
+  exportAllRawReadings,
+  parseRawReading,
+} from '../raw-export.js';
+import { graphRecords, graphValues, monthlyPeriods } from '../graph-data.js';
 import { graphMetrics } from '../graph-schema.js';
-import { monthlyPeriods } from '../graph-month.js';
-import { prepareMeterDraftEdit, mergePeriodEdits } from '../period-document.js';
+import {
+  prepareMeterDraftEdit,
+  mergePeriodEdits,
+  restorePeriodDraft,
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 import { shareElectricityEdits } from '../observations.js';
-import { restorePeriodDraft } from '../draft-records.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
 import { positiveMeterConfig } from './fixtures/meter-config-positive.mjs';
 import { createMeterConfigClient } from '../ui/meter-config-client.js';
 

@@ -1,13 +1,16 @@
 import { appOrigin, checkOrigin, endpoint, fail, HttpError, readBody, send } from './http.js';
 import { getPool } from './db.js';
-import { clientAddress, limit, readToken, requireUser } from './auth.js';
-import { tokenHash } from './password.js';
 import {
+  clientAddress,
+  limit,
+  readToken,
+  requireUser,
+  tokenHash,
   assertMeterConfigEditor,
   isMeterConfigEditor,
   withMeterConfigPublish,
-} from './meter-config-auth.js';
-import { publicMeterConfigProjection, validateMeterConfig } from './meter-config-model.js';
+} from './auth.js';
+import { publicMeterConfigProjection, validateMeterConfig } from '../meter-config.js';
 import {
   auditMeterConfig,
   canonicalJSON,

@@ -1,13 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectReport, combineReportSelections, REPORT_OPTIONS } from '../report-options.js';
+import {
+  selectReport,
+  combineReportSelections,
+  REPORT_OPTIONS,
+  createDraft,
+  calculateDraft,
+  generateFullIndonesiaReport,
+} from '../engine.js';
 import {
   seedElectricity,
   shareElectricityEdits,
   electricityConflicts,
   columnEdits,
 } from '../observations.js';
-import { createDraft, calculateDraft, generateFullIndonesiaReport } from '../engine.js';
 import { reportPeriods } from './fixtures/report-periods.mjs';
 import { exportRawReading } from '../raw-export.js';
 import { reportSnapshot } from '../server/report-data.js';

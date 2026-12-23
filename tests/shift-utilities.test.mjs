@@ -1,18 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { utilityPeriods } from './fixtures/shift-utilities.mjs';
-import { calculateDraft, createWorkingHoursDraft, createNightShiftDraft } from '../engine.js';
+import {
+  calculateDraft,
+  createWorkingHoursDraft,
+  createNightShiftDraft,
+  selectReport,
+} from '../engine.js';
 import {
   seedUtilityReadings,
   shareUtilityEdits,
   utilityConflicts,
   refillConflicts,
   moveUtilityPeriod,
-} from '../utility-periods.js';
-import { selectReport } from '../report-options.js';
-import { nextShiftPair, changeShiftPair } from '../shifts.js';
-import { restoreWorkspace, changeWorkPeriod } from '../storage.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
+  nextShiftPair,
+  changeShiftPair,
+} from '../observations.js';
+import {
+  restoreWorkspace,
+  changeWorkPeriod,
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';
 import { exportRawReading } from '../raw-export.js';

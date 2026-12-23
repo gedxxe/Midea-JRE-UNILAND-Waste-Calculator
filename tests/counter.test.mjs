@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { counterSlots, counterTrend, stepBetween, nextClockSecond } from '../counter-model.js';
+import { counterSlots, counterTrend, stepBetween, nextClockSecond } from '../ui/counter.js';
 
 test('dashboard counter preserves signed exact decimal text and units beyond Number precision', () => {
   for (const text of [

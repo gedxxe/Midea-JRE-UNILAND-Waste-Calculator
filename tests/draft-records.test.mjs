@@ -9,8 +9,9 @@ import {
   queueDepartedPeriods,
   restorePeriodQueue,
   samePeriodContent,
-} from '../draft-records.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
 const workspace = () => ({
   version: 4,

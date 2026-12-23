@@ -6,8 +6,9 @@ import {
   columnNumber,
   normalizeColumnInput,
   setStartColumn,
-} from '../meter-config-columns.js';
-import { buildBuiltinMeterConfig, validateMeterConfig } from '../meter-config.js';
+  buildBuiltinMeterConfig,
+  validateMeterConfig,
+} from '../meter-config.js';
 
 test('Excel column input uses the same bounds as the validator', () => {
   assert.equal(normalizeColumnInput(' aa '), 'AA');

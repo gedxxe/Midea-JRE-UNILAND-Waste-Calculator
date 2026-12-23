@@ -49,8 +49,8 @@ test.beforeEach(async ({ page, baseURL }, info) => {
     'i18n/meter-config.js',
     'meter-config-editor.css',
     'meter-config.js',
-    'meter-config-columns.js',
-    'meter-config-seed.js',
+    'meter-config.js',
+    'meter-config.js',
   ]) {
     await page.route(new URL(file, baseURL).href, (route) =>
       route.fulfill({

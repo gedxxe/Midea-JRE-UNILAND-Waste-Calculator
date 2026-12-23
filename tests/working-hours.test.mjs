@@ -14,11 +14,12 @@ import {
   changeWorkPeriod,
   nextDayDraft,
   useDailyMorning,
+  createDraftBackup,
+  restoreDraftBackup,
 } from '../storage.js';
 import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
 import { parseReading } from '../importer.js';
 import { reportSnapshot } from '../server/report-data.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
 import { graphRecords, graphSegments } from '../graph-data.js';
 import { workMinutes, graphPeriodText } from '../reading-period.js';
 

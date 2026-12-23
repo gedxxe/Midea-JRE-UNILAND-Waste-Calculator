@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertMeterConfigEditor, isMeterConfigEditor } from '../server/meter-config-auth.js';
+import { assertMeterConfigEditor, isMeterConfigEditor, username } from '../server/auth.js';
 import { HttpError } from '../server/http.js';
-import { username } from '../server/password.js';
 
 test('only the exact active power-engineer admin with a settled password may edit', () => {
   const editor = {

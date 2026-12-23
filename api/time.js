@@ -1,5 +1,4 @@
-import { timeLog } from '../server/log.js';
-import { createTimeService } from '../server/ntp.js';
+import { timeLog, createTimeService } from '../server/ntp.js';
 const getTime = createTimeService({ onEvent: timeLog });
 export default async function time(request, response) {
   response.setHeader('Cache-Control', 'no-store, max-age=0');

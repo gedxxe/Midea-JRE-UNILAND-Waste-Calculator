@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergePeriodEdits } from '../period-document.js';
+import { mergePeriodEdits } from '../storage.js';
 
 test('offline edits to newly present optional observations retain stored cells missing from the seed', () => {
   const stored = {

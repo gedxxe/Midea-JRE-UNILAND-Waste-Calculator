@@ -1,15 +1,9 @@
 import {
   emptyPeriodBaseline as periodBaseline,
   mergePeriodEdits as mergeEdits,
-} from '../period-document.js';
-import { $, node } from './dom.js';
-import { t, getLanguage } from '../i18n/index.js';
-import {
   STORAGE_KEY,
   restoreWorkspace as restoreSavedWorkspace,
   sameWorkspace,
-} from '../storage.js';
-import {
   queueDepartedPeriods,
   restorePeriodQueue as restoreSavedQueue,
   restorePeriodDraft as restoreSavedPeriod,
@@ -17,7 +11,9 @@ import {
   hasEnteredData as enteredData,
   PERIOD_BATCH_SIZE,
   WORKSPACE_COLLECTIONS,
-} from '../draft-records.js';
+} from '../storage.js';
+import { $, node } from './dom.js';
+import { t, getLanguage } from '../i18n/index.js';
 
 // One replaceable workspace per account. Local recovery is immediate; remote writes are coalesced.
 export function createDraftAutosave({

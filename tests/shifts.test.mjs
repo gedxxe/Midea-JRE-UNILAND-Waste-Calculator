@@ -12,16 +12,21 @@ import {
   nextShiftPair,
   syncShiftReading,
   reconcileShiftPair,
-} from '../shifts.js';
-import { emptyWorkingHours, restoreWorkspace } from '../storage.js';
+  seedElectricity,
+  shareElectricityEdits,
+} from '../observations.js';
+import {
+  emptyWorkingHours,
+  restoreWorkspace,
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 import { exampleDraft } from '../examples.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphRecords } from '../graph-data.js';
 import { workMinutes, graphPeriodText, reportLinkKey } from '../reading-period.js';
 import { exportRawReading } from '../raw-export.js';
 import { parseReading } from '../importer.js';
-import { seedElectricity, shareElectricityEdits } from '../observations.js';
 import { utilityPeriods } from './fixtures/shift-utilities.mjs';
 const owner = 'b89c2b90-bbee-4a90-bd68-a0e9fc761352';
 

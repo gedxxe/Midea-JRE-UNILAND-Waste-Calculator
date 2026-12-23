@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraftBackup, restoreDraftBackup, MAX_BACKUP_BYTES } from '../draft-backup.js';
+import { createDraftBackup, restoreDraftBackup, MAX_BACKUP_BYTES } from '../storage.js';
 import { createDraft, calculateDraft } from '../engine.js';
 import { exampleDraft } from '../examples.js';
 

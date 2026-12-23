@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import { PLANT_SCHEMAS } from '../schema.js';
 import { exampleDraft } from '../examples.js';
 import { createWorkingHoursDraft, calculateDraft } from '../engine.js';
-import { migrateMeterLayout } from '../meter-layout.js';
-import { restoreWorkspace, nextDayDraft } from '../storage.js';
+import { migrateMeterLayout } from '../meter-config.js';
+import {
+  restoreWorkspace,
+  nextDayDraft,
+  createDraftBackup,
+  restoreDraftBackup,
+} from '../storage.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { graphValues } from '../graph-data.js';
 import { GRAPH_METRICS, WORKSHEET_ROWS } from '../graph-schema.js';
 import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
 import { parseReading } from '../importer.js';
-import { createDraftBackup, restoreDraftBackup } from '../draft-backup.js';
 import { layout3Draft, unilandInput } from './fixtures/uniland-input.mjs';
 
 const rows = PLANT_SCHEMAS.UNILAND.rows;

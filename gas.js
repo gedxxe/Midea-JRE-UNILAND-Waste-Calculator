@@ -1,5 +1,9 @@
-import { GAS_TABLES, GAS_TABLE_VERSION, R32_TEMPERATURES } from './gas-tables.js';
-import { UNILAND_GAS_TABLES } from './uniland-gas-tables.js';
+import {
+  GAS_TABLES,
+  GAS_TABLE_VERSION,
+  R32_TEMPERATURES,
+  UNILAND_GAS_TABLES,
+} from './gas-tables.js';
 import { decimalText, formatNumber, scaledReading } from './numbers.js';
 export { GAS_TABLE_VERSION };
 export const JRE_GAS_INPUT_VERSION = 'jre-2026-11-r32-kg-v2';

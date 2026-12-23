@@ -2,12 +2,7 @@ import { test, expect, modernWorkspace, checkpointReply } from './fixtures.js';
 import { createDraft } from '../../engine.js';
 import { reportSnapshot } from '../../server/report-data.js';
 import { graphRecords } from '../../graph-data.js';
-import {
-  periodKey,
-  workspaceDrafts,
-  hasEnteredData,
-  samePeriodContent,
-} from '../../draft-records.js';
+import { periodKey, workspaceDrafts, hasEnteredData, samePeriodContent } from '../../storage.js';
 const user = {
   id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
   username: 'draft-user',
