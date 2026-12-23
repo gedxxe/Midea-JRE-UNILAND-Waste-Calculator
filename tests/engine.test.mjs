@@ -1,12 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLANT_SCHEMAS } from '../schema.js';
-import { createDraft, calculateDraft, generateFullIndonesiaReport } from '../engine.js';
-import { scaledReading, parseFlexibleNumber, shiftDate, formatSignedNumber } from '../numbers.js';
-import { buildWorksheet, worksheetRowToTSV } from '../excel-row.js';
+import {
+  createDraft,
+  calculateDraft,
+  generateFullIndonesiaReport,
+  comparisonMessage,
+  groupIncludedMeters,
+} from '../engine.js';
+import {
+  scaledReading,
+  parseFlexibleNumber,
+  shiftDate,
+  formatSignedNumber,
+  decimalText,
+} from '../numbers.js';
+import { buildWorksheet, worksheetRowToTSV, buildExcelRow } from '../excel-row.js';
 import { parseReading, planTablePaste } from '../importer.js';
-import { restoreDrafts, nextDayDraft } from '../storage.js';
-import { exportRawReading } from '../raw-export.js';
+import { restoreDrafts, nextDayDraft, changeDraftPeriod, hasEnteredData } from '../storage.js';
+import { exportRawReading, formatBlankReadingTemplate } from '../raw-export.js';
+import { reportPeriods } from './fixtures/report-periods.mjs';
+import {
+  emptyAdditionalReadings,
+  calculateAdditionalReadings,
+  calculateWater,
+} from '../utilities.js';
+import { exampleDraft } from '../examples.js';
+import { reportSnapshot } from '../server/report-data.js';
+import { graphValues } from '../graph-data.js';
+import { shareUtilityEdits, utilityConflicts, moveUtilityPeriod } from '../observations.js';
 
 function complete(plant = 'JRE', start = '2026-09-16', end = '2026-09-17') {
   const draft = createDraft(plant, start, end);
@@ -503,3 +525,345 @@ test('next day copies only the ending baseline and resets utilities and inactive
   assert.equal(next.utilities[0].value, '');
   assert.throws(() => nextDayDraft(createDraft('JRE', '2026-09-16', '2026-09-17')));
 });
+
+test('the cumulative maximum is checked exactly before floating-point rounding', () => {
+  for (const value of ['1000000000000.000001', '1000000000000,000060', '+01000000000000.000001']) {
+    assert.equal(decimalText(value), null, value);
+    assert.equal(scaledReading(value), null, value);
+  }
+  assert.equal(scaledReading('1000000000000.000000'), 1000000000000000000n);
+  assert.equal(scaledReading('999999999999.999999'), 999999999999999999n);
+});
+
+test('Building2 warning identifies the exact parent, grouped children and converted excess', () => {
+  const d = reportPeriods('JRE', '2026-10-27')[0];
+  d.rows[18].end[0] = '1001';
+  const r = calculateDraft(d),
+    note = r.issues.find((i) => i.code === 'NET_USAGE_NEGATIVE' && i.rowIndex === 18);
+  assert.ok(note);
+  assert.equal(note.comparison.parent.energy, 1);
+  assert.equal(note.comparison.parent.rowIndex, 18);
+  assert.equal(note.comparison.children.length, 10);
+  const groups = groupIncludedMeters(note.comparison.children);
+  assert.deepEqual(groups[0].meters, [1, 2, 3, 4]);
+  assert.equal(groups.filter((g) => g.name === 'Heat Exchanger').length, 1);
+  assert.equal(note.comparison.excess, note.comparison.total - 1);
+  assert.ok(!note.message.includes('Heat Exchanger and Heat Exchanger'));
+  assert.match(note.message, /Heat Exchanger, meters 1, 2, 3, 4/);
+  assert.match(note.message, /1 kWh/);
+});
+test('component-net and missing-meter notes point to exact source components', () => {
+  const d = reportPeriods('JRE', '2026-10-27')[0];
+  d.rows[15].end[2] = '1001';
+  let r = calculateDraft(d),
+    note = r.issues.find((i) => i.code === 'NET_USAGE_NEGATIVE' && i.rowIndex === 15);
+  assert.equal(note.comparison.parent.meterIndex, 2);
+  assert.equal(note.comparison.parent.energy, 1);
+  assert.deepEqual(
+    note.comparison.children.map((c) => [c.rowIndex, c.meterIndex]),
+    [[3, 5]],
+  );
+  d.rows[3].end[5] = '';
+  r = calculateDraft(d);
+  note = r.issues.find((i) => i.code === 'DEPENDENCY_UNAVAILABLE' && i.rowIndex === 15);
+  assert.equal(note.comparison.children[0].energy, null);
+  assert.match(note.message, /Window, meter 6/);
+});
+test('comparison descriptions use the supplied plant units without inventing relationships', () => {
+  const c = {
+    parent: { name: 'Building A', rowIndex: 4, meterIndex: null, energy: 0.1, unit: 'MWh' },
+    children: [{ name: 'Included meter', rowIndex: 5, meterIndex: 1, energy: 0.10000001 }],
+    total: 0.10000001,
+    excess: 0.00000001,
+  };
+  assert.match(comparisonMessage(c), /0.00000001 MWh/);
+  assert.match(comparisonMessage(c), /meter 2/);
+});
+
+test('JRE T1–T4 add precise unnumbered notes without changing meters, raw export, worksheet or graphs', () => {
+  const d = exampleDraft('JRE'),
+    before = calculateDraft(d),
+    raw = exportRawReading(d).text;
+  const previous = reportSnapshot(d);
+  d.additionalReadings = [
+    { start: '999999999.123456', end: '999999999.123457' },
+    { start: '123,25', end: '126.75' },
+    { start: '0', end: '0' },
+    { start: '100', end: '115' },
+  ];
+  const result = calculateDraft(d),
+    snapshot = reportSnapshot(d);
+  assert.equal(result.success, true);
+  assert.match(
+    result.mainText,
+    /Additional readings:\nT1 consumption: 0.000001 kWh\nT2 consumption: 3.5 kWh\nT3 consumption: 0 kWh\nT4 consumption: 15 kWh$/,
+  );
+  for (const key of [
+    'calculatedRows',
+    'totalDirectEnergy',
+    'subAreasSumKWh',
+    'gapKWh',
+    'gapPercent',
+    'worksheetText',
+  ])
+    assert.deepEqual(result[key], before[key]);
+  assert.deepEqual(graphValues(snapshot, 'JRE'), graphValues(previous, 'JRE'));
+  assert.equal(exportRawReading(d).text, raw);
+  assert.doesNotMatch(formatBlankReadingTemplate('JRE'), /T[1-4]/);
+  assert.deepEqual(snapshot.draft.additionalReadings, d.additionalReadings);
+  assert.equal(snapshot.output.additionalReadings[1].value, '3.5');
+  assert.match(
+    generateFullIndonesiaReport(result, calculateDraft(exampleDraft('UNILAND'))),
+    /T4 consumption: 15 kWh/,
+  );
+  const other = exampleDraft('UNILAND');
+  other.additionalReadings = d.additionalReadings;
+  assert.doesNotMatch(calculateDraft(other).mainText, /T[1-4] consumption/);
+  assert.doesNotMatch(previous.output.reportText, /Additional readings/);
+  d.endDate = '2026-09-19';
+  const combinedPeriod = calculateDraft(d);
+  assert.match(combinedPeriod.mainText, /3 DAYS/);
+  assert.match(combinedPeriod.mainText, /T4 consumption: 15 kWh/);
+});
+
+test('empty optional pairs are omitted; partial and invalid pairs cannot become completed reports', () => {
+  const d = exampleDraft('JRE');
+  d.additionalReadings = emptyAdditionalReadings();
+  assert.equal(calculateDraft(d).success, true);
+  assert.doesNotMatch(calculateDraft(d).mainText, /Additional readings/);
+  for (const end of ['', '1e3', '-1', '1,000.25', '1000000000001', '1.1234567']) {
+    d.additionalReadings[0] = { start: '100', end };
+    assert.equal(calculateDraft(d).success, false);
+    assert.throws(() => reportSnapshot(d), /INCOMPLETE_REPORT/);
+  }
+  for (const end of ['-', '99']) {
+    d.additionalReadings[0] = { start: '100', end };
+    const result = calculateDraft(d);
+    assert.equal(result.success, true);
+    assert.match(result.mainText, /T1 consumption: - kWh/);
+    assert.match(result.checks, /T1:/);
+  }
+  assert.equal(calculateAdditionalReadings()[0].active, false);
+});
+
+test('additional pairs survive partial draft restore and date movement without inventing observations', () => {
+  const d = exampleDraft('JRE');
+  const restore = (input) =>
+    restoreDrafts(
+      JSON.stringify({ version: 4, drafts: { UNILAND: createDraft('UNILAND'), JRE: input } }),
+    ).JRE;
+  assert.equal(restore(d).additionalReadings, undefined);
+  d.additionalReadings = emptyAdditionalReadings();
+  d.additionalReadings[0] = { start: '100,00', end: '120.50' };
+  const next = nextDayDraft(d);
+  assert.deepEqual(next.additionalReadings[0], { start: '120.50', end: '' });
+  assert.deepEqual(
+    changeDraftPeriod(d, d.endDate, next.endDate).additionalReadings,
+    next.additionalReadings,
+  );
+  const interim = changeDraftPeriod(d, d.endDate, d.endDate);
+  assert.deepEqual(
+    changeDraftPeriod(interim, d.endDate, next.endDate, d).additionalReadings,
+    next.additionalReadings,
+  );
+  assert.deepEqual(restore(next).additionalReadings, next.additionalReadings);
+  assert.throws(() => nextDayDraft(restore(next)), /end readings/);
+  d.additionalReadings[0].end = '';
+  assert.throws(() => nextDayDraft(d), /T1/);
+  assert.deepEqual(restore(d).additionalReadings, d.additionalReadings);
+  d.additionalReadings[0].start = 123;
+  assert.throws(() => restore(d), /additional readings/);
+  d.additionalReadings = [];
+  assert.throws(() => restore(d), /additional readings/);
+});
+
+test('legacy UNILAND pairs remain recoverable but never become JRE readings or new UNILAND notes', () => {
+  const legacy = exampleDraft('UNILAND');
+  legacy.additionalReadings = emptyAdditionalReadings();
+  legacy.additionalReadings[0] = { start: '100.25', end: 'unfinished' };
+  const before = structuredClone(legacy);
+  const restored = restoreDrafts(
+    JSON.stringify({ version: 4, drafts: { JRE: createDraft('JRE'), UNILAND: legacy } }),
+  );
+  assert.deepEqual(restored.UNILAND.additionalReadings, legacy.additionalReadings);
+  assert.equal(restored.JRE.additionalReadings, undefined);
+  const snapshot = reportSnapshot(restored.UNILAND);
+  assert.deepEqual(snapshot.draft.additionalReadings, legacy.additionalReadings);
+  assert.doesNotMatch(snapshot.output.reportText, /T[1-4] consumption|Additional readings/);
+  assert.equal(calculateDraft(restored.UNILAND).success, true);
+  assert.equal(nextDayDraft(restored.UNILAND).additionalReadings[0].start, 'unfinished');
+  assert.deepEqual(legacy, before);
+});
+
+test('JRE air flow and compressor efficiency use the confirmed boundary in all modes', () => {
+  for (const draft of reportPeriods('JRE', '2026-11-12')) {
+    draft.airCompressor = { start: '999999999.123456', end: '1000000099.123456' };
+    const report = calculateDraft(draft);
+    const factor =
+      draft.periodKind === 'workingHours' ? 4 : draft.periodKind === 'nightShift' ? 6 : 10;
+    assert.equal(report.airCompressorResult.value, '100');
+    assert.equal(report.airCompressorResult.electricity, String(factor * 44));
+    assert.equal(report.airCompressorResult.ratio, String((factor * 44) / 100));
+    assert.match(report.reportSectionText, /Air Compressor: 100 Nm³/);
+    assert.equal(graphValues(reportSnapshot(draft), 'JRE').u5, 100);
+    const excel = buildExcelRow(draft, report);
+    assert.equal(excel.values[excel.columns.findIndex((c) => c.column === 'AB')], '100');
+    assert.equal(
+      excel.values[excel.columns.findIndex((c) => c.column === 'AC')],
+      String((factor * 44) / 100),
+    );
+  }
+  for (const draft of reportPeriods('JRE', '2026-11-11')) {
+    draft.airCompressor = { start: '10', end: '20' };
+    const result = calculateDraft(draft);
+    assert.equal(result.airCompressorResult.applicable, false);
+    assert.doesNotMatch(result.reportSectionText, /Air Compressor: 10 Nm³/);
+    assert.deepEqual(draft.airCompressor, { start: '10', end: '20' });
+  }
+  const uniland = reportPeriods('UNILAND', '2026-11-12')[0];
+  assert.equal(calculateDraft(uniland).airCompressorResult.applicable, false);
+});
+
+test('zero compressor inputs are valid; missing energy or zero flow never fabricates an efficiency', () => {
+  const draft = reportPeriods('JRE', '2026-11-12')[0];
+  for (const index of [11, 12, 13, 14]) draft.rows[index].end = [...draft.rows[index].start];
+  draft.airCompressor = { start: '1', end: '101' };
+  assert.equal(calculateDraft(draft).airCompressorResult.ratio, '0');
+  draft.rows[12].end[0] = '';
+  assert.equal(calculateDraft(draft).airCompressorResult.ratio, '');
+  draft.airCompressor.end = '1';
+  const report = calculateDraft(draft),
+    excel = buildExcelRow(draft, report);
+  assert.equal(report.airCompressorResult.value, '0');
+  assert.equal(excel.values[excel.columns.findIndex((c) => c.column === 'AC')], '');
+  assert.equal(excel.values.length, 49);
+  for (const end of ['', '-', '0', 'bad']) {
+    draft.airCompressor.end = end;
+    assert.equal(calculateDraft(draft).airCompressorResult.ratio, '');
+    assert.equal(reportSnapshot(draft, { allowPartial: true }).draft.airCompressor.end, end);
+  }
+});
+
+test('air-only partial input is entered data and retains raw strings through restore and date movement', () => {
+  const draft = createDraft('JRE', '2026-11-12', '2026-11-13');
+  draft.airCompressor = { start: '0010,000001', end: '0020.000002' };
+  assert.equal(hasEnteredData(draft), true);
+  const saved = restoreDrafts(
+    JSON.stringify({ version: 4, drafts: { JRE: draft, UNILAND: createDraft('UNILAND') } }),
+  ).JRE;
+  assert.deepEqual(saved.airCompressor, draft.airCompressor);
+  assert.equal(calculateDraft(saved).airCompressorResult.value, '10.000001');
+  assert.deepEqual(changeDraftPeriod(saved, '2026-11-13', '2026-11-14').airCompressor, {
+    start: '0020.000002',
+    end: '',
+  });
+  saved.rows.forEach((row) => row.end.fill('100'));
+  assert.deepEqual(nextDayDraft(saved).airCompressor, { start: '0020.000002', end: '' });
+  const old = structuredClone(draft);
+  old.meterLayout = 7;
+  delete old.airCompressor;
+  old.utilities.pop();
+  const restored = restoreDrafts(
+    JSON.stringify({ version: 4, drafts: { JRE: old, UNILAND: createDraft('UNILAND') } }),
+  ).JRE;
+  assert.deepEqual(restored.rows, old.rows);
+  assert.deepEqual(restored.utilities.slice(0, 5), old.utilities);
+  assert.deepEqual(restored.airCompressor, { start: '', end: '' });
+  delete draft.airCompressor;
+  assert.throws(
+    () =>
+      restoreDrafts(
+        JSON.stringify({ version: 4, drafts: { JRE: draft, UNILAND: createDraft('UNILAND') } }),
+      ),
+    /Air Compressor/,
+  );
+});
+
+test('air observations share only matching timestamps and conflicting values remain conflicts', () => {
+  const periods = reportPeriods('JRE', '2026-11-12');
+  periods[1].airCompressor = { start: '10', end: '14' };
+  const shared = shareUtilityEdits(periods, 'workingHours', [
+    { kind: 'airCompressor', side: 'end' },
+  ]);
+  assert.equal(shared[2].airCompressor.start, '14');
+  assert.equal(shared[0].airCompressor.end, '');
+  shared[2].airCompressor.start = '15';
+  assert.ok(utilityConflicts(shared).some((c) => c.kind === 'airCompressor'));
+  const next = createDraft('JRE', '2026-11-13', '2026-11-14');
+  shared[0].airCompressor.end = '20';
+  assert.equal(moveUtilityPeriod(next, shared[0], []).airCompressor.start, '20');
+});
+
+for (const plant of ['JRE', 'UNILAND']) {
+  test(
+    plant +
+      ' water uses cumulative end minus start with exact decimal subtraction and original report date',
+    () => {
+      const d = exampleDraft(plant);
+      d.water = { start: '999999999.123456', end: '999999999.123457' };
+      const result = calculateDraft(d);
+      assert.equal(result.waterResult.value, '0.000001');
+      assert.match(result.mainText, /SEPTEMBER 16, 2026/);
+      assert.match(result.mainText, /Water: 0.000001 m³/);
+      d.water = { start: '123,25', end: '126.75' };
+      d.utilities[4].value = '999'; // Legacy/client totals never override raw readings.
+      const snapshot = reportSnapshot(d);
+      assert.match(snapshot.output.reportText, /Water: 3.5 m³/);
+      assert.deepEqual(snapshot.draft.water, d.water);
+      assert.equal(graphValues(snapshot, plant).u4, 3.5);
+      assert.equal(calculateWater({ start: '0', end: '0' }).value, '0');
+    },
+  );
+
+  test(
+    plant +
+      ' water stays optional, but partial or invalid readings cannot be saved as a completed report',
+    () => {
+      assert.equal(calculateWater(undefined).active, false);
+      assert.equal(calculateWater({ start: '', end: '' }).active, false);
+      const d = exampleDraft(plant);
+      for (const end of ['', '1e3', '1,000.25', '-1', '1000000000001', '1.1234567']) {
+        d.water = { start: '100', end };
+        assert.equal(calculateDraft(d).success, false);
+        assert.throws(() => reportSnapshot(d), /INCOMPLETE_REPORT/);
+      }
+      for (const end of ['-', '99']) {
+        d.water = { start: '100', end };
+        const result = calculateDraft(d);
+        assert.equal(result.success, true);
+        assert.match(result.mainText, /Water: - m³/);
+        assert.ok(result.issues.some((i) => i.code.startsWith('WATER_')));
+      }
+    },
+  );
+
+  test(
+    plant +
+      ' water drafts survive restore, date changes and next day without inventing old raw readings',
+    () => {
+      const d = exampleDraft(plant);
+      d.water = { start: '100,00', end: '120.50' };
+      const restore = (input) =>
+        restoreDrafts(
+          JSON.stringify({
+            version: 4,
+            drafts: { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND'), [plant]: input },
+          }),
+        )[plant];
+      assert.deepEqual(restore(d).water, d.water);
+      const next = nextDayDraft(d);
+      assert.deepEqual(next.water, { start: '120.50', end: '' });
+      assert.deepEqual(changeDraftPeriod(d, d.endDate, next.endDate).water, next.water);
+      d.water.end = '';
+      assert.throws(() => nextDayDraft(d), /water reading/);
+      d.water.start = 123;
+      assert.throws(() => restore(d), /water readings/);
+      delete d.water;
+      d.utilities[4] = { value: '12.5', note: 'Existing saved consumption' };
+      const legacy = restore(d);
+      assert.equal(legacy.water, undefined);
+      assert.match(calculateDraft(legacy).mainText, /Water: 12.5 m³/);
+      assert.equal(nextDayDraft(legacy).water, undefined);
+    },
+  );
+}

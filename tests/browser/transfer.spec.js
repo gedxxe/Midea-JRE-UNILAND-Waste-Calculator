@@ -1,9 +1,19 @@
 import { test, expect, modernWorkspace } from './fixtures.js';
 import { formatBlankReadingTemplate, exportAllRawReadings } from '../../raw-export.js';
-import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../../engine.js';
+import {
+  createDraft,
+  createWorkingHoursDraft,
+  createNightShiftDraft,
+  calculateDraft,
+} from '../../engine.js';
 import { periodKey } from '../../storage.js';
 import { PLANT_SCHEMAS } from '../../schema.js';
 import { reportPeriods } from '../fixtures/report-periods.mjs';
+import { excelWorkspace } from '../fixtures/excel-periods.mjs';
+import { parseReading } from '../../importer.js';
+import { readFile } from 'node:fs/promises';
+import { buildExcelRow, excelRowToTSV } from '../../excel-row.js';
+
 const cell = (page, row, side = 'start', meter = 0) =>
   page.locator(
     '.meter-input[data-row="' + row + '"][data-side="' + side + '"][data-meter="' + meter + '"]',
@@ -583,3 +593,437 @@ test('an older morning copy imports all named fields without selection metadata 
   expect(draft.airCompressor).toEqual({ start: '', end: '' });
   expect(errors).toEqual([]);
 });
+
+// raw meter export
+{
+  async function setup(page) {
+    let workspace = modernWorkspace(excelWorkspace()),
+      version = 1,
+      writes = 0;
+    for (const collection of ['drafts', 'workingHours', 'nightShifts'])
+      for (const plant of ['JRE', 'UNILAND'])
+        workspace[collection][plant].gas.entries[3].refills = [
+          {
+            before: { reading: '700.000001', temperature: '31,25', unit: 'mm' },
+            after: { reading: '800,000002', temperature: '32.5', unit: 'mm' },
+          },
+        ];
+    const original = structuredClone(workspace),
+      errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/api/auth', (r) =>
+      r.fulfill({
+        json: {
+          available: true,
+          user: {
+            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+            username: 'raw-test',
+            role: 'operator',
+            mustChangePassword: false,
+          },
+        },
+      }),
+    );
+    await page.route('**/api/time', (r) =>
+      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
+    );
+    await page.route('**/api/drafts', (r) => {
+      if (r.request().method() === 'POST') {
+        writes++;
+        workspace = r.request().postDataJSON().workspace;
+        version++;
+      }
+      return r.fulfill({ json: { workspace, version, updated_at: '2026-11-01T01:00:00Z' } });
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/app');
+    await expect(page.locator('#save-status')).toContainText('All changes saved');
+    await page.locator('#dismiss-guide').click();
+    return { original, errors, writes: () => writes };
+  }
+
+  for (const plant of ['JRE', 'UNILAND'])
+    for (const [mode, collection] of [
+      ['daily', 'drafts'],
+      ['workingHours', 'workingHours'],
+      ['nightShift', 'nightShifts'],
+    ])
+      test(`${plant} ${mode} all raw copy includes exact endpoints, utilities and refills`, async ({
+        page,
+        context,
+      }) => {
+        await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+        const { original, errors, writes } = await setup(page),
+          draft = original[collection][plant];
+        await page.locator(`[data-plant="${plant}"]`).click();
+        await page.locator('#reading-mode').selectOption(mode);
+        await page.locator('#open-raw-export').click();
+        await expect(page.locator('#raw-export-scope')).toHaveValue('all');
+        await expect(page.locator('#raw-export-side')).toHaveValue('end');
+        let endText;
+        for (const side of ['start', 'end']) {
+          await page.locator('#raw-export-side').selectOption(side);
+          const text = await page.locator('#raw-export-preview').inputValue();
+          expect(text).toContain(`LPG: ${draft.gas.entries[0][side].reading} %`);
+          expect(text).toContain(`Oxygen: ${draft.gas.entries[1][side].reading} mmWC`);
+          expect(text).toContain(`Nitrogen: ${draft.gas.entries[2][side].reading} mmH2O`);
+          expect(text).toContain(`Water: ${draft.water[side]} m³`);
+          expect(text).toContain('Before: 700.000001 mm; temperature: 31,25 °C');
+          expect(text).toContain('After: 800,000002 mm; temperature: 32.5 °C');
+          if (plant === 'JRE')
+            expect(text).toContain(`T4: ${draft.additionalReadings[3][side]} kWh`);
+          else {
+            expect(text).toContain('Trafo 1, 2 and 3 cumulative readings are in MWh.');
+            expect(text).not.toMatch(/\nT[1-4]:/);
+            expect(text).toContain(`Air Compressor: ${draft.utilities[1].value} Nm3`);
+            expect(text).toContain('Entered values, not cumulative meter readings.');
+          }
+          await expect(page.locator('#copy-raw-export')).toBeEnabled();
+          if (side === 'end') endText = text;
+        }
+        await page.locator('#copy-raw-export').click();
+        await expect
+          .poll(() =>
+            page.evaluate(async () =>
+              (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'),
+            ),
+          )
+          .toBe(endText);
+        await page.locator('#raw-export-scope').selectOption('electricity');
+        const electric = await page.locator('#raw-export-preview').inputValue();
+        expect(parseReading(electric, plant).success).toBe(true);
+        expect(electric).not.toContain('Gas readings:');
+        await page.locator('[data-close-dialog="raw-export-dialog"]').click();
+        for (const language of ['zh-CN', 'id']) {
+          await page.locator('#language-select').selectOption(language);
+          await page.locator('#open-raw-export').click();
+          await expect(page.locator('#raw-export-preview')).toHaveValue(endText);
+          await page.locator('[data-close-dialog="raw-export-dialog"]').click();
+        }
+        expect(writes()).toBe(0);
+        expect(errors).toEqual([]);
+      });
+
+  test('all raw copy shows unfilled extras and scopes pending clipboard feedback', async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.locator('#additional-0-end').fill('');
+    await page.locator('#open-raw-export').click();
+    await expect(page.locator('#raw-export-preview')).toHaveValue(/T1: ____ kWh/);
+    await expect(page.locator('#raw-export-status')).toContainText('Unfilled readings');
+    await expect(page.locator('#copy-raw-export')).toBeEnabled();
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: () =>
+            new Promise((resolve) => {
+              window.releaseRawCopy = resolve;
+            }),
+        },
+      }),
+    );
+    await page.locator('#copy-raw-export').click();
+    await page.waitForFunction(() => typeof window.releaseRawCopy === 'function');
+    await page.locator('#raw-export-scope').selectOption('electricity');
+    await page.evaluate(() => window.releaseRawCopy());
+    await expect(page.locator('#toast')).not.toContainText('Copied');
+    await page.locator('[data-close-dialog="raw-export-dialog"]').click();
+    await page.locator('[data-gas="R32"] [data-gas-temperature="end"]').fill('unfinished');
+    await page.locator('#open-raw-export').click();
+    await expect(page.locator('#copy-raw-export')).toBeDisabled();
+    await expect(page.locator('#raw-export-status')).toContainText('temperature');
+    await page.locator('#raw-export-scope').selectOption('electricity');
+    await expect(page.locator('#copy-raw-export')).toBeEnabled();
+  });
+}
+
+test.describe('raw template', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/time', (route) =>
+      route.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
+    );
+  });
+
+  test('blank templates copy and download before login even when the account service is unavailable', async ({
+    page,
+    context,
+  }, info) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.route('**/api/auth', (route) =>
+      route.fulfill({ json: { available: false, user: null } }),
+    );
+    await page.goto('/');
+    await expect(page.locator('#report-workspace')).toBeHidden();
+    await expect(page.locator('.release-footer [data-open-raw-template]')).toHaveCount(0);
+    await expect(page.locator('[data-open-raw-template]:visible')).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath('login-template.png'), fullPage: true });
+    for (const language of ['en', 'zh-CN', 'id']) {
+      await page.locator('select:visible').selectOption(language);
+      await page.locator('[data-open-raw-template]:visible').click();
+      for (const plant of ['JRE', 'UNILAND']) {
+        await page.locator('#raw-template-plant').selectOption(plant);
+        const expected = formatBlankReadingTemplate(plant);
+        await expect(page.locator('#raw-template-preview')).toHaveValue(expected);
+        await page.locator('#copy-raw-template').click();
+        await expect
+          .poll(() =>
+            page.evaluate(async () =>
+              (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'),
+            ),
+          )
+          .toBe(expected);
+        const downloading = page.waitForEvent('download');
+        await page.locator('#download-raw-template').click();
+        const download = await downloading;
+        expect(download.suggestedFilename()).toBe(`${plant.toLowerCase()}-blank-readings.txt`);
+        expect(await readFile(await download.path(), 'utf8')).toBe(expected);
+        const box = await page.locator('#raw-template-dialog').boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+      }
+      if (language === 'en')
+        await page.screenshot({ path: info.outputPath('blank-template.png'), fullPage: true });
+      await page.locator('[data-close-dialog="raw-template-dialog"]').click();
+      await expect(page.locator('#raw-template-dialog')).toBeHidden();
+      await expect(page.locator('#report-workspace')).toBeHidden();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('blank template leaves a filled draft and report unchanged and supports manual copy', async ({
+    page,
+  }, info) => {
+    await page.route('**/api/auth', (route) =>
+      route.fulfill({
+        json: {
+          available: true,
+          user: {
+            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+            username: 'test-operator',
+            role: 'operator',
+            mustChangePassword: false,
+          },
+        },
+      }),
+    );
+    await page.goto('/');
+    await expect(page.locator('#report-workspace')).toBeVisible();
+    await expect(page.locator('#login-raw-template')).toBeHidden();
+    await expect(page.locator('[data-open-raw-template]:visible')).toHaveCount(1);
+    await expect(page.locator('.release-footer [data-open-raw-template]')).toHaveCount(0);
+    await page.locator('#load-example').click();
+    const report = await page.locator('#report-preview').inputValue();
+    const readings = await page
+      .locator('.meter-input')
+      .evaluateAll((inputs) => inputs.map((input) => input.value));
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async () => {
+            throw new Error('Clipboard denied in test');
+          },
+        },
+      }),
+    );
+    for (const language of ['en', 'zh-CN', 'id']) {
+      await page.locator('#language-select').selectOption(language);
+      await page.locator('#report-workspace [data-open-raw-template]').click();
+      await expect(page.locator('#raw-template-preview')).toHaveValue(
+        formatBlankReadingTemplate('JRE'),
+      );
+      await page.locator('#copy-raw-template').click();
+      await expect(page.locator('#raw-template-preview')).toBeFocused();
+      expect(
+        await page
+          .locator('#raw-template-preview')
+          .evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)),
+      ).toBe(formatBlankReadingTemplate('JRE'));
+      await page.locator('[data-close-dialog="raw-template-dialog"]').click();
+      await expect(page.locator('#raw-template-dialog')).toBeHidden();
+      await expect(page.locator('#report-preview')).toHaveValue(report);
+      expect(
+        await page
+          .locator('.meter-input')
+          .evaluateAll((inputs) => inputs.map((input) => input.value)),
+      ).toEqual(readings);
+    }
+    await page.locator('[data-plant="UNILAND"]').click();
+    await page.locator('#report-workspace [data-open-raw-template]').click();
+    await expect(page.locator('#raw-template-plant')).toHaveValue('UNILAND');
+    await expect(page.locator('#raw-template-preview')).toHaveValue(
+      formatBlankReadingTemplate('UNILAND'),
+    );
+    await page.locator('[data-close-dialog="raw-template-dialog"]').click();
+    await expect(page.locator('#raw-template-dialog')).toBeHidden();
+    await page.locator('#report-workspace [data-open-raw-template]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('workspace-template.png') });
+    await page.route('**/api/auth', (route) =>
+      route.fulfill({ json: { available: true, user: null } }),
+    );
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('#account-session > summary').click();
+    await page.locator('#logout').click();
+    await expect(page.locator('#report-workspace')).toBeHidden();
+    await expect(page.locator('[data-open-raw-template]:visible')).toHaveCount(1);
+    await page.locator('[data-open-raw-template]:visible').click();
+    await page.locator('#raw-template-plant').selectOption('JRE');
+    await expect(page.locator('#raw-template-preview')).toHaveValue(
+      formatBlankReadingTemplate('JRE'),
+    );
+  });
+});
+
+// excel row
+{
+  async function setup(page, zero = false) {
+    let workspace = modernWorkspace(excelWorkspace(zero)),
+      version = 1;
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/api/time', (r) =>
+      r.fulfill({ status: 503, json: { error: 'TIME_UNAVAILABLE' } }),
+    );
+    await page.route('**/api/auth', (r) =>
+      r.fulfill({
+        json: {
+          available: true,
+          user: {
+            id: 'b89c2b90-bbee-4a90-bd68-a0e9fc761352',
+            username: 'excel-operator',
+            role: 'operator',
+            mustChangePassword: false,
+          },
+        },
+      }),
+    );
+    await page.route('**/api/drafts', (r) => {
+      if (r.request().method() === 'POST') {
+        workspace = r.request().postDataJSON().workspace;
+        version++;
+      }
+      return r.fulfill({ json: { workspace, version, updated_at: '2026-10-28T00:00:00Z' } });
+    });
+    await page.goto('/app');
+    await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+    return { errors };
+  }
+  const read = (page) => page.evaluate(async () => navigator.clipboard.readText());
+  for (const plant of ['JRE', 'UNILAND']) {
+    test(
+      plant +
+        ' copies the exact current Excel range for daily, Day and Night in either copy control',
+      async ({ page, context }, info) => {
+        await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+        const { errors } = await setup(page);
+        await page.locator('[data-plant="' + plant + '"]').click();
+        const source = excelWorkspace();
+        for (const [mode, key] of [
+          ['daily', 'drafts'],
+          ['workingHours', 'workingHours'],
+          ['nightShift', 'nightShifts'],
+        ]) {
+          await page.selectOption('#reading-mode', mode);
+          await page.selectOption('#report-view', 'plant');
+          const draft = source[key][plant],
+            model = buildExcelRow(draft, calculateDraft(draft)),
+            expected = excelRowToTSV(model);
+          await expect(page.locator('#excel-row-note')).toContainText(
+            'Excel ' + model.start + ':' + model.end,
+          );
+          await expect(page.locator('#copy-worksheet')).toBeEnabled();
+          await page.locator('#copy-worksheet').click();
+          await expect.poll(() => read(page)).toBe(expected);
+          expect((await read(page)).split('\t').length).toBe(plant === 'JRE' ? 49 : 44);
+          await page.selectOption('#report-view', 'worksheet');
+          await expect(page.locator('#copy-worksheet')).toBeHidden();
+          await expect(page.locator('#copy-note')).toContainText(model.separator + ' stays blank');
+          await page.locator('#copy-report').click();
+          await expect.poll(() => read(page)).toBe(expected);
+          await expect(page.locator('#report-preview')).toHaveValue(
+            new RegExp('^' + model.start + ':'),
+          );
+          if (plant === 'UNILAND')
+            await expect(page.locator('#report-preview')).toHaveValue(/CQ: Nitrogen \(mmH2O\) =/);
+        }
+        const report = await page.locator('#report-preview').inputValue(),
+          bytes = await read(page);
+        for (const language of ['zh-CN', 'id', 'en']) {
+          await page.selectOption('#language-select', language);
+          await expect(page.locator('#report-preview')).toHaveValue(report);
+          await page.locator('#copy-report').click();
+          await expect.poll(() => read(page)).toBe(bytes);
+        }
+        await page
+          .locator('.result-card')
+          .screenshot({ path: info.outputPath('excel-' + plant + '.png') });
+        expect(errors).toEqual([]);
+      },
+    );
+  }
+  test('Excel manual-copy fallback preserves blank slots and rejects a delayed callback after reading dates change', async ({
+    page,
+  }) => {
+    const { errors } = await setup(page, true);
+    await page.selectOption('#reading-mode', 'workingHours');
+    await page.selectOption('#report-view', 'worksheet');
+    const preview = await page.locator('#report-preview').inputValue();
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: () =>
+            new Promise((resolve, reject) => {
+              window.rejectExcelCopy = reject;
+            }),
+        },
+      }),
+    );
+    await page.locator('#copy-report').click();
+    await expect.poll(() => page.evaluate(() => typeof window.rejectExcelCopy)).toBe('function');
+    await page.locator('#work-date').fill('2026-10-28');
+    await expect(page.locator('.entry-column')).not.toHaveAttribute('inert', '');
+    await page
+      .locator('.meter-input')
+      .first()
+      .evaluate((input) => {
+        const data = new DataTransfer();
+        const slots = document.querySelectorAll('.meter-input[data-side="start"]').length;
+        data.setData('text/plain', Array(slots).fill('1000\t1000').join('\n'));
+        input.dispatchEvent(
+          new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+        );
+      });
+    await expect(page.locator('#report-preview')).toHaveValue(preview);
+    await page.evaluate(() => window.rejectExcelCopy(Error('denied')));
+    await expect(page.locator('#report-preview')).toHaveValue(preview);
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async () => {
+            throw Error('denied');
+          },
+        },
+      }),
+    );
+    await page.locator('#copy-report').click();
+    const draft = excelWorkspace(true).workingHours.JRE,
+      expected = excelRowToTSV(buildExcelRow(draft, calculateDraft(draft)));
+    await expect(page.locator('#report-preview')).toHaveValue(expected);
+    await expect(page.locator('#report-preview')).toBeFocused();
+    expect(
+      await page.locator('#report-preview').evaluate((el) => [el.selectionStart, el.selectionEnd]),
+    ).toEqual([0, expected.length]);
+    expect(expected.startsWith('\t\t\t\t')).toBe(true);
+    expect(expected.split('\t').length).toBe(49);
+    expect(errors).toEqual([]);
+  });
+}
