@@ -1180,6 +1180,64 @@ test('operators see admin fleet readings and presence, but cannot mutate cards o
   }
 });
 
+test('the list of recent device readings stays newest first and reads only a short part of each card history', async () => {
+  const owner = await login(await seed('admin'));
+  const cards = ['a', 'b', 'c'].map((name) => 'recent-' + name + '-' + randomUUID());
+  for (const [index, id] of cards.entries()) {
+    await addDevice(id, owner, 'r'.repeat(43));
+    await db.query(
+      `INSERT INTO meter_app.iot_readings(device_id,event_id,captured_at,received_at,event_type,payload,payload_hash)
+       SELECT $1,'e_'||n,now()-n*interval '10 minutes'-$2::int*interval '1 minute',now(),
+         CASE WHEN n%15=0 THEN 'checkpoint' ELSE 'telemetry' END,'{"readings":{"active_energy_kwh":"1"}}',repeat('a',64)
+       FROM generate_series(1,4000) n`,
+      [id, index],
+    );
+  }
+  await db.query('ANALYZE meter_app.iot_readings');
+  const statements = [];
+  const recording = {
+    query(sql, params) {
+      statements.push([sql, params]);
+      return runtime.query(sql, params);
+    },
+  };
+  const handler = iotReadingsHandler(() => recording, env);
+  for (const kind of ['', 'telemetry', 'checkpoint']) {
+    statements.length = 0;
+    let body;
+    await handler(
+      {
+        method: 'GET',
+        url: '/api/iot-readings' + (kind && '?event_type=' + kind),
+        headers: { cookie: owner.cookie, 'x-meter-user': owner.id },
+      },
+      { setHeader() {}, end: (text) => (body = JSON.parse(text)) },
+    );
+    const expected = await dbRows(
+      `SELECT device_id,event_id FROM meter_app.iot_readings WHERE device_id=ANY($1)
+       AND ($2='' OR event_type=$2) ORDER BY captured_at DESC LIMIT 100`,
+      [cards, kind],
+    );
+    assert.deepEqual(
+      body.readings.map(({ device_id, event_id }) => ({ device_id, event_id })),
+      expected,
+    );
+    if (kind === 'checkpoint') continue; // Few rows match, so a small table is read whole.
+    const [sql, params] = statements.find(([text]) => text.includes('r.event_id'));
+    const plan = (await runtime.query('EXPLAIN (ANALYZE,FORMAT JSON) ' + sql, params)).rows[0];
+    let read = 0;
+    (function visit(step) {
+      if (step['Relation Name'] === 'iot_readings')
+        read +=
+          (step['Actual Rows'] + (step['Rows Removed by Filter'] || 0)) * step['Actual Loops'];
+      step.Plans?.forEach(visit);
+    })(plan['QUERY PLAN'][0].Plan);
+    assert.ok(read > 0 && read < 6000, kind + ' read ' + read + ' of 12000 rows');
+  }
+  await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=ANY($1)', [cards]);
+  await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1)', [cards]);
+});
+
 test('diagnostic meter management enforces admin ownership, one-time keys, latest per source and no report writes', async () => {
   const actor = await login(await seed('admin'));
   const stranger = await login(await seed('admin'));
