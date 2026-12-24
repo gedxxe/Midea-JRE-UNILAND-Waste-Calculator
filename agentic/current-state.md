@@ -39,7 +39,8 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 Website:
 
 - The missing readings of October 2026 are not explained. Never call them solved.
-- Not examined: the configuration flag is switched off after a version was published.
+- When `METER_CONFIG_ENABLED` is switched off after a version was published, the page only says that the account cannot be reached. Typed readings stay in the browser. A clearer message is not built.
+- When After production and Night hold different values for the shared reading, changing the shift time and changing it back gives Night the value of After production. **Undo** returns it.
 - Read now depends on the device clock. A tolerance on the server was tried in v0.12.2 and withdrawn; it needs a design by time of receipt.
 - Longer intervals for gas heartbeat and live values would save TLS connections. This needs the owner and a firmware change.
 
