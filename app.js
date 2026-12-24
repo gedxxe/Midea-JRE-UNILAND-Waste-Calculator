@@ -935,6 +935,9 @@ function changePeriod(start, end) {
   void navigatePeriods([next], (loaded) => setCurrent(loaded[0]));
 }
 function changeWork(date, startTime, endTime) {
+  // A cleared time field is an unfinished edit, not a period without a time.
+  startTime ||= current().startTime;
+  endTime ||= current().endTime;
   if (
     current().startDate === date &&
     current().startTime === startTime &&
