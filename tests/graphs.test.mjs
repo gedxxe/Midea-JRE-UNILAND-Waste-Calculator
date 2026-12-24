@@ -16,7 +16,7 @@ import {
   graphYAxis,
 } from '../graph-schema.js';
 import { reportSnapshot } from '../server/report-data.js';
-import { electricityConflicts, utilityConflicts } from '../observations.js';
+import { electricityConflicts, seedElectricity, utilityConflicts } from '../observations.js';
 import { workingDailyRows } from '../server/graphs.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../engine.js';
 import { calculateGas, gasCalibration } from '../gas.js';
@@ -763,4 +763,17 @@ test('localized graph periods preserve combined dates and exact overnight timest
     assert.ok(label.endsWith('15 ' + unit + ')'));
   }
   assert.equal(graphPeriodLabel(daily, 'en'), '2026-09-18 08:00 → 2026-09-21 08:00 (3 days)');
+});
+test('periods that share a date are found once for each side, not again for every cell', () => {
+  let reads = 0;
+  const period = (startDate, endDate) => {
+    const draft = createDraft('JRE', startDate, endDate);
+    draft.rows.forEach((row) => row.start.fill('100'));
+    return Object.defineProperty(draft, 'startDate', { get: () => (reads++, startDate) });
+  };
+  const periods = [period('2026-05-01', '2026-05-02'), period('2026-05-01', '2026-05-04')];
+  assert.deepEqual(electricityConflicts(periods), []);
+  const [seeded] = seedElectricity(periods, [createDraft('JRE', '2026-05-01', '2026-05-03')]);
+  assert.ok(seeded.rows.flatMap((row) => row.start).filter((value) => value === '100').length > 40);
+  assert.ok(reads < 100, reads + ' reads');
 });
