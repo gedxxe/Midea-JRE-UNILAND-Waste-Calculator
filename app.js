@@ -425,6 +425,7 @@ const backupControls = createBackupControls({
         nightShifts: workspace.nightShifts || nightShifts,
       }),
       lookupMeterConfig,
+      true,
     );
     // Periods that still wait for the account stay, with the draft that is replaced.
     const waiting = autosave.workspace();

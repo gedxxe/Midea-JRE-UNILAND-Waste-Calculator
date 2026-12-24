@@ -57,7 +57,8 @@ export function sameWorkspace(left, right) {
   return canonical(left) === canonical(right);
 }
 
-export function restoreWorkspace(raw, lookup) {
+// `strict` refuses different values for one shared reading, for backup files.
+export function restoreWorkspace(raw, lookup, strict = false) {
   const saved = JSON.parse(raw);
   if (saved.autosaveLayout !== undefined && saved.autosaveLayout !== 1)
     throw Error('Unknown autosave format.');
@@ -99,9 +100,14 @@ export function restoreWorkspace(raw, lookup) {
       if (Object.values(nightShifts).some((d) => !isNightShift(d)))
         throw Error('Invalid Night workspace.');
       for (const plant of ['JRE', 'UNILAND']) {
-        const pair = reconcileShiftPair(workingHours[plant], nightShifts[plant], lookup);
-        workingHours[plant] = pair.day;
-        nightShifts[plant] = pair.night;
+        try {
+          const pair = reconcileShiftPair(workingHours[plant], nightShifts[plant], lookup);
+          workingHours[plant] = pair.day;
+          nightShifts[plant] = pair.night;
+        } catch (error) {
+          // Both values stay until the operator corrects them. Autosave must not stop for it.
+          if (strict || !saved.autosaveLayout) throw error;
+        }
       }
     }
     return {
@@ -691,6 +697,7 @@ export function createDraftBackup(
   const { drafts, workingHours, nightShifts, autosaveLayout } = restoreWorkspace(
     JSON.stringify(workspace),
     lookup,
+    true,
   );
   const pendingPeriods = restorePeriodQueue(workspace.pendingPeriods, lookup);
   const raw = JSON.stringify(
@@ -731,7 +738,7 @@ export function restoreDraftBackup(raw, ownerId, lookup) {
   if (!validOwner(ownerId) || input.ownerId !== ownerId) throw new Error('backupAccount');
   try {
     return {
-      ...restoreWorkspace(JSON.stringify(input.workspace), lookup),
+      ...restoreWorkspace(JSON.stringify(input.workspace), lookup, true),
       reportLinks: {},
       ...(input.version === 5
         ? { pendingPeriods: restorePeriodQueue(input.pendingPeriods, lookup) }
