@@ -1,5 +1,5 @@
 import { iotIdentifier, validIotName } from '../iot-contract.js';
-import { fail, allowMethods, endpoint, HttpError, readBody, send } from './http.js';
+import { fail, allowMethods, endpoint, HttpError, readBody, receiveBody, send } from './http.js';
 import { crc32 } from 'node:zlib';
 import { openIotCredential, sealIotCredential } from './iot-credential.js';
 import { timingSafeEqual } from 'node:crypto';
@@ -348,6 +348,9 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
       fail(401, 'GATEWAY_UNAUTHORIZED');
     const db = database();
     await requireGatewayFeature(db, env);
+    const received = await receiveBody(req, 32768, (body) =>
+      hasSyncDiagnostics(body) ? 32768 : 16384,
+    );
     const result = await transaction(db, async (client) => {
       const {
         rows: [gateway],
@@ -365,15 +368,9 @@ export function iotGatewayHandler(database = getPool, env = process.env) {
       if (budget.hits > 600) return { status: 429, error: 'RATE_LIMITED' };
       if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || ''))
         return { status: 415, error: 'INVALID_CONTENT_TYPE' };
+      if (received.error) return { status: received.error.status, error: received.error.code };
       try {
-        return await gatewayAction(
-          client,
-          gateway,
-          validateGatewayAction(
-            await readBody(req, 32768, (body) => (hasSyncDiagnostics(body) ? 32768 : 16384)),
-          ),
-          env,
-        );
+        return await gatewayAction(client, gateway, validateGatewayAction(received.body), env);
       } catch (error) {
         if (!(error instanceof HttpError)) throw error;
         return { status: error.status, error: error.code };
