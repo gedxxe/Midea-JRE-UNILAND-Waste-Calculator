@@ -590,3 +590,10 @@ test('the device script never prints a connection string that it cannot read', a
   assert.equal(status, 1);
   assert.doesNotMatch(output, /synthetic-word/);
 });
+test('a failed admin command leaves no empty credentials file that blocks the next one', async () => {
+  const { status, files } = await runScript('database.mjs', ['bootstrap', 'example-admin'], {
+    DATABASE_URL: 'postgresql://user@127.0.0.1:1/db',
+  });
+  assert.equal(status, 1);
+  assert.deepEqual(files, []);
+});
