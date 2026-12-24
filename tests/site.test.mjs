@@ -5,6 +5,7 @@ import { APP_ROUTES, routeForPath } from '../routes.js';
 import { pageViewFilter, analyticsPaths } from '../analytics.js';
 import { createLocalServer } from '../scripts/local-server.mjs';
 import { once } from 'node:events';
+import { get } from 'node:http';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { migrate } from '../scripts/migrations.mjs';
@@ -91,6 +92,11 @@ test('the local server handles unexpected throws with a sanitized 500 and stays 
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('cache-control'), 'no-store');
     await home.text();
+    const malformed = await new Promise((resolve, reject) =>
+      get({ port: server.address().port, path: '//' }, resolve).on('error', reject),
+    );
+    malformed.resume();
+    assert.equal(malformed.statusCode, 400);
     const unknown = await fetch(origin + '/.private/iot/file');
     assert.equal(unknown.status, 404);
     await unknown.text();

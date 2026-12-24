@@ -52,8 +52,13 @@ export function createLocalServer({ built = false, handlers = api } = {}) {
   return createServer(async (req, res) => {
     try {
       for (const { key, value } of config.headers[0].headers) res.setHeader(key, value);
-      const pathname = new URL(req.url, 'http://localhost').pathname;
       res.setHeader('Cache-Control', 'no-store');
+      if (!URL.canParse(req.url, 'http://localhost')) {
+        res.writeHead(400);
+        res.end('Bad request');
+        return;
+      }
+      const pathname = new URL(req.url, 'http://localhost').pathname;
       const handler = handlers.get(pathname);
       if (handler) {
         await handler(req, res);
