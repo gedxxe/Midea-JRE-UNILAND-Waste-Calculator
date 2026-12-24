@@ -820,6 +820,29 @@ test('closing diagnostics while a key request is pending discards late private r
   expect(state.errors).toEqual([]);
 });
 
+// A paused clock must not move on before the page has handled the answers it is waiting for:
+// the page would start its next timer from the later time.
+function watchSettled(page) {
+  let open = 0;
+  const count = (step) => (request) => {
+    if (new URL(request.url()).pathname === '/api/iot-watch') open += step;
+  };
+  page.on('request', count(1));
+  page.on('requestfinished', count(-1));
+  page.on('requestfailed', count(-1));
+  return async () => {
+    await expect.poll(() => open).toBe(0);
+    await page.evaluate(
+      () =>
+        new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(null);
+        }),
+    );
+  };
+}
+
 async function setup(
   page,
   { signedIn = true, role = 'operator', passwordRequired = false, delayHistory = false } = {},
@@ -879,6 +902,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
     'gas card shows watched samples, stale age, alarms and hourly gaps through ' + identityChange,
     async ({ page }) => {
       const state = await setup(page);
+      const settled = watchSettled(page);
       const captured = '2026-12-01T05:00:00Z';
       let now = Date.parse(captured);
       let pressure;
@@ -973,6 +997,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       const needle = gauge.locator('.iot-gauge-needle');
       await expect.poll(() => calls.samples).toBe(1);
       await expect(gaugeValue).toHaveText('--');
+      await settled();
       hasSample = true;
       now += 2000;
       await page.clock.fastForward(2000);
@@ -1047,6 +1072,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       now += 9000;
       await page.clock.fastForward(9000);
       await expect.poll(() => calls.posts).toBe(2);
+      await settled();
 
       await expect(page.locator('#iot-dialog')).toBeVisible();
       const count = () => [calls.posts, calls.samples, calls.chart.length, calls.trend.length];
@@ -1102,6 +1128,7 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   page,
 }) => {
   await setup(page);
+  const settled = watchSettled(page);
   let now = Date.parse('2026-12-01T05:00:00Z');
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
@@ -1172,6 +1199,7 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
     },
   );
   const advance = async (seconds) => {
+    await settled();
     now += seconds * 1000;
     await page.clock.fastForward(seconds * 1000);
   };
