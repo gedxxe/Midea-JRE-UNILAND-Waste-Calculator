@@ -861,3 +861,20 @@ for (const plant of ['JRE', 'UNILAND']) {
     },
   );
 }
+test('a malformed reading blocks the report, also beside an unavailable one', () => {
+  for (const [start, end] of [
+    ['12 kWh', '-'],
+    ['-', '1.2.3'],
+  ])
+    for (const name of ['Crusher Machine', 'Air Compressor 1#']) {
+      const d = complete();
+      d.rows[set(d, name, start, end)].inactive = name !== 'Crusher Machine';
+      const result = calculateDraft(d);
+      assert.equal(result.success, false);
+      assert.equal(value(result, name), null);
+      assert.deepEqual(
+        result.issues.map(({ code }) => code),
+        ['INVALID_READING'],
+      );
+    }
+});
