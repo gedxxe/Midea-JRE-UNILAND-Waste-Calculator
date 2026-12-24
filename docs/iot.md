@@ -8,16 +8,18 @@ One card stands for one meter with a fixed device ID, meter ID and profile. The 
 
 ## Read a card
 
-| Status       | Meaning                                                      |
-| ------------ | ------------------------------------------------------------ |
-| Connected    | Accepted contact of the device in the last 180 seconds       |
-| Offline      | The last contact is older                                    |
-| Unverified   | No contact yet, or the status check failed                   |
-| Disabled     | Uploads are switched off                                     |
-| Live / Stale | Age of the sample, separate from the contact                 |
-| Meter silent | The node has recent contact but the gas meter gives no value |
+| Status                    | Meaning                                                                   |
+| ------------------------- | ------------------------------------------------------------------------- |
+| Connected                 | Accepted contact of the device in the last 180 seconds                    |
+| Connected through Gateway | No direct contact, but its Gateway heard the node in the last 180 seconds |
+| Offline                   | The last contact is older                                                 |
+| Unverified                | No contact yet, or the status check failed                                |
+| Disabled                  | Uploads are switched off                                                  |
+| Live / Stale              | Age of the sample, separate from the contact                              |
+| Meter silent              | The node has recent contact but the gas meter gives no value              |
 
 - **Unverified** on a new card means that the server never received an accepted message for it. A plain GET on the upload address proves only the route and never makes a card green.
+- **Connected through Gateway** comes from the `sync` of the Gateway, not from an upload. It needs a binding, an active Gateway with a fresh `sync` and the fingerprint of the card. It is not a new reading: Live or Stale still follows the sample. **Device details** shows when the Gateway last heard the node. Read now stays off, because a Gateway does not forward requests to a node.
 - A node can be Connected while its Modbus meter gives nothing. Missing readings stay empty and a measured zero stays zero.
 - The page shows at most three decimals. The stored text is exact. **Device details** shows IDs, location, capture and receipt times, and the times of the last Wi-Fi and LoRa upload.
 - The capture time of the device decides the stored slot. Freshness uses the receipt time of the server, so a device clock that is some seconds or minutes wrong does not make a card stale. Late uploads fill their own slot and do not replace a newer value on the card.

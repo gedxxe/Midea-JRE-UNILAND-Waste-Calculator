@@ -122,8 +122,8 @@ export function seedElectricity(periods, targets = periods, lookup) {
   const next = targets.map((d) => structuredClone(d));
   for (const target of next)
     for (const side of ['start', 'end']) {
-      const stamp = point(target, side);
-      if (!stamp) continue;
+      if (!point(target, side)) continue;
+      const shared = matches(periods, target, side);
       const slots = fields(target, side, lookup);
       if (target.plantKey === 'JRE' && !target.additionalReadings)
         for (let index = 0; index < 4; index++) slots.push({ index, side, value: '' });
@@ -131,17 +131,15 @@ export function seedElectricity(periods, targets = periods, lookup) {
         if (field.value.trim()) continue;
         const candidates = [];
         const sources = [];
-        for (const source of periods)
-          for (const key of ['start', 'end'])
-            if (point(source, key) === stamp) {
-              const slot = translated(target, source, field, lookup);
-              if (!slot) continue;
-              const value = valueAt(source, slot, key);
-              if (value.trim()) {
-                candidates.push(value);
-                sources.push(source);
-              }
-            }
+        for (const { draft: source, side: key } of shared) {
+          const slot = translated(target, source, field, lookup);
+          if (!slot) continue;
+          const value = valueAt(source, slot, key);
+          if (value.trim()) {
+            candidates.push(value);
+            sources.push(source);
+          }
+        }
         if (new Set(candidates.map(identity)).size === 1) {
           put(target, field, side, candidates[0]);
           sources.forEach((source) => provenance(target, source, lookup));
@@ -157,6 +155,7 @@ export function electricityConflicts(periods, date, lookup) {
     for (const side of ['start', 'end']) {
       const stamp = point(draft, side);
       if (!stamp || (date && draft[side + 'Date'] !== date)) continue;
+      const shared = matches(periods, draft, side);
       const ids = new Map(
         coordinates(draft, lookup).map((slot) => [slot.ri + ':' + slot.mi, slot.id]),
       );
@@ -168,14 +167,12 @@ export function electricityConflicts(periods, date, lookup) {
         if (seen.has(id)) continue;
         seen.add(id);
         const candidates = [];
-        for (const source of periods)
-          for (const key of ['start', 'end'])
-            if (point(source, key) === stamp) {
-              const slot = translated(draft, source, field, lookup);
-              if (!slot) continue;
-              const value = valueAt(source, slot, key);
-              if (value.trim()) candidates.push(value);
-            }
+        for (const { draft: source, side: key } of shared) {
+          const slot = translated(draft, source, field, lookup);
+          if (!slot) continue;
+          const value = valueAt(source, slot, key);
+          if (value.trim()) candidates.push(value);
+        }
         if (new Set(candidates.map(identity)).size > 1)
           conflicts.push({
             ...field,
