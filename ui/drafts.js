@@ -803,7 +803,9 @@ export function createDraftAutosave({
     periods = queueDepartedPeriods(periods, periodOnly ? periodSequence : previous, workspace);
     if (!periodOnly) periodSequence = null;
     previous = structuredClone(workspace);
-    if (!conflict && !pending && !periods.length && sameRaw(raw(), lastSynced)) {
+    // A write without an answer may be stored: only another write confirms this copy.
+    const answered = !pending && !unanswered.length;
+    if (!conflict && answered && !periods.length && sameRaw(raw(), lastSynced)) {
       dirty = false;
       clearTimeout(timer);
       backup();
