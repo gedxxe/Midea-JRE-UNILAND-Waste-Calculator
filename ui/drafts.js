@@ -532,7 +532,10 @@ export function createDraftAutosave({
       status(dirty ? 'draftPending' : saved.workspace ? 'draftSynced' : 'draftIdle');
       return true;
     } catch {
-      if (identity === epoch) status('draftOffline');
+      if (identity !== epoch) return false;
+      status('draftOffline');
+      // The account copy may use meters that were published after this page was opened.
+      void beforeWrite();
       return false;
     }
   }
