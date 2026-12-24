@@ -765,15 +765,23 @@ autosave = createDraftAutosave({
   apply(workspace, { merged = false } = {}) {
     // A background merge of another device's edits must not move the operator's caret.
     const focus = merged ? focusedField() : null;
+    const dates = () =>
+      ['JRE', 'UNILAND']
+        .flatMap(periodsFor)
+        .map((d) => [d.startDate, d.endDate, d.startTime, d.endTime])
+        .join();
+    const shown = dates();
     drafts = workspace?.drafts || { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') };
     workingHours = workspace?.workingHours || emptyWorkingHours();
     nightShifts = workspace?.nightShifts || emptyNightShifts();
     ensureNight();
     accounts.setLinks(workspace?.reportLinks);
     dirty = false;
-    undo = null;
+    // Readings that a merge adds count as later changes, so Undo keeps them.
+    if (!merged || shown !== dates()) undo = null;
+    if (undo && undo.after === undo.before) undo.before = undo.after = workspaceCopy();
     periodOrigin = null;
-    $('undo-change').hidden = true;
+    $('undo-change').hidden = !undo || !undoResult().changed;
     mountPlant();
     if (focus) restoreFocusedField(focus);
   },

@@ -593,7 +593,7 @@ export function createDraftAutosave({
           navigationSeeds.delete(key);
           replacements.delete(key);
           if (result.draft) {
-            apply(latest);
+            apply(latest, { merged: true });
             previous = structuredClone(read());
             backup();
           }

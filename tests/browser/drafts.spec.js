@@ -1214,6 +1214,33 @@ test('leaving the page at once still sends a shift that was not read from the ac
   expect(state.workspace.workingHours.JRE.rows[0].start[0]).toBe('4321');
 });
 
+test('Undo stays after a date change that first merges the stored copy of the left period', async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    workspace: dailyWorkspace(createDraft('JRE', '2026-10-05', '2026-10-06')),
+  });
+  const stored = createWorkingHoursDraft('JRE', '2026-10-05');
+  stored.rows[1].start[0] = '200';
+  await page.route('**/api/drafts?**', (route) => {
+    const key = new URL(route.request().url()).searchParams.get('period');
+    const known = key === periodKey(stored);
+    return route.fulfill({ json: { key, draft: known ? stored : null, version: known ? 3 : 0 } });
+  });
+  await savedInAccount(page);
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await cell(page).fill('100');
+  await page.locator('#work-date').fill('2026-10-07');
+  await expect(cell(page)).toHaveValue('');
+  await expect(page.locator('#report-workspace')).not.toHaveAttribute('inert', '');
+  await page.locator('#undo-change').click();
+  await expect(page.locator('#work-date')).toHaveValue('2026-10-05');
+  await expect(cell(page)).toHaveValue('100');
+  await expect(cell(page, 1)).toHaveValue('200');
+  await savedInAccount(page);
+  expect(state.workspace.workingHours.JRE.rows[1].start[0]).toBe('200');
+});
+
 const savedInAccount = async (page) => {
   await page.keyboard.press('Control+s');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
