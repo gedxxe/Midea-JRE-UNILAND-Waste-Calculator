@@ -72,7 +72,7 @@ When the account copy is newer (409 `DRAFT_CONFLICT`), the tab reads it and comp
 
 Refill lists changed on both sides, an R32 unit conflict, a deleted account copy and a period without a known last copy also stop at **Review sync**. The operator chooses **Load saved draft** or **Keep this draft**. The merged copy is written in the same save, with at most three merges for one write. The cursor stays in its field.
 
-![Merge of the tab, the account copy and the last confirmed copy](figures/autosave.svg)
+![Fig. 6. Merge of an autosave](figures/autosave.svg)
 
 Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop fields; reload it) and `METER_CONFIG_CHANGED` ([meter configuration](meter-configuration.md)).
 
@@ -93,6 +93,8 @@ Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop 
 - A changed date returns the old period as a whole. Readings typed in the new period since then wait for the account like after every date change, and stay stored there.
 - The button is hidden when nothing can be taken back: all fields changed again, or later readings of a changed period have no record of their own (only the time changed, no valid dates, or the example is loaded).
 - The page moves to another factory or mode only when Undo changes the draft there.
+
+![Fig. 7. Autosave of two tabs, conflict and Undo](figures/autosave-timeline.svg)
 
 ## Backup file
 

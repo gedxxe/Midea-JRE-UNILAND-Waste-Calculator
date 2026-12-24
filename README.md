@@ -6,9 +6,9 @@
 
 [English](#english) · [简体中文](#简体中文) · [Indonesia](#indonesia) · [Changelog](CHANGELOG.md) · [Example deployment](https://midea-jre.vercel.app/)
 
-![Browser, API, database, meter nodes and Gateway](docs/figures/architecture.svg)
+![Fig. 1. System architecture](docs/figures/architecture.svg)
 
-![A reading from entry to report, autosave, graphs and Excel](docs/figures/reading-flow.svg)
+![Fig. 2. Path of a reading](docs/figures/reading-flow.svg)
 
 ## English
 

@@ -2,7 +2,7 @@
 
 The browser loads static HTML, CSS and JavaScript modules without a framework or a package. It calls a Node.js 22 API at the same origin. PostgreSQL holds accounts, drafts, reports and device readings. The API runs as serverless functions or in one Node process; the code is the same. [Deployment](deployment.md).
 
-![Browser, API, database, meter nodes and Gateway](figures/architecture.svg)
+![Fig. 1. System architecture](figures/architecture.svg)
 
 ## Parts and borders
 
@@ -19,7 +19,7 @@ The browser loads static HTML, CSS and JavaScript modules without a framework or
 
 ## Follow a reading
 
-![A reading from entry to report, autosave, graphs and Excel](figures/reading-flow.svg)
+![Fig. 2. Path of a reading](figures/reading-flow.svg)
 
 1. The table and the gas and Water panels keep the entered text in the active draft. `observations.js` shares a reading with other periods only when factory, date, time and unit are the same and the column is unambiguous.
 2. `engine.js` calculates the results with the equipment of the meter configuration version that applies to the start of the period. [Calculation](calculation.md) · [Meter configuration](meter-configuration.md).

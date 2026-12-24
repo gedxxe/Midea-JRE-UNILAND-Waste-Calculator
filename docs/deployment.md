@@ -60,6 +60,8 @@ npm start
 - The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.
 - USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/MANUAL.md#adaptive-gateway-uplink)).
 
+![Fig. 10. Website on one server in the factory](figures/factory-server.svg)
+
 Check after every deployment:
 
 1. `/build-info.json` shows the expected version and commit, and `dirty` is not `true`.

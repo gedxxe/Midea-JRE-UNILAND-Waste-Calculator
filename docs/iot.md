@@ -2,7 +2,7 @@
 
 ESP32 nodes read power and gas meters and send the values over HTTPS, directly or through a LoRa Gateway. The page **Smart Meter Reading** shows them. This monitoring is separate from the operator reports: device values never fill tables, autosaves, graphs or reports.
 
-![Meter, Client, Gateway, website and database](figures/iot-paths.svg)
+![Fig. 9. Paths of the meter data](figures/iot-paths.svg)
 
 One card stands for one meter with a fixed device ID, meter ID and profile. The card stays the same on Wi-Fi and LoRa. Both paths store an event once. The binding contract with the firmware is [LoraExperimental v0.2.0](iot/WEBSITE_CONTRACT_V0_2_0.md); keep this file equal in the three repositories. Firmware work belongs into [the Client repository](https://github.com/gedxxe/esp32-modbus-energy) and [the Gateway repository](https://github.com/gedxxe/esp32-modbus-energy-gateway); do not copy their GPL code here.
 
