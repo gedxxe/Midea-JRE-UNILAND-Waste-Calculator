@@ -1,3 +1,4 @@
+import { positiveMeterConfig } from './fixtures/meter-config-positive.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -695,4 +696,21 @@ test('a merge never moves a reading to another shift time', () => {
   assert.deepEqual([other.endTime, other.rows[0].start[0]], ['17:15', '7']);
   const moved = merge(shift('17:00', '160'), shift('17:00', '160'), shift('17:15'));
   assert.deepEqual([moved.endTime, moved.rows[0].end[0]], ['17:15', '']);
+});
+
+test('a merge never drops a reading of a meter that the earlier start time does not have', () => {
+  const { resolver, addedId } = positiveMeterConfig('JRE');
+  const newer = resolver.get('JRE', 1);
+  const added = newer.document.rows.findIndex(({ id }) => id === addedId);
+  const seed = createNightShiftDraft('JRE', '2026-12-05', '17:15', '08:00', newer);
+  const edited = structuredClone(seed);
+  edited.rows[added].end[0] = '103';
+  const stored = createNightShiftDraft('JRE', '2026-12-05', '17:00', '08:00');
+  stored.water = { start: '101', end: '' };
+  assert.throws(() => mergePeriodEdits(stored, seed, edited, resolver.get), /DRAFT_CONFLICT/);
+  // The same start time belongs to one version, so the newer version keeps every reading.
+  stored.startTime = '17:15';
+  const merged = mergePeriodEdits(stored, seed, edited, resolver.get);
+  assert.equal(merged.rows[added].end[0], '103');
+  assert.equal(merged.water.start, '101');
 });
