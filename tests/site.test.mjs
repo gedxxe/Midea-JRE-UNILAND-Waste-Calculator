@@ -174,6 +174,42 @@ test('a stop finishes the open request, takes no new one and has a limit', async
   }
 });
 
+test('the same stop signal twice at once does not cut the open request, a later one does', async () => {
+  for (const [wait, code, text] of [
+    [5, 0, 'saved'],
+    [1100, 1, 'cut'],
+  ]) {
+    const signals = new EventEmitter();
+    let finish;
+    const arrived = new Promise((resolve) => (finish = resolve));
+    const server = createLocalServer({
+      handlers: new Map([
+        ['/api/slow', (_req, res) => (finish(), setTimeout(() => res.end('saved'), 1600))],
+      ]),
+    });
+    const stopped = new Promise((resolve) =>
+      stopOnSignal(server, {
+        signals,
+        exit: (value) => {
+          server.closeAllConnections();
+          resolve(value);
+        },
+      }),
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const answer = fetch('http://127.0.0.1:' + server.address().port + '/api/slow').then(
+      (res) => res.text(),
+      () => 'cut',
+    );
+    await arrived;
+    signals.emit('SIGINT');
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    signals.emit('SIGINT');
+    assert.deepEqual([await stopped, await answer], [code, text]);
+  }
+});
+
 test('start rejects non-loopback binds without an explicit application origin', () => {
   const result = spawnSync(process.execPath, ['scripts/dev.mjs', '--start'], {
     encoding: 'utf8',

@@ -136,10 +136,11 @@ export function stopOnSignal(
   server,
   { signals = process, exit = process.exit, limit = 10000 } = {},
 ) {
-  let stopping = false;
+  let since;
   const stop = () => {
-    if (stopping) return exit(1);
-    stopping = true;
+    // The terminal and npm can both pass on the same Ctrl+C. Only a later signal ends at once.
+    if (since !== undefined) return performance.now() - since > 1000 ? exit(1) : undefined;
+    since = performance.now();
     setTimeout(() => exit(1), limit).unref();
     server.close(() => exit(0));
     // A browser keeps its connection open after the answer.
