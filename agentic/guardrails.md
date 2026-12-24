@@ -60,6 +60,7 @@ Each rule comes from a fault that reached an operator or cost a day.
 - **Undated readings exist only in the workspace row.** No merge may replace an undated account slot that holds readings.
 - **Write the merged copy in the same save.** Save, Ctrl+S and a period change end with the server's acknowledgement, not with a timer.
 - **Test the real flow in a browser:** edit, switch mode, change the date, on desktop and phone. Unit tests do not run NTP defaults, shared readings or keyboard date entry. Show that the test fails on the released commit.
+- **Test a merge with random steps, not only by reading.** Two devices, lost, late and doubled answers, reload, Undo, both factories, mixed meter versions, and an independent model that knows the last entered value. Prove first that the test sees a planted loss. Reason: on 25 December 2026 this found 12 defects that two audits by reading had missed.
 - **When a guard is relaxed, run all autosave and draft suites** and read each conflict test whose result changed. An earlier guard can hide a fault behind a passing test.
 
 ### Guide and overlays (December 2026)
