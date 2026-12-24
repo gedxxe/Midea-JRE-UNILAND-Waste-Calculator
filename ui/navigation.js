@@ -167,6 +167,8 @@ export function createNavigation({ getState, open }) {
   let shownIdentity;
   let shownAccess = false;
   let needsOpen = null;
+  // Set until a step back has arrived; holds the page that was opened meanwhile.
+  let returning = null;
   const allowed = (route, user) => route && (!route.admin || user?.role === 'admin');
   const canEnter = (state) => state.ready && state.user && !state.user.mustChangePassword;
   function title(route) {
@@ -259,6 +261,10 @@ export function createNavigation({ getState, open }) {
     const state = getState();
     const route = APP_ROUTES.find((item) => item.view === view);
     if (!canEnter(state) || !allowed(route, state.user)) return;
+    if (returning) {
+      returning = route;
+      return;
+    }
     let previous = routeForPath(location.pathname);
     if (!previous || previous.view === 'welcome') {
       previous = reading;
@@ -270,7 +276,7 @@ export function createNavigation({ getState, open }) {
   }
   for (const route of APP_ROUTES.filter((item) => item.dialog))
     $(route.dialog).addEventListener('close', () => {
-      if ($(route.dialog).open || location.pathname !== route.path) return;
+      if (returning || $(route.dialog).open || location.pathname !== route.path) return;
       const state = getState();
       if (!canEnter(state)) return sync();
       const parent = routeForPath(history.state?.parent);
@@ -280,14 +286,20 @@ export function createNavigation({ getState, open }) {
         history.state?.meterNavigation === token &&
         parent?.view === 'reading' &&
         allowed(parent, state.user)
-      )
+      ) {
+        returning = reading;
         history.back();
-      else {
+      } else {
         write('replace', reading);
         sync();
       }
     });
-  window.addEventListener('popstate', sync);
+  window.addEventListener('popstate', () => {
+    const route = returning;
+    returning = null;
+    if (route?.dialog && $(route.dialog).open) opened(route.view);
+    sync();
+  });
   const goToReading = (event) => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (!canEnter(getState())) return;

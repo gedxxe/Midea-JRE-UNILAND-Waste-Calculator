@@ -1438,6 +1438,31 @@ test('direct monitoring refresh and partial draft recovery stay private after se
   expect(state.errors).toEqual([]);
 });
 
+for (const next of ['iot', 'graphs'])
+  test(`opening ${next} while a closed page still steps back keeps it open`, async ({ page }) => {
+    const state = await setup(page);
+    await mockMeters(page, () => ({}));
+    await page.goto('/app');
+    await page.locator('#open-iot').click();
+    await expect(page).toHaveURL(/\/iot-power-meter-reading$/);
+    // The step back arrives after the close event; a busy computer makes this gap longer.
+    await page.evaluate((id) => {
+      const dialog = document.getElementById('iot-dialog');
+      dialog.addEventListener('close', () => document.getElementById(id).click(), { once: true });
+      const arrived = new Promise((done) => addEventListener('popstate', done, { once: true }));
+      dialog.close();
+      return arrived;
+    }, 'open-' + next);
+    await expect(page).toHaveURL(
+      next === 'iot' ? /\/iot-power-meter-reading$/ : /\/app\/monitoring$/,
+    );
+    await expect(page.locator(`#${next}-dialog`)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+  });
+
 test('menus open as full pages: tabs stay usable, slides follow the tab order, Escape returns to the report', async ({
   page,
   isMobile,
