@@ -878,3 +878,18 @@ test('a malformed reading blocks the report, also beside an unavailable one', ()
       );
     }
 });
+test('a falling air flow counter is unavailable with a check note and does not block the report', () => {
+  const d = complete('JRE', '2026-11-12', '2026-11-13');
+  d.airCompressor = { start: '900', end: '5' };
+  const result = calculateDraft(d);
+  assert.equal(result.success, true);
+  assert.match(result.mainText, /^- Air Compressor: - Nm³$/m);
+  assert.deepEqual(
+    result.issues.map(({ code, level }) => [code, level]),
+    [['AIR_FLOW_READING', 'WARNING']],
+  );
+  assert.match(result.checks, /flow reading decreased/);
+  const row = buildExcelRow(d, result);
+  const cell = (column) => row.values[row.columns.findIndex((c) => c.column === column)];
+  assert.deepEqual([cell('AB'), cell('AC')], ['-', '']);
+});

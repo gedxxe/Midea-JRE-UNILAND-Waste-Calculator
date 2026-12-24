@@ -512,10 +512,10 @@ export function calculateDraft(draft, config) {
             }[airCompressorResult.error],
           null,
           null,
-          'ERROR',
+          value === '-' ? 'WARNING' : 'ERROR',
           { kind: 'airCompressor' },
         );
-      if (value === '-')
+      else if (value === '-')
         issue(
           issues,
           'AIR_FLOW_UNAVAILABLE',
