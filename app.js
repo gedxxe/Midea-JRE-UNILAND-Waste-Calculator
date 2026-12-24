@@ -200,11 +200,7 @@ const workPicker = createWorkingHoursPicker({
     if (mode !== 'daily' && clock.synchronized) {
       for (const key of ['JRE', 'UNILAND']) {
         const draft = workingHours[key];
-        if (
-          !draft.startDate &&
-          !draft.endDate &&
-          !draft.rows.some((row) => [...row.start, ...row.end].some(Boolean))
-        )
+        if (!draft.startDate && !draft.endDate && !hasEnteredData(draft, lookupMeterConfig))
           workingHours[key] = {
             ...draft,
             startDate: drafts[key].startDate || wibDate(clock.now()),
@@ -1365,11 +1361,7 @@ async function syncTime() {
     for (const key of ['JRE', 'UNILAND']) {
       if (key === plant && editingDate) continue;
       const draft = drafts[key];
-      if (
-        !draft.startDate &&
-        !draft.endDate &&
-        !draft.rows.some((r) => [...r.start, ...r.end].some(Boolean))
-      ) {
+      if (!draft.startDate && !draft.endDate && !hasEnteredData(draft, lookupMeterConfig)) {
         draft.startDate = shiftDate(end, -1);
         draft.endDate = end;
       }
@@ -1381,7 +1373,7 @@ async function syncTime() {
       if (
         isWorkingHours(current()) &&
         !current().startDate &&
-        !current().rows.some((row) => [...row.start, ...row.end].some(Boolean))
+        !hasEnteredData(current(), lookupMeterConfig)
       )
         putPair(
           changeShiftPair(
