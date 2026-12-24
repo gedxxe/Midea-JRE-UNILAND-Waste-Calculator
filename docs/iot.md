@@ -53,7 +53,7 @@ One card stands for one meter with a fixed device ID, meter ID and profile. The 
 
 Use `schneider-pm5100-dr` (register 2704, Delivered + Received) for a PM5110. The older `schneider-pm5100` counts Delivered only and stays for existing cards. To change a profile, create a new device ID with a new key and keep the old history. Never rename old readings into a new profile.
 
-Without the page: `node --env-file=.env.local scripts/iot-device.mjs create OWNER_UUID dev_source JRE meter_1 fort` on the maintenance connection creates a card. `rotate` takes the same arguments, `revoke` needs owner and device ID. New keys are written to `.private/iot/`; older ones may be in `.vercel/iot/`. This way stores no copy for a later download. Look at the registry before you repeat a command whose answer was lost.
+Without the page: `node --env-file=.env.local scripts/iot-device.mjs create OWNER_UUID dev_source JRE meter_1 fort` on the maintenance connection creates a card. `rotate` takes the same arguments, `revoke` needs owner and device ID. New keys are written to `.private/iot/`; older ones may be in `.vercel/iot/`. The file is removed when the database refuses the card. This way stores no copy for a later download. Look at the registry before you repeat a command whose answer was lost.
 
 ### Address rules
 

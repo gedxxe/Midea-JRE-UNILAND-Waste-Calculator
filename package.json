@@ -1,6 +1,6 @@
 {
   "name": "midea-jre-uniland-energy-report",
-  "version": "0.13.11-alpha",
+  "version": "0.13.12-alpha",
   "private": true,
   "type": "module",
   "engines": {

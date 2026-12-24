@@ -45,6 +45,10 @@ import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createPool, transaction } from '../../server/db.js';
 import { authHandler, usersHandler } from '../../server/auth-handlers.js';
 import { HttpError } from '../../server/http.js';
@@ -706,6 +710,52 @@ test('gas trend ingest is independent of watches and hourly history and expires 
     delete env.IOT_GAS_ENABLED;
     await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [source]);
     await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1)', [seeds]);
+  }
+});
+
+test('the device command keeps a key file only for a credential that can be valid', async () => {
+  const actor = await seed(),
+    id = 'test_' + randomBytes(8).toString('hex'),
+    cwd = await mkdtemp(join(tmpdir(), 'meter-device-'));
+  const run = (owner) =>
+    spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, '../../scripts/iot-device.mjs'),
+        ...['create', owner, id, 'JRE', 'meter_1', 'fort'],
+      ],
+      {
+        cwd,
+        env: {
+          SystemRoot: process.env.SystemRoot,
+          DATABASE_MIGRATION_URL: process.env.TEST_DATABASE_URL,
+        },
+        encoding: 'utf8',
+        timeout: 20000,
+      },
+    );
+  const files = () => readdir(join(cwd, '.private/iot'));
+  try {
+    // Unknown owner: no row is written.
+    assert.equal(run(randomUUID()).status, 1);
+    assert.deepEqual(await files(), []);
+    const created = run(actor.id);
+    assert.equal(created.status, 0, created.stderr);
+    const [file, ...others] = await files();
+    assert.deepEqual(others, []);
+    // The card exists already: the database refuses the row and the first key stays.
+    assert.equal(run(actor.id).status, 1);
+    assert.deepEqual(await files(), [file]);
+    const key = (await readFile(join(cwd, '.private/iot', file), 'utf8')).trim();
+    const { token_hash: stored } = await dbRow(
+      'SELECT token_hash FROM meter_app.iot_devices WHERE device_id=$1',
+      [id],
+    );
+    assert.equal(stored, tokenHash(key));
+    assert.equal((created.stdout + created.stderr).includes(key), false);
+  } finally {
+    await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=$1', [id]);
+    await rm(cwd, { recursive: true, force: true });
   }
 });
 

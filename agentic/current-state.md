@@ -4,7 +4,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 
 ## Website
 
-- `main` is v0.13.11-alpha, the result of the second audit of security and reliability on 24 December. Do not roll back below it while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
+- `main` is v0.13.12-alpha. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
 - The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. v0.13.10-alpha was read there on 24 December. Later versions are not confirmed: read `/build-info.json` in the office network. Vercel serves v0.13.11-alpha.
 - In work: nothing. The browser tests share their mocks in `tests/browser/fixtures.js`; use them for new tests.
 - Only 273 bytes are left under the limit for public files in `scripts/check.mjs`. The next feature must raise it by its measured size.
@@ -37,7 +37,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 Website:
 
 - The missing readings of October 2026 are not explained. Never call them solved.
-- When `METER_CONFIG_ENABLED` is switched off after a version was published, the page only says that the account cannot be reached. Typed readings stay in the browser. A clearer message is not built.
+- When `METER_CONFIG_ENABLED` is switched off after a version was published, a save shows **Not saved**, but a page that opens such an account still says that the account cannot be reached. Do not switch it off.
 - When After production and Night hold different values for the shared reading, changing the shift time and changing it back gives Night the value of After production. **Undo** returns it.
 - Read now depends on the device clock. A tolerance on the server was tried in v0.12.2 and withdrawn; it needs a design by time of receipt.
 - Longer intervals for gas heartbeat and live values would save TLS connections. This needs the owner and a firmware change.

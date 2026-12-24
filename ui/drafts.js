@@ -77,6 +77,8 @@ export function createDraftAutosave({
     // The account workspace as stored at `version`, normalized; the merge base for a rebase.
     serverCopy = null,
     state = 'draftIdle',
+    // The account answered but does not accept the content; waiting for a connection does not help.
+    refused = false,
     localAt = null,
     accountAt = null,
     writer = crypto.randomUUID(),
@@ -101,7 +103,11 @@ export function createDraftAutosave({
     if (!user) return;
     if (recoveryLanguage !== getLanguage()) showBrowserCopies();
     $('save-status').textContent = t(
-      state === 'draftSynced' && otherRecoveries ? 'draftBrowserReview' : state,
+      state === 'draftSynced' && otherRecoveries
+        ? 'draftBrowserReview'
+        : state === 'draftOffline' && refused
+          ? 'draftRefused'
+          : state,
     );
     const pillLabel = {
       draftIdle: 'syncIdle',
@@ -109,7 +115,7 @@ export function createDraftAutosave({
       draftPending: 'syncPending',
       draftSyncing: 'syncSaving',
       draftSynced: accountAt ? 'syncSavedAt' : 'syncSaved',
-      draftOffline: 'syncOffline',
+      draftOffline: refused ? 'syncRefused' : 'syncOffline',
     }[state];
     $('sync-menu').dataset.tone =
       !pillLabel || otherRecoveries || state === 'draftOffline'
@@ -146,7 +152,8 @@ export function createDraftAutosave({
     $('draft-keep-local').hidden = !conflict || recoveryBroken;
     $('draft-retry').hidden = conflict;
   }
-  function status(next) {
+  function status(next, error) {
+    refused = Boolean(error?.refused);
     state = !localOk && ['draftPending', 'draftOffline'].includes(next) ? 'draftLocalError' : next;
     render();
   }
@@ -724,6 +731,7 @@ export function createDraftAutosave({
             : conflict
               ? 'draftConflict'
               : 'draftOffline',
+          error,
         );
         return false;
       }

@@ -8,7 +8,7 @@ A website for the daily energy report of two Midea factories, JRE and UNILAND. O
 
 It is an internal alpha tool, not a control system and not certified. Static HTML, CSS and JavaScript without a framework, Node.js 22 API handlers, PostgreSQL.
 
-Current development milestone: v0.13.11-alpha
+Current development milestone: v0.13.12-alpha
 
 `npm run check` compares that line with `package.json`.
 

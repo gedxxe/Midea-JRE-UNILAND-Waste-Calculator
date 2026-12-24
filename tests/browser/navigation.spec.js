@@ -226,9 +226,13 @@ for (const outcome of ['sync-on', 'sync-off', 'expired']) {
       let full = 0,
         status = 0,
         posts = 0,
+        answered = 0,
         pending = false,
         completed = false,
         requested = null;
+      page.on('requestfinished', (request) => {
+        if (request.url().includes('status_only')) answered++;
+      });
       const device = () =>
         powerMeter('timed-node', {
           meter_id: 'warehouse',
@@ -268,6 +272,8 @@ for (const outcome of ['sync-on', 'sync-off', 'expired']) {
       await expect(page.locator('.iot-device-card')).toContainText('1.235 A');
       await page.locator('#iot-auto').check();
       await expect.poll(() => full).toBe(2);
+      // The clock moves only after the page has the answer; its request ends after 20 s.
+      await expect(page.locator('#iot-refresh')).toBeEnabled();
       now += 61000;
       await page.clock.fastForward(61000);
       await expect.poll(() => status).toBeGreaterThan(0);
@@ -280,10 +286,10 @@ for (const outcome of ['sync-on', 'sync-off', 'expired']) {
       });
       expect(posts).toBe(1);
       await page.screenshot({
-        path: '.vercel/iot-readnow-' + testInfo.project.name + '-' + outcome + '.png',
+        path: testInfo.outputPath('iot-readnow.png'),
       });
       if (stopAuto) {
-        await expect.poll(() => status).toBeGreaterThan(1);
+        await expect.poll(() => answered).toBeGreaterThan(1);
         await page.clock.runFor(100);
         await page.locator('#iot-auto').uncheck();
       }
@@ -411,7 +417,7 @@ test('diagnostic meter cards show latest kWh and phase currents while operator c
   await expect(page.locator('#iot-archived-control')).not.toBeVisible();
   await expect(page.locator('#iot-device-form')).not.toBeVisible();
   await expect(page.locator('.iot-device-card button')).toHaveCount(0);
-  await page.screenshot({ path: '.vercel/iot-current-' + testInfo.project.name + '.png' });
+  await page.screenshot({ path: testInfo.outputPath('iot-current.png') });
   expect(state.errors).toEqual([]);
 });
 
@@ -469,7 +475,7 @@ test('device presence is independent of readings, expires without refreshing and
   await expect(
     page.locator('.iot-device-card').filter({ hasText: 'disabled-node' }).locator(presence),
   ).toHaveText('Disabled');
-  await page.screenshot({ path: '.vercel/iot-presence-' + testInfo.project.name + '.png' });
+  await page.screenshot({ path: testInfo.outputPath('iot-presence.png') });
   await page.clock.fastForward(181000);
   await expect(connected.locator(presence)).toHaveText('Offline');
   expect(reads).toBe(1);
@@ -592,7 +598,7 @@ test('admin manages card names, repeatable connection JSON and reversible remova
   await card.locator('[data-iot-action="restore"]').click();
   await expect(card.locator('[data-iot-action="revoke"]')).toBeDisabled();
   await expect(card.locator('[data-iot-action="rotate"]')).toBeEnabled();
-  await page.screenshot({ path: '.vercel/iot-management-' + testInfo.project.name + '.png' });
+  await page.screenshot({ path: testInfo.outputPath('iot-management.png') });
   await page.locator('[data-close-dialog="iot-dialog"]').click();
   await page.locator('#open-iot').click();
   await expect(page.locator('#iot-key')).toHaveValue('');
@@ -677,7 +683,7 @@ test('removed cards delete permanently only after the typed id and password, and
   await expect(submit).toBeDisabled();
   await typed.fill('flow-02');
   await expect(submit).toBeEnabled();
-  await page.screenshot({ path: '.vercel/iot-purge-' + testInfo.project.name + '.png' });
+  await page.screenshot({ path: testInfo.outputPath('iot-purge.png') });
   // Cancel sends nothing.
   await confirm.locator('button[type="button"]').click();
   await expect(confirm).toHaveCount(0);
@@ -777,7 +783,7 @@ test('a card downloads the same private firmware header again without showing th
   expect(
     await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
   ).not.toContain(key);
-  await page.screenshot({ path: '.vercel/iot-header-' + testInfo.project.name + '.png' });
+  await page.screenshot({ path: testInfo.outputPath('iot-header.png') });
   expect(state.errors).toEqual([]);
 });
 
