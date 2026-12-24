@@ -66,8 +66,13 @@ export function authHandler(database = getPool, env = process.env) {
       const user = rows[0];
       const valid = await verifyPassword(user?.active ? user.password_hash : dummy, body.password);
       if (!valid || !user?.active) fail(401, 'INVALID_CREDENTIALS');
+      const replaced = readToken(req, origin);
       const token = await transaction(db, async (client) => {
         await lockUser(client, user);
+        if (replaced)
+          await client.query('DELETE FROM meter_app.sessions WHERE token_hash = $1', [
+            tokenHash(replaced),
+          ]);
         return issueSession(client, user);
       });
       res.setHeader('Set-Cookie', sessionCookie(origin, token));

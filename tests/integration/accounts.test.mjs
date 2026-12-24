@@ -2010,6 +2010,20 @@ test('two password changes at once give one winner and no server error', async (
   }
 });
 
+test('a new sign-in ends the session it replaces and leaves other devices signed in', async () => {
+  const user = await seed();
+  const first = await login(user);
+  const elsewhere = await login(user);
+  const again = await call('/api/auth', {
+    body: { action: 'login', username: user.name, password },
+    headers: { Cookie: first.cookie },
+  });
+  assert.equal(again.status, 200);
+  await assertStatus(401, call('/api/reports', { actor: first }));
+  await assertStatus(200, call('/api/reports', { actor: elsewhere }));
+  await assertStatus(200, call('/api/reports', { actor: { ...user, cookie: again.cookie } }));
+});
+
 test('login throttling persists across handler instances and canonical username variations', async () => {
   const probe = await seed();
   const key = rateKey('login:user:' + probe.name, env);
