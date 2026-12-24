@@ -436,6 +436,7 @@ export function createDraftAutosave({
     if (!sameWorkspace(merged, local)) {
       apply({ ...merged, reportLinks: read().reportLinks }, { merged: true });
       previous = structuredClone(read());
+      periodSequence = null;
     }
     for (const [key, draft] of adopted) bases.set(key, structuredClone(draft));
     for (const [key, seed] of seeds)
@@ -609,6 +610,8 @@ export function createDraftAutosave({
           if (result.draft) {
             apply(latest, { merged: true });
             previous = structuredClone(read());
+            // The next date change must not queue the copy from before this merge.
+            periodSequence = null;
             backup();
           }
         }

@@ -997,3 +997,36 @@ test('a waiting reading joins the period that another device opened in the same 
   assert.equal(cloud().drafts.JRE.rows[0].start[0], '113');
   assert.equal(cloud().drafts.JRE.rows[1].start[0], '112');
 });
+
+test('a second date change does not undo what was read for a waiting period', async (t) => {
+  const { autosave, gates, read, setDraft, writes } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '777';
+  let readable = false;
+  gates.periodDocument = (key) => {
+    if (!readable) throw Error('OFFLINE');
+    return key.includes('2026-10-05')
+      ? { key, draft: structuredClone(stored), version: 4 }
+      : { key, draft: null, version: 0 };
+  };
+  const move = (start, end) =>
+    autosave.navigate([createDraft('JRE', start, end)], ([draft]) => {
+      setDraft(draft);
+      autosave.changed({ periodOnly: true });
+    });
+  gates.failWrites = true;
+  read().drafts.JRE.rows[0].end[0] = '111';
+  autosave.changed();
+  await move('2026-10-05', '2026-10-06');
+  read().drafts.JRE.rows[1].start[0] = '5';
+  autosave.changed();
+  await move('2026-10-07', '2026-10-08');
+  // The account can be read again, but the write still fails.
+  readable = true;
+  await move('2026-10-09', '2026-10-10');
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  const sent = writes.at(-1).periods.find((draft) => draft.startDate === '2026-10-05');
+  assert.equal(sent.rows[1].start[0], '5');
+  assert.equal(sent.rows[0].start[0], '777');
+});
