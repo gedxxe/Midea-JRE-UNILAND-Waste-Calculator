@@ -50,7 +50,7 @@ const mime = {
   '.json': 'application/json; charset=utf-8',
 };
 // Pages and API stay one version until the restart, also while `dist` is built again.
-function loadBuild(dist) {
+function loadBuild(dist, complete) {
   const build = new Map();
   for (const file of files) {
     try {
@@ -59,16 +59,22 @@ function loadBuild(dist) {
       build.set(file, { content, tag });
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
+      // A build that still runs. The missing files would stay away until the next restart.
+      if (complete)
+        throw new Error(
+          'The build is incomplete: ' + file + ' is missing. Run npm run build, then start again.',
+        );
     }
   }
   return build;
 }
 export function createLocalServer({
   built = false,
+  complete = false,
   handlers = api,
   dist = resolve(root, 'dist'),
 } = {}) {
-  const build = built && loadBuild(dist);
+  const build = built && loadBuild(dist, complete);
   return createServer(async (req, res) => {
     try {
       for (const { key, value } of config.headers[0].headers) res.setHeader(key, value);

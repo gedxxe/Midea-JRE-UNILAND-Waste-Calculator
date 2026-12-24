@@ -210,6 +210,19 @@ test('the same stop signal twice at once does not cut the open request, a later 
   }
 });
 
+test('a start with half a build stops with a message instead of serving it', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'meter-dist-'));
+  try {
+    await writeFile(join(dist, 'index.html'), 'page');
+    assert.throws(
+      () => createLocalServer({ built: true, complete: true, dist }),
+      /The build is incomplete: .+ is missing\. Run npm run build, then start again\./,
+    );
+  } finally {
+    await rm(dist, { recursive: true });
+  }
+});
+
 test('start rejects non-loopback binds without an explicit application origin', () => {
   const result = spawnSync(process.execPath, ['scripts/dev.mjs', '--start'], {
     encoding: 'utf8',
