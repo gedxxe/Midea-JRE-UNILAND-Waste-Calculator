@@ -125,9 +125,31 @@ export function resolveDraftConfig(catalog, draft) {
   );
 }
 
+// An earlier shift start can bring the same period back to an older version. That is not a
+// stale writer, but a stored reading of a meter that the older version lacks must stay.
+function movedToOlderVersion(supplied, version, stored) {
+  const start = (draft) => `${draft.startDate}T${observationTime(draft, 'start')}`;
+  if (!supplied || start(supplied) === start(stored)) return false;
+  // Published versions never change, so any loaded catalog answers for them.
+  const resolver = [...catalogCache.values()][0]?.resolver;
+  const [from, to] = [stored.meterConfigVersion, version].map(
+    (number) => resolver?.get(stored.plantKey, number)?.document,
+  );
+  if (!from || !to) return false;
+  const kept = new Set(to.rows.flatMap(({ meters }) => meters.map(({ id }) => id)));
+  return from.rows.every(({ meters }, row) =>
+    meters.every(
+      ({ id }, meter) =>
+        kept.has(id) ||
+        ['start', 'end'].every((side) => !String(stored.rows[row][side][meter]).trim()),
+    ),
+  );
+}
+
 export function assertStoredMeterConfigVersion(supplied, stored) {
   const currentVersion = stored?.meterConfigVersion ?? 0;
-  if (currentVersion > (supplied?.meterConfigVersion ?? 0)) {
+  const version = supplied?.meterConfigVersion ?? 0;
+  if (currentVersion > version && !movedToOlderVersion(supplied, version, stored)) {
     const error = new HttpError(409, 'METER_CONFIG_CHANGED');
     error.currentVersion = currentVersion;
     throw error;

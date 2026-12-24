@@ -15,7 +15,7 @@ import {
   insertMeterConfigVersion,
   loadMeterConfigCatalog,
 } from '../../server/meter-config-store.js';
-import { buildBuiltinMeterConfig } from '../../meter-config.js';
+import { buildBuiltinMeterConfig, remapMeterDraft } from '../../meter-config.js';
 import { emptyWorkingHours } from '../../storage.js';
 import { emptyNightShifts } from '../../observations.js';
 
@@ -555,4 +555,53 @@ test('a published version with a renamed row and an added x40 meter saves, autos
     graphServer.closeAllConnections();
     await new Promise((resolve) => graphServer.close(resolve));
   }
+});
+
+test('a shift that starts earlier than the effective time moves to the older version', async () => {
+  const catalog = await loadMeterConfigCatalog(db, env);
+  const config = catalog.resolver.resolve(factory, '2026-12-20T08:00+07:00');
+  const older = catalog.resolver.resolve(factory, '2026-12-20T07:30+07:00');
+  assert.ok(older.version < config.version);
+  const draft = createWorkingHoursDraft(factory, '2026-12-20', '08:00', '17:00', config);
+  draft.rows[0].start[0] = '1000';
+  const save = async (JRE, version) => {
+    const current = await call('/api/drafts', { auth: operator });
+    const workspace = {
+      ...initial,
+      ...current.value.workspace,
+      workingHours: { ...initial.workingHours, JRE },
+    };
+    return call('/api/drafts', {
+      auth: operator,
+      body: { workspace, baseVersion: version ?? current.value.version },
+    });
+  };
+  const first = await save(draft);
+  assert.equal(first.status, 200, JSON.stringify(first.value));
+
+  const earlier = remapMeterDraft({ ...draft, startTime: '07:30' }, config, older);
+  // The same start with the older version is a stale writer.
+  const stale = await save({ ...earlier, startTime: '08:00' });
+  assert.equal(stale.value.error, 'METER_CONFIG_CHANGED');
+  const moved = await save(earlier);
+  assert.equal(moved.status, 200, JSON.stringify(moved.value));
+  assert.equal((await save(draft)).status, 200);
+  // A cleared start time has no version of its own; typing it again must work as well.
+  const undated = remapMeterDraft(
+    { ...draft, startTime: '' },
+    config,
+    catalog.resolver.get(factory, 0),
+  );
+  const cleared = await save(undated);
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.value));
+  assert.equal((await save(draft)).status, 200);
+
+  // The older version has no place for a reading of the added meter, so it stays stored.
+  const slot = config.document.rows.findIndex(({ id }) => id === 'JRE:r1');
+  const filled = structuredClone(draft);
+  filled.rows[slot].start[2] = '30';
+  assert.equal((await save(filled)).status, 200);
+  const lossy = await save(earlier);
+  assert.equal(lossy.status, 409);
+  assert.equal(lossy.value.error, 'METER_CONFIG_CHANGED');
 });
