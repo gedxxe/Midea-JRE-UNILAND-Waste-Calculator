@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { gasCheckpoint, gasHeartbeat, gasLive, gasTrend } from './fixtures/iot-gas.mjs';
 import {
   iotGasDeadline,
@@ -37,6 +39,7 @@ import {
   iotGatewaysHandler,
 } from '../server/iot-gateway.js';
 import { tokenHash } from '../server/auth.js';
+import { authHandler } from '../server/auth-handlers.js';
 import { openIotCredential, sealIotCredential } from '../server/iot-credential.js';
 
 test('card names support ordinary multilingual text and repeatable connection JSON never contains a key', () => {
@@ -1494,5 +1497,115 @@ test('Gateway card projections include sync diagnostics for admins only', async 
     const [card] = await listGateways(database, { role, id: 'user_test' }, false);
     assert.deepEqual(card.diagnostics, role === 'admin' ? diagnostics : undefined);
     assert.deepEqual(card.node_diagnostics, role === 'admin' ? node_diagnostics : undefined);
+  }
+});
+
+test('stalled device and Gateway uploads hold no database connection', async () => {
+  // Same size as the pool in server/db.js; a full pool makes the next request wait.
+  let free = 3;
+  const waiting = [];
+  const { database } = ingestDatabase();
+  const pool = {
+    async connect() {
+      if (!free) await new Promise((resolve) => waiting.push(resolve));
+      else free--;
+      return {
+        query: database.query,
+        release() {
+          if (waiting.length) waiting.shift()();
+          else free++;
+        },
+      };
+    },
+    async query(...args) {
+      const client = await this.connect();
+      try {
+        return await client.query(...args);
+      } finally {
+        client.release();
+      }
+    },
+  };
+  const origin = 'http://127.0.0.1';
+  const settings = { ...env, DATABASE_URL: 'synthetic', APP_ORIGIN: origin };
+  const routes = {
+    '/api/iot-ingest': iotIngestHandler(() => pool, settings),
+    '/api/iot-gateway': iotGatewayHandler(() => pool, settings),
+    '/api/auth': authHandler(() => pool, settings),
+  };
+  let arrived = 0;
+  const server = createServer((req, res) => {
+    arrived++;
+    void routes[req.url](req, res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const uploads = [];
+  try {
+    for (const path of ['/api/iot-ingest', '/api/iot-gateway']) {
+      const before = arrived;
+      for (let i = 0; i < 3; i++) {
+        const socket = connect(port, '127.0.0.1');
+        socket.on('error', () => {});
+        socket.write(
+          `POST ${path} HTTP/1.1\r\nHost: meter\r\nX-Device-ID: ${device.device_id}\r\n` +
+            `X-Gateway-ID: gateway_test\r\nAuthorization: Bearer ${bearer}\r\n` +
+            'Content-Type: application/json\r\nContent-Length: 300\r\n\r\n{',
+        );
+        uploads.push(socket);
+      }
+      while (arrived < before + 3) await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(free, 3, path);
+      const response = await fetch(`${origin}:${port}/api/auth`, {
+        headers: { Cookie: 'meter_session=' + bearer },
+        signal: AbortSignal.timeout(2000),
+      });
+      assert.equal(response.status, 200, path);
+    }
+  } finally {
+    uploads.forEach((socket) => socket.destroy());
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('a wrong key and a used budget are answered before a bad body, which still uses the budget', async () => {
+  const oversized = 'x'.repeat(40000);
+  for (const [name, handler] of [
+    ['device', iotIngestHandler],
+    ['gateway', iotGatewayHandler],
+  ]) {
+    for (const [body, status, error] of [
+      [oversized, 413, 'BODY_TOO_LARGE'],
+      ['{', 400, 'INVALID_INPUT'],
+    ]) {
+      const refused = ingestDatabase(undefined, { digest: tokenHash('other') });
+      if (name === 'device') refused.database.query = async () => ({ rows: [] });
+      const wrongKey = await request(
+        handler(() => refused.database, env),
+        body,
+      );
+      assert.equal(wrongKey.status, 401, name);
+
+      const limited = ingestDatabase(device, { hits: 601 });
+      const overBudget = await request(
+        handler(() => limited.database, env),
+        body,
+      );
+      assert.equal(overBudget.status, 429, name);
+      assert.equal(overBudget.headers['Retry-After'], '60');
+
+      const { database, calls } = ingestDatabase();
+      const rejected = await request(
+        handler(() => database, env),
+        body,
+      );
+      assert.equal(rejected.status, status, name);
+      assert.equal(rejected.bytes, JSON.stringify({ error }), name);
+      const statements = calls.map(([sql]) => sql);
+      assert.equal(statements.filter((sql) => sql.includes('RETURNING hits')).length, 1);
+      assert.equal(statements.at(-1), 'COMMIT', name);
+    }
   }
 });

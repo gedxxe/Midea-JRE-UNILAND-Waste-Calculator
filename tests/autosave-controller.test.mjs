@@ -742,3 +742,38 @@ test('a late acknowledgment leaves the latest raw edits pending across both fact
   assert.deepEqual(writes[1].workspace, latest);
   assert.deepEqual(cloud(), latest);
 });
+
+test('a restored backup never loses silently to another stored copy of its period', async (t) => {
+  const { autosave, gates, read, setDraft, status, writes } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '999';
+  gates.periodDocument = (key) => ({ key, draft: stored, version: 4 });
+  const backup = createDraft('JRE', '2026-10-05', '2026-10-06');
+  backup.rows[0].start[0] = '200';
+  setDraft(backup);
+  autosave.restorePeriods([]);
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '200');
+  assert.match(status(), /Choose which copy to keep/);
+  assert.equal(writes.length, 0);
+});
+
+test('a restored backup fills the blanks of the stored period and keeps its other readings', async (t) => {
+  const { autosave, gates, setDraft, writes } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[1].start[0] = '50';
+  gates.periodDocument = (key) =>
+    key.includes('2026-10-05')
+      ? { key, draft: stored, version: 4 }
+      : { key, draft: null, version: 0 };
+  const backup = createDraft('JRE', '2026-10-05', '2026-10-06');
+  backup.rows[0].start[0] = '200';
+  setDraft(backup);
+  autosave.restorePeriods([]);
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  const saved = writes.at(-1).workspace.drafts.JRE;
+  assert.equal(saved.rows[0].start[0], '200');
+  assert.equal(saved.rows[1].start[0], '50');
+});

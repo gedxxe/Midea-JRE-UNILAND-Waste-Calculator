@@ -1062,3 +1062,28 @@ test('Excel uses exact first matches and refreshes its lookup on every export', 
   indoor.totalEnergy = 3.125;
   assert.equal(get(buildExcelRow(draft, report), 'K'), '3.125');
 });
+
+test('blank T1 to T4, gas and Water fields of a full import keep the known readings', () => {
+  const source = createDraft('JRE', '2026-10-05', '2026-10-06');
+  source.rows.forEach((row) => row.end.fill('110'));
+  source.additionalReadings = Array.from({ length: 4 }, () => ({ start: '', end: '' }));
+  source.additionalReadings[1].end = '88';
+  source.water = { start: '', end: '' };
+  const { text } = exportAllRawReadings(source, 'end');
+  assert.match(text, /T1: ____ kWh/);
+  const target = createDraft('JRE', '2026-10-05', '2026-10-06');
+  target.additionalReadings = Array.from({ length: 4 }, () => ({ start: '', end: '77' }));
+  target.water = { start: '', end: '55' };
+  target.gas.entries[0].enabled = true;
+  Object.assign(target.gas.entries[0].end, { reading: '40', temperature: '20' });
+  const parsed = parseRawReading(text, target, 'end');
+  assert.equal(parsed.success, true, JSON.stringify(parsed.issues));
+  assert.deepEqual(
+    parsed.raw.additionalReadings.map((row) => row.end),
+    ['77', '88', '77', '77'],
+  );
+  assert.equal(parsed.raw.water.end, '55');
+  assert.equal(parsed.raw.gas.entries[0].enabled, true);
+  assert.equal(parsed.raw.gas.entries[0].end.reading, '40');
+  assert.equal(parsed.raw.gas.entries[0].end.temperature, '20');
+});

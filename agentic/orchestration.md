@@ -94,7 +94,7 @@ Repeated status requests use up the limit and change nothing. Workers do not wai
 
 ## Remove a worktree
 
-Only if you created it, `git status --short` is empty, and its commits are merged or pushed: `orca worktree rm --worktree path:<absolute path>`. The branch stays. If in doubt, ask.
+Only if you created it, `git status --short` is empty, and its commits are merged or pushed: `orca worktree rm --worktree path:<absolute path>`. A merged or empty worker branch is deleted with it. A pushed branch becomes a tag first ([release](operations.md#release), step 8). If in doubt, ask.
 
 ## Templates
 

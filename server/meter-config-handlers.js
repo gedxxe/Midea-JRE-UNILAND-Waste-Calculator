@@ -11,6 +11,7 @@ import {
 import { getPool } from './db.js';
 import {
   clientAddress,
+  getSession,
   limit,
   readToken,
   requireUser,
@@ -287,7 +288,14 @@ export function meterConfigHandler(database = getPool, env = process.env) {
     const requestId = res.getHeader('X-Request-Id');
     const event = { requestId, action: selector };
     let attempted = false;
-    async function attempt() {
+    let unbudgeted = false;
+    // Audit rows are permanent. Without an admin session, the address needs budget for them.
+    async function attempt(user) {
+      if (user?.role !== 'admin') {
+        unbudgeted = true;
+        await limit(db, 'meter-config:audit:ip:' + clientAddress(req, env), 60, env);
+        unbudgeted = false;
+      }
       await auditMeterConfig(db, { ...event, outcome: 'attempt' });
       attempted = true;
     }
@@ -299,7 +307,7 @@ export function meterConfigHandler(database = getPool, env = process.env) {
       if (factories.includes(body.factory)) event.factory = body.factory;
       const user = await requireUser(db, req, origin, { allowPasswordChange: true });
       event.userId = user.id;
-      await attempt();
+      await attempt(user);
       assertMeterConfigEditor(user);
       const ip = clientAddress(req, env);
       const publishing = event.action === 'publish';
@@ -358,8 +366,8 @@ export function meterConfigHandler(database = getPool, env = process.env) {
       return send(res, 201, reply);
     } catch (error) {
       const known = error instanceof HttpError;
-      if (event.action) {
-        if (!attempted) await attempt();
+      if (event.action && !unbudgeted) {
+        if (!attempted) await attempt(await getSession(db, req, origin));
         await auditMeterConfig(db, {
           ...event,
           outcome: known ? 'rejected' : 'failed',

@@ -27,6 +27,7 @@ import {
   shareElectricityEdits,
   electricityConflicts,
   columnEdits,
+  valueAt,
 } from './observations.js';
 import {
   isWorkingHours,
@@ -372,10 +373,13 @@ const importEditor = createImportEditor({
       for (const field of ['additionalReadings', 'gas', 'water', 'airCompressor', 'utilities'])
         current()[field] = structuredClone(parsed.raw[field]);
       if (plant === 'JRE')
-        current().additionalReadings.forEach((_, index) => edits.push({ index, side }));
-      if (current().water !== undefined) utilityEdits.push({ kind: 'water', side });
-      if (current().airCompressor !== undefined) utilityEdits.push({ kind: 'airCompressor', side });
-      current().gas.entries.forEach((_, index) => {
+        current().additionalReadings.forEach((row, index) => {
+          if (row[side]) edits.push({ index, side });
+        });
+      for (const kind of ['water', 'airCompressor'])
+        if (current()[kind]?.[side]) utilityEdits.push({ kind, side });
+      current().gas.entries.forEach((entry, index) => {
+        if (!entry[side].reading && !entry[side].temperature) return;
         for (const field of ['reading', 'temperature', 'unit'])
           utilityEdits.push({ kind: 'gas', index, side, field });
       });
@@ -707,7 +711,12 @@ const accounts = createAccounts({
     reportFollowsMode = true;
     setCurrent(draft);
     autosave.authorizeRestore(draft);
-    changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
+    // A blank cell must not clear the same reading in another period.
+    const edits = columnEdits(draft, undefined, undefined, lookupMeterConfig);
+    changed(
+      false,
+      edits.filter((edit) => valueAt(draft, edit, edit.side).trim()),
+    );
     mountPlant();
   },
 });

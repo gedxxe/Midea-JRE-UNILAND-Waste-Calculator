@@ -1177,7 +1177,8 @@ export function createDraftAutosave({
     restorePeriods(value) {
       periods = restorePeriodQueue(value);
       periodSequence = null;
-      previous = structuredClone(read());
+      // Restored drafts are edits, not a baseline.
+      previous = null;
     },
     pending: () => dirty || periods.length > 0,
     conflicted: () => conflict,

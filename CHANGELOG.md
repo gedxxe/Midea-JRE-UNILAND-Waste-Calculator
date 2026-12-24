@@ -2,6 +2,12 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.9-alpha - 2026-12-24
+
+- Fix three ways in which a stored reading could be lost without a message. Opening a record from the Historian that has blank cells no longer clears the same readings of After-production or Night. Importing a full raw copy with blank T1 to T4, gas or Water fields keeps the known readings. A restored draft backup is no longer replaced by the stored copy: blanks are filled, and different values open the choice of the copy.
+- A slow or stopped upload of a meter device no longer occupies a database connection. Before, three of them at the same time could stop saving for everybody.
+- Requests to the equipment configuration without an admin session are limited for each address before they are written to the audit log.
+
 ## v0.13.8-alpha - 2026-12-24
 
 - Fix the start date that stopped saving. When the date of an open period was changed to a day before a new equipment version applies, or was cleared, the page stayed in Review sync and nothing more was saved, also not for the other factory. The period now takes the equipment list of its own date.
