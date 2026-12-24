@@ -15,7 +15,7 @@ Code: `server/auth.js`, `server/auth-handlers.js`, `server/http.js`, `ui/account
 
 - Username: 3 to 32 characters `a-z 0-9 _ . -`, the first one a letter or digit. It is trimmed and changed to lower case.
 - Password: 15 to 128 characters, stored as Argon2id hash. A temporary password is shown once and must be changed before the workspace opens.
-- Session: random token, stored as SHA-256 hash, valid for 8 hours. The cookie is HttpOnly and SameSite=Strict, and Secure on HTTPS. A password change, a reset or disabling the account ends its sessions.
+- Session: random token, stored as SHA-256 hash, valid for 8 hours. The cookie is HttpOnly and SameSite=Strict, and Secure on HTTPS. A password change, a reset or disabling the account ends its sessions. A new sign-in ends the session that it replaces in the same browser.
 - Each request sends `X-Meter-User`. When the session belongs to another account the server answers 409 `ACCOUNT_CHANGED`.
 - `admin` creates and manages operators, but not itself or other admins. `operator` enters data.
 - Drafts and reports are visible only to their account. The server takes the owner from the session, never from the request.
@@ -39,7 +39,7 @@ The application uses the restricted role only:
 
 Grants for devices are in the [IoT document](iot.md).
 
-Lost admin password: move the old credentials file to a safe place, check the target database, then run `node scripts/database.mjs reset-admin example-admin --apply`. It ends the open sessions. `node scripts/database.mjs cleanup` removes expired sessions and limits.
+Lost admin password: move the old credentials file to a safe place, check the target database, then run `node scripts/database.mjs reset-admin example-admin --apply`. It ends the open sessions. Each sign-in removes up to 100 expired sessions and 100 limits older than a day; `node scripts/database.mjs cleanup` removes all of them at once.
 
 ## Autosave
 
