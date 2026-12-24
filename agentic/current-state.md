@@ -5,7 +5,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 ## Website
 
 - `main` is v0.13.11-alpha, the result of the second audit of security and reliability on 24 December. Do not roll back below it while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
-- The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. v0.13.10-alpha was read there on 24 December. Later versions are not confirmed: read `/build-info.json` in the office network.
+- The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. v0.13.10-alpha was read there on 24 December. Later versions are not confirmed: read `/build-info.json` in the office network. Vercel serves v0.13.11-alpha.
 - In work: nothing. The browser tests share their mocks in `tests/browser/fixtures.js`; use them for new tests.
 - Only 273 bytes are left under the limit for public files in `scripts/check.mjs`. The next feature must raise it by its measured size.
 - Meter configuration on Neon: migration 015 is applied, the flag is on, JRE has version 1 (effective 5 December 2026, 00:00 WIB), UNILAND has version 0.
@@ -31,8 +31,6 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 - The meter page with the filter **Scheduled** reads the whole history of cards without checkpoints, up to 2 s for each request with two years of data. An index removes this: `CREATE INDEX ON meter_app.iot_readings(device_id, captured_at DESC) WHERE event_type='checkpoint'`. It is a migration.
 - Rounding in the copied JRE report: a result that ends in exactly half of the last digit goes down in some cases and up in others (1.595 gives 1.59, 1.125 gives 1.13). Shall a half always go up in new reports? Stored reports stay as they are (`C10`).
 - Sign-in limit (`S8`): ten wrong passwords for a known name block that name for up to 15 minutes, also with the right password. A design that counts per name and address exists and is not built.
-- Allow deletion of `%USERPROFILE%\.platformio\packages-moved-20261203`, an old framework backup.
-- Say whether the worktree `lumpfish` (branch `gedxxe/lumpfish`) is still needed. The coordinator did not create it.
 
 ## Open, not started
 

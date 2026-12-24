@@ -51,7 +51,7 @@ gh pr merge <n> --merge --match-head-commit <reviewed full sha>
 ```
 
 7. Read `/build-info.json` on the intranet server and on Vercel; `version` and `commit` must match the merge. Check `/api/time` and the changed function. If you cannot reach a server, say so and ask the owner to look.
-8. Turn the branch into a tag, for a branch without a version `archive/<branch>` instead. Delete the branch only after GitHub shows the tag on the same commit:
+8. Turn the branch into a tag. Delete the branch only after GitHub shows the tag on the same commit. A branch without a version needs no tag when all its commits are in `main`; otherwise it gets `archive/<branch>`:
 
 ```sh
 git tag -a v<version> <reviewed full sha> -m "v<version>" && git push origin v<version>
