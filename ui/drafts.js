@@ -392,8 +392,14 @@ export function createDraftAutosave({
             (known && sameWorkspace(mine, known)) ||
             (!key && !hasEnteredData(mine))
           ) {
-            if (theirs) merged[collection][plant] = structuredClone(theirs);
-            if (periodKey(theirs)) adopted.push([periodKey(theirs), theirs]);
+            const opened = periodKey(theirs);
+            // Readings of this period that still wait here belong to the copy on the page.
+            const waiting = opened && periods.find((draft) => periodKey(draft) === opened);
+            if (theirs)
+              merged[collection][plant] = waiting
+                ? mergePeriodEdits(theirs, restorePeriodDraft(bases.get(opened)), waiting)
+                : structuredClone(theirs);
+            if (opened) adopted.push([opened, theirs]);
             continue;
           }
           if (!key) return false;

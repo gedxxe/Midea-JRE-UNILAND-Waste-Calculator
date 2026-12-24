@@ -963,3 +963,37 @@ test('a period that was read but never shown keeps its stored readings after an 
   assert.equal(h.cloud().workingHours.JRE.rows[0].start[0], '777');
   assert.equal(h.cloud().drafts.JRE.rows[0].end[0], '111');
 });
+
+test('a waiting reading joins the period that another device opened in the same slot', async (t) => {
+  const { autosave, gates, read, setDraft, cloud, advanceVersion } = await harness(t);
+  const day = (first, second) => {
+    const draft = createDraft('JRE', '2026-10-05', '2026-10-06');
+    draft.rows[0].start[0] = first;
+    draft.rows[1].start[0] = second;
+    return draft;
+  };
+  const home = structuredClone(read().drafts.JRE);
+  const move = (target) =>
+    autosave.navigate([target], ([draft]) => {
+      setDraft(draft);
+      autosave.changed({ periodOnly: true });
+    });
+  await move(day('', ''));
+  gates.failWrites = true;
+  read().drafts.JRE.rows[0].start[0] = '113';
+  autosave.changed();
+  await move(structuredClone(home));
+  // The other device shows the same day and has typed another meter.
+  cloud().drafts.JRE = day('', '112');
+  advanceVersion(9);
+  gates.periodDocument = (key) =>
+    key.includes('2026-10-05')
+      ? { key, draft: day('', '112'), version: 2 }
+      : { key, draft: structuredClone(home), version: 1 };
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(autosave.conflicted(), false);
+  assert.equal(cloud().drafts.JRE.startDate, '2026-10-05');
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '113');
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '112');
+});
