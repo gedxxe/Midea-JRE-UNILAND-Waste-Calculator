@@ -1190,8 +1190,13 @@ export function createDraftAutosave({
         return mergePeriodEdits(stored, emptyPeriodBaseline(target), target);
       };
       const navigationEpoch = epoch;
+      const undated = () =>
+        workspaceDrafts(read()).filter((draft) => !periodKey(draft) && hasEnteredData(draft));
+      const before = structuredClone(undated());
       const flushed = await flushAll();
       if (navigationEpoch !== epoch || !user) return false;
+      // A merge brought undated readings of another device. Show them; they have no other copy.
+      if (!sameWorkspace(before, undated())) return false;
       if (!flushed) {
         if (conflict) return false;
         // A merge during the save can have opened the same period on the page.

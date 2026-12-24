@@ -1061,3 +1061,25 @@ test('a date change does not blank the period that a merge opened while it waite
   assert.equal(cloud().drafts.JRE.rows[0].start[0], '10008');
   assert.equal(cloud().drafts.UNILAND.rows[0].start[0], '5');
 });
+
+test('a date change does not replace undated readings that a merge brought while it waited', async (t) => {
+  const { autosave, read, setDraft, cloud, advanceVersion } = await harness(t);
+  setDraft(createDraft('JRE'));
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  cloud().drafts.JRE.rows[0].start[0] = '10007';
+  advanceVersion(9);
+  setDraft(createDraft('JRE', '2026-10-05', ''));
+  autosave.changed({ periodOnly: true });
+  const done = await autosave.navigate(
+    [createDraft('JRE', '2026-10-05', '2026-10-06')],
+    ([draft]) => {
+      setDraft(draft);
+      autosave.changed({ periodOnly: true });
+    },
+  );
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '10007');
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '10007');
+  assert.equal(done, false);
+});
