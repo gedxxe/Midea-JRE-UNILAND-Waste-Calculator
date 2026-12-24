@@ -10,6 +10,7 @@ import {
   sameWorkspace,
   queueDepartedPeriods,
   undoWorkspace,
+  fillRestoredPeriods,
   hasEnteredData,
   storableText,
 } from './storage.js';
@@ -431,10 +432,12 @@ const backupControls = createBackupControls({
     );
     // Periods that still wait for the account stay, with the draft that is replaced.
     const waiting = autosave.workspace();
-    const pendingPeriods = [
-      ...queueDepartedPeriods(waiting.pendingPeriods, waiting, workspace),
-      ...restored,
-    ];
+    const pendingPeriods = fillRestoredPeriods(
+      workspace,
+      queueDepartedPeriods(waiting.pendingPeriods, waiting, workspace),
+      restored,
+      lookupMeterConfig,
+    );
     rememberUndo();
     drafts = workspace.drafts;
     // Legacy backups predate this trial. Keep the current trial copy when absent.
@@ -959,7 +962,7 @@ function changePeriod(start, end) {
     periodOrigin = structuredClone(current());
   }
   const next = changeDraftPeriod(current(), start, end, periodOrigin, lookupMeterConfig);
-  const unstored = !periodKey(periodOrigin);
+  const unstored = !periodKey(periodOrigin) && !periodKey(current());
   if (
     unstored &&
     hasEnteredData(current(), lookupMeterConfig) &&
@@ -1004,7 +1007,7 @@ function changeWork(date, startTime, endTime) {
     void navigatePeriods(
       [pair.day, pair.night],
       (loaded) => putPair({ day: loaded[0], night: loaded[1] }),
-      !periodOrigin.some(periodKey),
+      ![...periodOrigin, workingHours[plant], nightShifts[plant]].some(periodKey),
     );
     return;
   }

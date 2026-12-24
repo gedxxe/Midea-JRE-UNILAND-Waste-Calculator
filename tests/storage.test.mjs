@@ -12,6 +12,7 @@ import {
   MAX_BACKUP_BYTES,
   sameWorkspace,
   undoWorkspace,
+  fillRestoredPeriods,
   restorePeriodDraft,
 } from '../storage.js';
 import {
@@ -588,4 +589,38 @@ test('characters that the database cannot store leave a restored draft, other te
     restorePeriodDraft(draft).utilities[0].note,
     'ab c \ud83d\ude00  \u4e2d\ufffd\\u0000',
   );
+});
+
+test('a restored backup does not blank unsent readings of a period that is not on the page', () => {
+  const workspace = () => ({
+    drafts: { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') },
+    workingHours: {
+      JRE: createWorkingHoursDraft('JRE'),
+      UNILAND: createWorkingHoursDraft('UNILAND'),
+    },
+    nightShifts: { JRE: createNightShiftDraft('JRE'), UNILAND: createNightShiftDraft('UNILAND') },
+  });
+  const typed = createDraft('JRE', '2026-10-05', '2026-10-06');
+  typed.rows[0].start[0] = '100';
+  typed.rows[1].start[0] = '201';
+  typed.water = { start: '7', end: '' };
+  typed.gas.entries[0].enabled = true;
+  typed.gas.entries[0].start.reading = '50';
+  const old = createDraft('JRE', '2026-10-05', '2026-10-06');
+  old.rows[1].start[0] = '200';
+  old.water = { start: '', end: '9' };
+  const expected = (draft) => {
+    assert.equal(draft.rows[0].start[0], '100');
+    assert.equal(draft.rows[1].start[0], '200');
+    assert.deepEqual(draft.water, { start: '7', end: '9' });
+    assert.equal(draft.gas.entries[0].start.reading, '50');
+  };
+  const other = createDraft('JRE', '2026-10-08', '2026-10-09');
+  const queue = fillRestoredPeriods(workspace(), [typed, other], [old]);
+  assert.deepEqual(queue.map(periodKey), [typed, other].map(periodKey));
+  expected(queue[0]);
+  const active = workspace();
+  active.drafts.JRE = old;
+  assert.deepEqual(fillRestoredPeriods(active, [typed, other], []), [other]);
+  expected(active.drafts.JRE);
 });

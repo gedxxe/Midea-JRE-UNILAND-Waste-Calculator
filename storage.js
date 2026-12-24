@@ -674,6 +674,32 @@ export function emptyPeriodBaseline(draft, lookup) {
   );
 }
 
+// A restored backup may hold an older copy of a period that waits for the account and is not
+// on the page. Its blank fields take the waiting readings. Returns the new queue.
+export function fillRestoredPeriods(workspace, waiting, restored, lookup) {
+  const held = new Map(waiting.map((draft) => [periodKey(draft), draft])),
+    queue = new Map(held);
+  const fill = (draft) => {
+    const old = held.get(periodKey(draft));
+    if (!old) return draft;
+    const [before, blank, now] = alignVersions(
+      [old, emptyPeriodBaseline(draft, lookup), draft],
+      lookup,
+    );
+    for (const [key, empty] of Object.entries(BLANK_COLLECTIONS))
+      if (now[key]) blank[key] ??= empty();
+    const filled = undoFields(before, blank, now);
+    syncGasVersion(filled.gas, filled.plantKey);
+    return filled;
+  };
+  for (const draft of restored) queue.set(periodKey(draft), fill(draft));
+  for (const collection of WORKSPACE_COLLECTIONS)
+    for (const plant of ['JRE', 'UNILAND'])
+      workspace[collection][plant] = fill(workspace[collection][plant]);
+  for (const draft of workspaceDrafts(workspace)) queue.delete(periodKey(draft));
+  return [...queue.values()];
+}
+
 export function prepareMeterDraftEdit(draft, catalog) {
   const time = observationTime(draft, 'start');
   const source = meterConfigForDraft(draft, catalog.get);
