@@ -1093,6 +1093,9 @@ test('different values for one shared shift reading are saved, not refused', () 
   assert.equal(restored.nightShifts.JRE.rows[0].start[0], '150');
   // A backup file with two values for one reading is still refused.
   const owner = '0d8ed4b6-5c2b-4f18-b91e-c051dfca530e';
-  assert.throws(() => restoreWorkspace(JSON.stringify(workspace), undefined, true), /shiftConflict/);
+  assert.throws(
+    () => restoreWorkspace(JSON.stringify(workspace), undefined, true),
+    /shiftConflict/,
+  );
   assert.throws(() => createDraftBackup(workspace, owner), /shiftConflict/);
 });
