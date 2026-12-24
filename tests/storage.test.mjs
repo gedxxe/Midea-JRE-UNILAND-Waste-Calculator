@@ -473,6 +473,26 @@ test('Undo gives a shared reading that was typed later to every mode, also to a 
   assert.equal(workspace.workingHours.JRE.rows[0].start[0], '113');
 });
 
+test('Undo takes back a collection that the action created, except the part typed later', () => {
+  const before = undoCopy();
+  delete before.drafts.JRE.water;
+  delete before.drafts.JRE.additionalReadings;
+  const after = structuredClone(before);
+  after.drafts.JRE.water = { start: '', end: '40' };
+  after.drafts.JRE.additionalReadings = Array.from({ length: 4 }, () => ({ start: '', end: '9' }));
+  const now = structuredClone(after);
+  now.drafts.JRE.water.start = '30';
+  now.drafts.JRE.additionalReadings[1].end = '11';
+  const undone = undoWorkspace(before, after, now).workspace.drafts.JRE;
+  assert.deepEqual(undone.water, { start: '30', end: '' });
+  assert.deepEqual(
+    undone.additionalReadings.map((row) => row.end),
+    ['', '11', '', ''],
+  );
+  const plain = undoWorkspace(before, after, structuredClone(after)).workspace.drafts.JRE;
+  assert.equal(plain.water, undefined);
+});
+
 test('Undo returns a removed gas refill and keeps later readings of the same tank', () => {
   const point = (reading) => ({ reading, temperature: '' });
   const refill = (value) => ({ before: point(value), after: point(value + '0') });

@@ -824,7 +824,14 @@ function rememberUndo() {
   });
   $('undo-change').hidden = true;
 }
-const undoResult = () => undoWorkspace(undo.before, undo.after, workspaceCopy(), lookupMeterConfig);
+function undoResult() {
+  try {
+    return undoWorkspace(undo.before, undo.after, workspaceCopy(), lookupMeterConfig);
+  } catch {
+    // Typing and saving never depend on Undo.
+    return { changed: false };
+  }
+}
 function changed(periodOnly = false, edits = [], utilityEdits = []) {
   if (utilityEdits.length)
     putPeriods(plant, shareUtilityEdits(periodsFor(plant), mode, utilityEdits));
@@ -1622,7 +1629,8 @@ $('clear-plant').addEventListener('click', () => {
 });
 $('undo-change').addEventListener('click', () => {
   if (!undo) return;
-  const { workspace, baseline } = undoResult();
+  const { workspace, baseline, changed: possible } = undoResult();
+  if (!possible) return;
   // Move only to a draft that Undo changes.
   const collection = { workingHours: 'workingHours', nightShift: 'nightShifts' }[undo.mode];
   const slot = (copy) => copy[collection || 'drafts'][undo.plant];

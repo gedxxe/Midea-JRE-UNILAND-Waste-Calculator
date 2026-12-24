@@ -536,6 +536,12 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
   return structuredClone(edited);
 }
 
+const blankFlow = () => ({ start: '', end: '' });
+const BLANK_COLLECTIONS = {
+  water: blankFlow,
+  airCompressor: blankFlow,
+  additionalReadings: emptyAdditionalReadings,
+};
 // Undo: a field that is still as the action left it returns, a later change stays.
 function undoFields(before, after, now) {
   if (sameWorkspace(now, after)) return structuredClone(before);
@@ -563,7 +569,11 @@ function undoFields(before, after, now) {
   if (point && gasPointUnit(before) !== gasPointUnit(now)) return kept;
   const result = {};
   for (const key of new Set(copies.flatMap(Object.keys))) {
-    const value = undoFields(before[key], after[key], now[key]);
+    let old = before[key];
+    // Older drafts may omit a whole collection. The action made it, and only a part changed since.
+    if (old === undefined && after[key] && !sameWorkspace(after[key], now[key]))
+      old = BLANK_COLLECTIONS[key]?.();
+    const value = undoFields(old, after[key], now[key]);
     if (value !== undefined) result[key] = value;
   }
   if (point && result.reading.trim()) delete result.cleared;
