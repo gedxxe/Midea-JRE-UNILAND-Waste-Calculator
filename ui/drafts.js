@@ -384,7 +384,12 @@ export function createDraftAutosave({
           const mine = local[collection]?.[plant],
             theirs = remoteCopy[collection]?.[plant],
             key = periodKey(mine);
-          const known = acknowledged?.[collection]?.[plant];
+          // An unanswered write of this page may be stored below a newer write of another device.
+          const known =
+            unanswered
+              .map((copy) => copy.workspace?.[collection]?.[plant])
+              .find((draft) => periodKey(draft) && sameWorkspace(draft, theirs)) ??
+            acknowledged?.[collection]?.[plant];
           // A slot this tab did not change (or never dated and left empty) takes the
           // account copy as it is, including another device's move to a new period.
           if (

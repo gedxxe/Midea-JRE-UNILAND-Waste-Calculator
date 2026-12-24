@@ -890,6 +890,30 @@ test('a correction back to the last saved value replaces a write without an answ
   assert.equal(cloud().drafts.JRE.rows[0].end[0], '12');
 });
 
+test('another device that saves in between does not bring an undone write back', async (t) => {
+  const { autosave, gates, read, cloud, advanceVersion } = await harness(t);
+  const type = (value) => {
+    read().drafts.JRE.rows[0].end[0] = value;
+    autosave.changed();
+  };
+  type('12');
+  assert.equal(await autosave.flushAll(), true);
+  type('');
+  gates.loseAnswer = true;
+  assert.equal(await autosave.flush(), false);
+  gates.loseAnswer = false;
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '');
+  // The other device changed the other factory only.
+  cloud().drafts.UNILAND = createDraft('UNILAND', '2026-10-03', '2026-10-04');
+  cloud().drafts.UNILAND.rows[1].start[0] = '7';
+  advanceVersion(9);
+  type('12');
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].end[0], '12');
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '12');
+  assert.equal(cloud().drafts.UNILAND.rows[1].start[0], '7');
+});
+
 test('another device that changed the same reading after a lost answer is still a conflict', async (t) => {
   const { autosave, gates, read, cloud, advanceVersion } = await harness(t);
   read().drafts.JRE.rows[0].end[0] = '12';
