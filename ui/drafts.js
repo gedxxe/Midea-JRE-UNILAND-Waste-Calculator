@@ -1137,19 +1137,21 @@ export function createDraftAutosave({
       status('draftSynced');
       return true;
     },
-    async navigate(targets, install) {
+    // `keep`: the readings on the page have no period record yet, so they join the stored copy.
+    async navigate(targets, install, keep = false) {
       if (!user) return false;
+      const join = (stored, target) =>
+        keep ? mergePeriodEdits(stored, emptyPeriodBaseline(target), target) : stored;
       const navigationEpoch = epoch;
       const flushed = await flushAll();
       if (navigationEpoch !== epoch || !user) return false;
       if (!flushed) {
         if (conflict) return false;
         install(
-          targets.map((target) =>
-            structuredClone(
-              periods.find((draft) => periodKey(draft) === periodKey(target)) || target,
-            ),
-          ),
+          targets.map((target) => {
+            const waiting = periods.find((draft) => periodKey(draft) === periodKey(target));
+            return structuredClone(waiting ? join(waiting, target) : target);
+          }),
         );
         backup();
         return true;
@@ -1168,7 +1170,7 @@ export function createDraftAutosave({
         if (identity !== epoch) return false;
         if (result.key !== key || !Number.isSafeInteger(result.version) || result.version < 0)
           throw Error('DRAFT_CONFLICT');
-        const draft = result.draft ? restorePeriodDraft(result.draft) : target;
+        const draft = result.draft ? join(restorePeriodDraft(result.draft), target) : target;
         if (periodKey(draft) !== key) throw Error('DRAFT_CONFLICT');
         loaded.push(draft);
         bases.set(key, structuredClone(result.draft || emptyPeriodBaseline(target)));

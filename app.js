@@ -10,6 +10,7 @@ import {
   sameWorkspace,
   queueDepartedPeriods,
   undoWorkspace,
+  hasEnteredData,
 } from './storage.js';
 import { createIotReading } from './ui/iot.js';
 import { initPageViews, createNavigation, showBuildInfo } from './ui/navigation.js';
@@ -311,22 +312,26 @@ const importEditor = createImportEditor({
       const owner = accounts.getUser()?.id,
         factory = plant,
         recording = mode;
-      const ready = await autosave.navigate(targets, (loaded) => {
-        if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
-        if (plan.pair) {
-          plan.pair = changeShiftPair(
-            loaded[0],
-            loaded[1],
-            mode,
-            plan.draft.startDate,
-            plan.draft.startTime,
-            plan.draft.endTime,
-            [],
-            lookupMeterConfig,
-          );
-          plan.draft = mode === 'nightShift' ? plan.pair.night : plan.pair.day;
-        } else plan.draft = loaded[0];
-      });
+      const ready = await autosave.navigate(
+        targets,
+        (loaded) => {
+          if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
+          if (plan.pair) {
+            plan.pair = changeShiftPair(
+              loaded[0],
+              loaded[1],
+              mode,
+              plan.draft.startDate,
+              plan.draft.startTime,
+              plan.draft.endTime,
+              [],
+              lookupMeterConfig,
+            );
+            plan.draft = mode === 'nightShift' ? plan.pair.night : plan.pair.day;
+          } else plan.draft = loaded[0];
+        },
+        !previous.some(periodKey),
+      );
       if (
         !ready ||
         !active() ||
@@ -862,7 +867,7 @@ function lockPeriodEntries(locked) {
       node.inert = locked;
     });
 }
-function navigatePeriods(targets, install) {
+function navigatePeriods(targets, install, keep) {
   const owner = accounts.getUser()?.id,
     factory = plant,
     recording = mode;
@@ -887,12 +892,16 @@ function navigatePeriods(targets, install) {
       const surface = $('report-workspace');
       surface.inert = true;
       try {
-        const done = await autosave.navigate(targets, (loaded) => {
-          if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
-          install(loaded);
-          mountPlant();
-          changed(true);
-        });
+        const done = await autosave.navigate(
+          targets,
+          (loaded) => {
+            if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
+            install(loaded);
+            mountPlant();
+            changed(true);
+          },
+          keep,
+        );
         if (!done && owner === accounts.getUser()?.id) {
           mountPlant();
           // A sync conflict blocks moving to another period; say so instead of silently
@@ -902,9 +911,9 @@ function navigatePeriods(targets, install) {
             $('sync-menu').open = true;
           }
         }
-      } catch {
+      } catch (error) {
         if (owner === accounts.getUser()?.id) mountPlant();
-        toast(t('draftOffline'));
+        toast(t(keep && error.message === 'DRAFT_CONFLICT' ? 'periodDiffers' : 'draftOffline'));
       } finally {
         surface.inert = false;
         lockPeriodEntries(false);
@@ -925,6 +934,16 @@ function changePeriod(start, end) {
     periodOrigin = structuredClone(current());
   }
   const next = changeDraftPeriod(current(), start, end, periodOrigin, lookupMeterConfig);
+  const unstored = !periodKey(periodOrigin);
+  if (
+    unstored &&
+    hasEnteredData(current(), lookupMeterConfig) &&
+    [
+      ['startDate', start],
+      ['endDate', end],
+    ].some(([key, date]) => ![date, ''].includes(current()[key]))
+  )
+    toast(t('periodReadingsMoved'));
   if (!periodKey(next)) {
     navigationTicket++;
     lockPeriodEntries(false);
@@ -933,7 +952,7 @@ function changePeriod(start, end) {
     changed(true);
     return;
   }
-  void navigatePeriods([next], (loaded) => setCurrent(loaded[0]));
+  void navigatePeriods([next], (loaded) => setCurrent(loaded[0]), unstored);
 }
 function changeWork(date, startTime, endTime) {
   if (
@@ -957,8 +976,10 @@ function changeWork(date, startTime, endTime) {
     lookupMeterConfig,
   );
   if (date !== current().startDate && periodKey(pair.day) && periodKey(pair.night)) {
-    void navigatePeriods([pair.day, pair.night], (loaded) =>
-      putPair({ day: loaded[0], night: loaded[1] }),
+    void navigatePeriods(
+      [pair.day, pair.night],
+      (loaded) => putPair({ day: loaded[0], night: loaded[1] }),
+      !periodOrigin.some(periodKey),
     );
     return;
   }

@@ -830,3 +830,26 @@ test('an offline import into another period does not clear its stored reading', 
   assert.equal(read().drafts.JRE.rows[0].start[0], '110');
   assert.equal(read().drafts.JRE.rows[0].end[0], '110');
 });
+
+test('readings without a period join the stored period that is chosen for them', async (t) => {
+  const { autosave, gates, read, setDraft } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '200';
+  gates.periodDocument = (key) => ({ key, draft: stored, version: 4 });
+  const choose = async (value) => {
+    const undated = createDraft('JRE');
+    undated.rows[value === '777' ? 1 : 0].start[0] = value;
+    setDraft(undated);
+    autosave.changed();
+    const target = changeDraftPeriod(undated, '2026-10-05', '2026-10-06');
+    let installed;
+    await autosave.navigate([target], ([draft]) => (installed = draft), true);
+    return installed;
+  };
+  const joined = await choose('777');
+  assert.equal(joined.rows[0].start[0], '200');
+  assert.equal(joined.rows[1].start[0], '777');
+  // A different value for the same reading is never chosen silently.
+  await assert.rejects(choose('201'), /DRAFT_CONFLICT/);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '201');
+});
