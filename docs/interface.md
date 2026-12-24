@@ -32,7 +32,7 @@ The three other pages are `<dialog class="page-view">` elements that `ui/navigat
 ### Choose what to see
 
 - Select factory, reading mode and a range of report start dates, at most 366. The answer holds at most 1000 periods; a larger one is refused with `GRAPH_RANGE_TOO_LARGE`.
-- The normal source is the latest autosave, also of incomplete periods. Older checkpoints stay in the Historian. Imported history is marked; a saved period replaces it.
+- The normal source is the latest autosave, also of incomplete periods. Older checkpoints stay in the Historian. Imported history is marked; a saved period with values replaces it.
 - **Review periods** lists each date with its source, the reason and the related periods: incomplete, without values, or overlapping. Overlapping periods are not drawn. A period without any value never hides another one.
 - A missing value breaks the line. Zero is drawn as zero. A combined period is one point with its full total and is never divided into days.
 - A tank stock increase is a hollow point **+amount kg** with a note. It breaks the consumption line and never counts as consumption.
