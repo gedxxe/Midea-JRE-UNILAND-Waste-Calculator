@@ -5,6 +5,7 @@ import { formatNumber, normalizeName } from '../numbers.js';
 import { formatRowValue, groupIncludedMeters } from '../engine.js';
 import { gasCalibration, gasUsageText } from '../gas.js';
 import { planTablePaste } from '../importer.js';
+import { storableText } from '../storage.js';
 import { t, readingText, readingIssueMessage } from '../i18n/index.js';
 import { $, node } from './dom.js';
 
@@ -235,7 +236,7 @@ export function createMeterTable({
     return coordinates.filter(({ ri }) => !groups[ri].hidden);
   }
   function handlePaste(event) {
-    const text = event.clipboardData.getData('text/plain');
+    const text = storableText(event.clipboardData.getData('text/plain'));
     if (!/[\t\r\n]/.test(text)) return;
     event.preventDefault();
     const { row, meter, side } = event.target.dataset;

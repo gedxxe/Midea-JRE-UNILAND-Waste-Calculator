@@ -49,7 +49,7 @@ import { createPool, transaction } from '../../server/db.js';
 import { authHandler, usersHandler } from '../../server/auth-handlers.js';
 import { HttpError } from '../../server/http.js';
 import { reportsHandler } from '../../server/reports.js';
-import { migrate } from '../../scripts/migrations.mjs';
+import { migrate, grantRuntimeRights } from '../../scripts/migrations.mjs';
 import { exampleDraft } from '../../examples.js';
 
 if (!process.env.TEST_DATABASE_URL)
@@ -92,6 +92,28 @@ const assertWorkspaceRefused = (actor, workspace) =>
     'UPDATE meter_app.working_drafts SET workspace=$2::jsonb WHERE owner_id=$1',
     [actor.id, JSON.stringify(workspace)],
   );
+
+test('text that the database cannot store and deep nesting are refused with 400', async () => {
+  const actor = await autosaveActor();
+  const draft = createDraft('JRE', '2026-10-05', '2026-10-06');
+  draft.rows[0].start[0] = '100';
+  for (const bad of ['a\0b', 'a\ud83d', '\udc00']) {
+    draft.utilities[0].note = bad;
+    const saved = await saveDrafts(actor, autosaveWorkspace(draft), 0);
+    assert.deepEqual([saved.status, saved.value.error], [400, 'INVALID_TEXT']);
+    const body = { draft, autosaveLayout: 1, baseRevision: 0, workspaceVersion: 0 };
+    await assertStatus(400, call('/api/reports', { actor, body }));
+  }
+  // JSON.stringify cannot build such a body.
+  const deep = '['.repeat(5000) + ']'.repeat(5000);
+  for (const path of ['/api/drafts', '/api/reports'])
+    await assertStatus(
+      400,
+      call(path, { actor, raw: `{"workspace":${deep},"draft":${deep},"baseVersion":0}` }),
+    );
+  draft.utilities[0].note = 'a \ud83d\ude00';
+  assert.equal((await saveDrafts(actor, autosaveWorkspace(draft), 0)).status, 200);
+});
 
 test('JRE air flow autosaves incomplete readings in every mode and rollback writers cannot discard them', async () => {
   for (const draft of reportPeriods('JRE', '2026-11-12')) {
@@ -441,6 +463,33 @@ test('migration 013 records both gas tables and grants only operational columns 
       updates: true,
     });
   }
+});
+
+test('a runtime role that is created after the migrations gets the rights of every migration', async () => {
+  const stop = Error('roll back');
+  await assert.rejects(
+    transaction(db, async (client) => {
+      const { rowCount } = await client.query(
+        "SELECT 1 FROM pg_roles WHERE rolname='meter_app_runtime'",
+      );
+      if (!rowCount) await client.query('CREATE ROLE meter_app_runtime');
+      await client.query('REVOKE ALL ON ALL TABLES IN SCHEMA meter_app FROM meter_app_runtime');
+      await grantRuntimeRights(client);
+      const { rows } = await client.query(
+        `SELECT name, bool_and(has_any_column_privilege('meter_app_runtime','meter_app.'||name,kind)) AS allowed,
+                has_table_privilege('meter_app_runtime','meter_app.'||name,'UPDATE') AS broad
+         FROM (VALUES ('iot_devices','SELECT'), ('iot_devices','INSERT'), ('iot_devices','UPDATE'),
+           ('iot_readings','SELECT'), ('iot_readings','INSERT'), ('iot_refresh_requests','UPDATE'),
+           ('iot_gas_live','UPDATE'), ('iot_gas_trend','INSERT'), ('iot_gateways','INSERT'),
+           ('iot_gateway_bindings','UPDATE'), ('meter_config_versions','INSERT')) AS need(name,kind)
+         GROUP BY name`,
+      );
+      assert.equal(rows.length, 8);
+      for (const row of rows) assert.deepEqual([row.allowed, row.broad], [true, false], row.name);
+      throw stop;
+    }),
+    stop,
+  );
 });
 
 test('migration 014 records the gas trend table and grants only select, insert and delete', async () => {
@@ -1178,6 +1227,64 @@ test('operators see admin fleet readings and presence, but cannot mutate cards o
     await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=ANY($1::text[])', [sources]);
     await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1::text[])', [sources]);
   }
+});
+
+test('the list of recent device readings stays newest first and reads only a short part of each card history', async () => {
+  const owner = await login(await seed('admin'));
+  const cards = ['a', 'b', 'c'].map((name) => 'recent-' + name + '-' + randomUUID());
+  for (const [index, id] of cards.entries()) {
+    await addDevice(id, owner, 'r'.repeat(43));
+    await db.query(
+      `INSERT INTO meter_app.iot_readings(device_id,event_id,captured_at,received_at,event_type,payload,payload_hash)
+       SELECT $1,'e_'||n,now()-n*interval '10 minutes'-$2::int*interval '1 minute',now(),
+         CASE WHEN n%15=0 THEN 'checkpoint' ELSE 'telemetry' END,'{"readings":{"active_energy_kwh":"1"}}',repeat('a',64)
+       FROM generate_series(1,4000) n`,
+      [id, index],
+    );
+  }
+  await db.query('ANALYZE meter_app.iot_readings');
+  const statements = [];
+  const recording = {
+    query(sql, params) {
+      statements.push([sql, params]);
+      return runtime.query(sql, params);
+    },
+  };
+  const handler = iotReadingsHandler(() => recording, env);
+  for (const kind of ['', 'telemetry', 'checkpoint']) {
+    statements.length = 0;
+    let body;
+    await handler(
+      {
+        method: 'GET',
+        url: '/api/iot-readings' + (kind && '?event_type=' + kind),
+        headers: { cookie: owner.cookie, 'x-meter-user': owner.id },
+      },
+      { setHeader() {}, end: (text) => (body = JSON.parse(text)) },
+    );
+    const expected = await dbRows(
+      `SELECT device_id,event_id FROM meter_app.iot_readings WHERE device_id=ANY($1)
+       AND ($2='' OR event_type=$2) ORDER BY captured_at DESC LIMIT 100`,
+      [cards, kind],
+    );
+    assert.deepEqual(
+      body.readings.map(({ device_id, event_id }) => ({ device_id, event_id })),
+      expected,
+    );
+    if (kind === 'checkpoint') continue; // Few rows match, so a small table is read whole.
+    const [sql, params] = statements.find(([text]) => text.includes('r.event_id'));
+    const plan = (await runtime.query('EXPLAIN (ANALYZE,FORMAT JSON) ' + sql, params)).rows[0];
+    let read = 0;
+    (function visit(step) {
+      if (step['Relation Name'] === 'iot_readings')
+        read +=
+          (step['Actual Rows'] + (step['Rows Removed by Filter'] || 0)) * step['Actual Loops'];
+      step.Plans?.forEach(visit);
+    })(plan['QUERY PLAN'][0].Plan);
+    assert.ok(read > 0 && read < 6000, kind + ' read ' + read + ' of 12000 rows');
+  }
+  await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=ANY($1)', [cards]);
+  await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=ANY($1)', [cards]);
 });
 
 test('diagnostic meter management enforces admin ownership, one-time keys, latest per source and no report writes', async () => {
@@ -1977,6 +2084,83 @@ test('malformed HTTP bodies, duplicate cookies and browser cross-site metadata c
     assert.equal((await call(path, { actor: operator, method: 'PUT' })).status, 405);
 });
 
+test('a database connection that ends inside a transaction fails that request only', async () => {
+  // Without a listener for errors of clients in use, this ends the process and all its requests.
+  await assert.rejects(
+    transaction(runtime, async (client) => {
+      const { pid } = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0];
+      const lost = new Promise((resolve) => client.once('end', resolve));
+      await db.query('SELECT pg_terminate_backend($1)', [pid]);
+      await lost;
+      await client.query('SELECT 1');
+    }),
+  );
+  assert.equal((await runtime.query('SELECT 1 AS value')).rows[0].value, 1);
+});
+
+test('two password changes at once give one winner and no server error', async () => {
+  for (let round = 0; round < 3; round++) {
+    const actor = await autosaveActor();
+    const results = await Promise.all(
+      ['first', 'second'].map((word) =>
+        call('/api/auth', {
+          actor,
+          body: {
+            action: 'changePassword',
+            currentPassword: password,
+            password: 'Synthetic replacement phrase ' + word,
+          },
+        }),
+      ),
+    );
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 401]);
+  }
+});
+
+test('a new sign-in ends the session it replaces and leaves other devices signed in', async () => {
+  const user = await seed();
+  const first = await login(user);
+  const elsewhere = await login(user);
+  const again = await call('/api/auth', {
+    body: { action: 'login', username: user.name, password },
+    headers: { Cookie: first.cookie },
+  });
+  assert.equal(again.status, 200);
+  await assertStatus(401, call('/api/reports', { actor: first }));
+  await assertStatus(200, call('/api/reports', { actor: elsewhere }));
+  await assertStatus(200, call('/api/reports', { actor: { ...user, cookie: again.cookie } }));
+});
+
+test('a sign-in removes expired sessions of all accounts and old limits in bounded steps', async () => {
+  const gone = await seed();
+  const key = (name) => 'old-limit-' + name + '-' + gone.id;
+  await db.query(
+    `INSERT INTO meter_app.sessions(token_hash,user_id,auth_version,expires_at)
+     SELECT $1::text||n,$2,1,now()-interval '1 second' FROM generate_series(1,150) n`,
+    [gone.id, gone.id],
+  );
+  await db.query(
+    `INSERT INTO meter_app.rate_limits(key_hash,window_start,hits)
+     VALUES($1,now()-interval '25 hours',9),($2,now()-interval '23 hours',9)`,
+    [key('a'), key('b')],
+  );
+  const left = async () =>
+    (await dbRow('SELECT count(*)::int AS n FROM meter_app.sessions WHERE user_id=$1', [gone.id]))
+      .n;
+  await login(await seed());
+  // Another test may leave a few expired sessions, which count for the 100 of one sign-in.
+  const rest = await left();
+  assert.ok(rest >= 50 && rest < 150, String(rest));
+  await login(await seed());
+  assert.equal(await left(), 0);
+  assert.deepEqual(
+    await dbRows('SELECT key_hash FROM meter_app.rate_limits WHERE key_hash=ANY($1)', [
+      [key('a'), key('b')],
+    ]),
+    [{ key_hash: key('b') }],
+  );
+});
+
 test('login throttling persists across handler instances and canonical username variations', async () => {
   const probe = await seed();
   const key = rateKey('login:user:' + probe.name, env);
@@ -2130,20 +2314,21 @@ const routes = {
   '/api/graphs-replica': graphsHandler(() => runtime, env),
   '/api/reports': reportsHandler(() => runtime, env),
 };
-async function call(path, { body, actor, headers = {}, method } = {}) {
+async function call(path, { body, raw, actor, headers = {}, method } = {}) {
+  raw ??= body && JSON.stringify(body);
   const h = { ...headers };
   if (actor) {
     h.Cookie = actor.cookie;
     h['X-Meter-User'] = actor.id;
   }
-  if (body) {
+  if (raw) {
     h.Origin ??= origin;
     h['Content-Type'] ??= 'application/json';
   }
   const response = await fetch(origin + path, {
-    method: method || (body ? 'POST' : 'GET'),
+    method: method || (raw ? 'POST' : 'GET'),
     headers: h,
-    body: body ? JSON.stringify(body) : undefined,
+    body: raw,
   });
   return {
     status: response.status,
@@ -3839,6 +4024,117 @@ test('working graph reads resolve nested dates from owner-scoped raw readings wi
   assert.deepEqual(await read(), before);
 });
 
+test('one event sent over Wi-Fi and a Gateway at the same time is stored once, also after a lost commit answer', async () => {
+  const owner = await login(await seed('admin'));
+  const [id, gateway] = ['race-' + randomUUID(), 'race-gw-' + randomUUID()];
+  const [key, bearer] = ['d'.repeat(43), 'g'.repeat(43)];
+  await addDevice(id, owner, key);
+  await db.query(
+    'INSERT INTO meter_app.iot_gateways(gateway_id,owner_id,token_hash,token_sealed) VALUES($1,$2,$3,$4)',
+    [gateway, owner.id, tokenHash(bearer), 'v1.' + 'a'.repeat(100)],
+  );
+  await db.query(
+    `INSERT INTO meter_app.iot_gateway_bindings(gateway_id,lora_node_id,device_id,owner_id,lora_credential)
+     VALUES($1,2,$2,$3,$4)`,
+    [gateway, id, owner.id, 'v1.' + 'a'.repeat(100)],
+  );
+  // A pause after the search for the event gives the other request time to store it.
+  let slow = false;
+  let lose = false;
+  const pool = {
+    query: (...args) => runtime.query(...args),
+    async connect() {
+      const client = await runtime.connect();
+      return {
+        async query(sql, params) {
+          const result = await client.query(sql, params);
+          if (slow && sql.startsWith('SELECT payload_hash'))
+            await new Promise((resolve) => setTimeout(resolve, 60));
+          if (lose && sql === 'COMMIT') throw new Error('connection lost');
+          return result;
+        },
+        release: () => client.release(),
+      };
+    },
+  };
+  const live = { ...env, IOT_GATEWAY_ENABLED: '1' };
+  const wifi = iotIngestHandler(() => pool, live);
+  const lora = iotGatewayHandler(() => pool, live);
+  const post = async (handler, headers, body) => {
+    const res = { setHeader() {}, end: (text) => (res.value = JSON.parse(text)) };
+    await handler(
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      },
+      res,
+    );
+    return { status: res.statusCode, value: res.value };
+  };
+  const send = [
+    (event) => post(wifi, { 'x-device-id': id, authorization: 'Bearer ' + key }, event),
+    (event) =>
+      post(
+        lora,
+        { 'x-gateway-id': gateway, authorization: 'Bearer ' + bearer },
+        { action: 'ingest', lora_node_id: 2, event },
+      ),
+  ];
+  const event = (name, energy = '10.5') => ({
+    schema_version: 1,
+    event_id: name,
+    device_id: id,
+    meter_id: 'meter_1',
+    meter_profile: 'fort',
+    event_type: 'telemetry',
+    captured_at: '2025-12-31T17:00:00Z',
+    quality: 'valid',
+    readings: { active_energy_kwh: energy },
+  });
+  slow = true;
+  for (let round = 0; round < 4; round++) {
+    const name = 'race_' + round;
+    const answers = await Promise.all([
+      send[round % 2](event(name)),
+      send[1 - (round % 2)](event(name)),
+      send[round % 2](event(name, '99')),
+    ]);
+    const stored = await dbRows(
+      'SELECT payload FROM meter_app.iot_readings WHERE device_id=$1 AND event_id=$2',
+      [id, name],
+    );
+    assert.equal(stored.length, 1);
+    const first = stored[0].payload.readings.active_energy_kwh === '10.5';
+    assert.deepEqual(
+      answers.map(({ status }) => status).sort(),
+      first ? [200, 201, 409] : [201, 409, 409],
+    );
+    for (const { status, value } of answers)
+      if (status === 409) assert.equal(value.error, 'EVENT_CONFLICT');
+  }
+  slow = false;
+  const log = console.error;
+  for (const [index, request] of send.entries()) {
+    const name = 'lost_' + index;
+    lose = true;
+    console.error = () => {};
+    try {
+      assert.equal((await request(event(name))).status, 503);
+    } finally {
+      lose = false;
+      console.error = log;
+    }
+    assert.deepEqual(await request(event(name)), {
+      status: 200,
+      value: { event_id: name, duplicate: true },
+    });
+  }
+  await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [id]);
+  await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=$1', [id]);
+  await db.query('DELETE FROM meter_app.iot_gateways WHERE gateway_id=$1', [gateway]);
+});
+
 test('Gateway administration, device actions, shared transport dedup and operator visibility', async (t) => {
   const owner = await login(await seed('admin'));
   const stranger = await login(await seed('admin'));
@@ -3983,6 +4279,48 @@ test('Gateway administration, device actions, shared transport dedup and operato
         assert.equal(shown.nodes[0].reported_fingerprint, node.device_fingerprint);
         assert.equal(shown.nodes[0].lora_credential, undefined);
         assert.equal(shown.token_hash, undefined);
+
+        // Contact through the Gateway: only for the right card, an active Gateway and a fresh sync.
+        const seen = async (status, message) => {
+          const { devices } = (await call('/api/iot-readings?status_only=1', { actor: viewer }))
+            .value;
+          const device = devices.find((item) => item.device_id === id);
+          assert.equal(device.connection_status, status, message);
+          assert.equal(device.reported_fingerprint, undefined);
+          assert.equal(device.last_received_at, null, 'contact is not a reading');
+          return device.gateway_contact_at;
+        };
+        assert.equal(await seen('unknown', 'fingerprint of another card'), null);
+        node.device_fingerprint = report.value.bindings[0].device_fingerprint;
+        const heard = (nodes) => forward({ ...sync, nodes }, bearer);
+        assert.equal((await heard([{ ...node, device_fingerprint: null }])).status, 200);
+        assert.equal(await seen('unknown', 'fingerprint not reported'), null);
+        assert.equal((await heard([node])).status, 200);
+        assert.ok(await seen('gateway'));
+        assert.equal((await heard([{ ...node, seen_age_s: 181 }])).status, 200);
+        assert.ok(await seen('unknown', 'the Gateway syncs but has not heard the node'));
+        assert.equal((await heard([{ ...node, seen_age_s: 0xffffffff }])).status, 200);
+        await seen('unknown', 'largest age');
+        assert.equal((await heard([node])).status, 200);
+        const gatewayState = (change) =>
+          db.query(`UPDATE meter_app.iot_gateways SET ${change} WHERE gateway_id=$1`, [gatewayId]);
+        await gatewayState('active=false');
+        assert.equal(await seen('unknown', 'disabled Gateway'), null);
+        await gatewayState('active=true,last_seen_at=NULL');
+        assert.equal(await seen('unknown', 'replaced Gateway key'), null);
+        assert.equal((await heard([])).status, 200);
+        await db.query(
+          `UPDATE meter_app.iot_gateway_bindings SET seen_at=seen_at-interval '3 minutes'
+           WHERE gateway_id=$1`,
+          [gatewayId],
+        );
+        assert.ok(await seen('unknown', 'no fresh report of this node'));
+        assert.equal((await heard([node])).status, 200);
+        // Read now needs a heartbeat of the node itself, which a Gateway does not forward.
+        assert.equal(
+          (await call('/api/iot-refresh', { actor: owner, body: { device_id: id } })).status,
+          409,
+        );
       },
     );
 
@@ -4055,7 +4393,23 @@ test('Gateway administration, device actions, shared transport dedup and operato
           "UPDATE meter_app.iot_gateways SET window_start=now()-interval '1 minute' WHERE gateway_id=$1",
           [gatewayId],
         );
+        const unbound = async () =>
+          (
+            await dbRow(
+              "SELECT count(*)::int AS n FROM meter_app.audit_events WHERE actor_id=$1 AND action='iot.gateway.unbind'",
+              [owner.id],
+            )
+          ).n;
+        const recorded = await unbound();
+        assert.deepEqual(await forward({ action: 'unbind', lora_node_id: 99 }, bearer), {
+          status: 200,
+          value: {},
+          cookie: undefined,
+        });
+        assert.equal((await manage('unbind', { lora_node_id: 99 })).status, 200);
+        assert.equal(await unbound(), recorded, 'nothing was bound, so nothing is recorded');
         assert.equal((await forward({ action: 'unbind', lora_node_id: 2 }, bearer)).status, 200);
+        assert.equal(await unbound(), recorded + 1);
         assert.equal((await lora()).status, 403);
         assert.equal((await card({ action: 'lora_credential', device_id: id })).status, 409);
         await assertStatus(

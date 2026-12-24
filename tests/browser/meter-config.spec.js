@@ -103,6 +103,32 @@ test('a saved draft that predates a published version is remapped on open, keepi
   expect(JSON.stringify(state.workspace.drafts.JRE.rows)).toContain('123.4');
 });
 
+test('readings of an archived meter are named above the table and stay stored', async ({
+  page,
+}) => {
+  const fixture = positiveMeterConfig('JRE');
+  const user = operator('synthetic-operator', 'abababab-abab-4bab-8bab-abababababab');
+  const stored = createDraft('JRE', '2026-12-06', '2026-12-07');
+  const index = builtin.get('JRE', 0).document.rows.findIndex((r) => r.id === fixture.archivedId);
+  const { name } = builtin.get('JRE', 0).document.rows[index];
+  stored.rows[index].start[0] = '4711';
+  const state = savedCopy(stored);
+  await mockUser(page, user);
+  await mockTime(page, Date.UTC(2026, 11, 7, 1));
+  await mockDrafts(page, state, { records: [] });
+  await mockCatalog(page, 'archive-catalog', withVersion1(fixture));
+  await page.goto('/');
+  const hint = page.getByText('Readings of archived meters stay stored');
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText(name);
+  await expect.poll(() => state.workspace.drafts.JRE.meterConfigVersion).toBe(1);
+  expect(JSON.stringify(state.workspace.drafts.JRE.rows)).toContain('4711');
+  await page.locator('#language-select').selectOption('id');
+  await expect(page.getByText('Reading meter yang diarsipkan')).toContainText(name);
+  await page.locator('button[data-plant="UNILAND"]').click();
+  await expect(page.getByText('Reading meter yang diarsipkan')).toBeHidden();
+});
+
 test('the reading table and totals stay hidden while the catalog loads', async ({ page }) => {
   const fixture = positiveMeterConfig('JRE');
   const user = operator('synthetic-operator', 'ffffffff-ffff-4fff-8fff-ffffffffffff');

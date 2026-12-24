@@ -16,8 +16,10 @@ import {
   graphYAxis,
 } from '../graph-schema.js';
 import { reportSnapshot } from '../server/report-data.js';
-import { electricityConflicts, utilityConflicts } from '../observations.js';
-import { workingDailyRows } from '../server/graphs.js';
+import { electricityConflicts, seedElectricity, utilityConflicts } from '../observations.js';
+import { graphsHandler, workingDailyRows } from '../server/graphs.js';
+import { sessionCookie } from '../server/auth.js';
+import { shiftDate } from '../numbers.js';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../engine.js';
 import { calculateGas, gasCalibration } from '../gas.js';
 import { exampleDraft } from '../examples.js';
@@ -567,6 +569,56 @@ test('daily Water alone cannot hide a combined electricity result with a missing
   assert.deepEqual(rows, before);
 });
 
+test('the automatic Warehouse Lighting zero is no daily value and does not keep a combined period', () => {
+  const stored = (id, start, end, fill) => {
+    const d = createDraft('JRE', start, end);
+    fill(d);
+    return {
+      id,
+      revision: 1,
+      start_date: start,
+      end_date: end,
+      autosaved: true,
+      snapshot: reportSnapshot(d, { allowPartial: true }),
+    };
+  };
+  const meter = (start, end) => (d) => {
+    d.rows[10].start[0] = start;
+    d.rows[10].end[0] = end;
+  };
+  const derived = (rows) =>
+    workingDailyRows(rows, 'JRE')
+      .filter((row) => row.derived)
+      .map((row) => row.start_date);
+  // The first day comes from the longer periods, also when a stored day holds one lone reading.
+  for (const month of ['2026-09', '2026-11']) {
+    const day = (n) => `${month}-0${n}`;
+    const rows = [
+      stored('long', day(1), day(3), meter('10', '30')),
+      stored('next', day(2), day(4), meter('15', '40')),
+      stored('thin', day(1), day(2), (d) => {
+        d.rows[2].start[0] = '7';
+      }),
+    ];
+    assert.deepEqual(derived(rows), [day(1), day(2), day(3)], month);
+  }
+  // Two days without any common meter give no derived day.
+  const apart = [
+    stored('a', '2026-09-01', '2026-09-03', meter('10', '')),
+    stored('b', '2026-09-02', '2026-09-04', (d) => {
+      d.rows[2].start[0] = '7';
+    }),
+  ];
+  assert.deepEqual(derived(apart), []);
+  // The longer period starts before the reporting date, its second day does not.
+  const across = [
+    stored('both', '2026-10-24', '2026-10-26', meter('10', '30')),
+    stored('one', '2026-10-24', '2026-10-25', meter('10', '15')),
+    stored('two', '2026-10-25', '2026-10-26', meter('15', '30')),
+  ];
+  assert.equal(workingDailyRows(across, 'JRE')[0].dailyCoverage, true);
+});
+
 test('monthly calendars validate boundaries, leap years and month navigation', () => {
   assert.deepEqual(monthRange('2024-02'), { start: '2024-02-01', end: '2024-02-29', days: 29 });
   assert.equal(monthRange('2026-02').days, 28);
@@ -763,4 +815,73 @@ test('localized graph periods preserve combined dates and exact overnight timest
     assert.ok(label.endsWith('15 ' + unit + ')'));
   }
   assert.equal(graphPeriodLabel(daily, 'en'), '2026-09-18 08:00 → 2026-09-21 08:00 (3 days)');
+});
+test('periods that share a date are found once for each side, not again for every cell', () => {
+  let reads = 0;
+  const period = (startDate, endDate) => {
+    const draft = createDraft('JRE', startDate, endDate);
+    draft.rows.forEach((row) => row.start.fill('100'));
+    return Object.defineProperty(draft, 'startDate', { get: () => (reads++, startDate) });
+  };
+  const periods = [period('2026-05-01', '2026-05-02'), period('2026-05-01', '2026-05-04')];
+  assert.deepEqual(electricityConflicts(periods), []);
+  const [seeded] = seedElectricity(periods, [createDraft('JRE', '2026-05-01', '2026-05-03')]);
+  assert.ok(seeded.rows.flatMap((row) => row.start).filter((value) => value === '100').length > 40);
+  assert.ok(reads < 100, reads + ' reads');
+});
+
+test('a long graph request lets other requests run in between and gives the same records', async () => {
+  const rows = Array.from({ length: 200 }, (_, i) => {
+    const start_date = shiftDate('2025-01-01', i),
+      end_date = shiftDate(start_date, i % 9 ? 1 : 3);
+    const draft = createDraft('JRE', start_date, end_date);
+    draft.rows.forEach((row) => {
+      row.start.fill(String(100 + i));
+      row.end.fill(String(100 + i + (i % 9 ? 1 : 3)));
+    });
+    return {
+      id: 'copy' + i,
+      revision: 1,
+      start_date,
+      end_date,
+      report_kind: 'daily',
+      autosaved: true,
+      checkpoint_revision: 0,
+      snapshot: JSON.parse(JSON.stringify(reportSnapshot(draft, { allowPartial: true }))),
+    };
+  });
+  const range = ['JRE', '2025-01-01', '2025-12-31'];
+  const expected = graphRecords(workingDailyRows(rows, ...range), 'JRE');
+  const origin = 'http://127.0.0.1:3000';
+  const query = async (sql) => {
+    if (sql.includes('meter_app.sessions')) return { rows: [{ id: 'operator' }] };
+    if (sql.includes('rate_limits')) return { rows: [{ hits: 1 }] };
+    return { rows: sql.includes('WITH documents') ? rows : [] };
+  };
+  const handler = graphsHandler(() => ({ query }), {
+    APP_ORIGIN: origin,
+    AUTH_SECRET: 'x'.repeat(40),
+  });
+  let turns = 0,
+    running = true,
+    answer;
+  const other = () => {
+    turns++;
+    if (running) setImmediate(other);
+  };
+  setImmediate(other);
+  await handler(
+    {
+      method: 'GET',
+      url: '/api/graphs?plant=JRE&start=2025-01-01&end=2025-12-31',
+      headers: {
+        cookie: sessionCookie(origin, 'a'.repeat(43)).split(';')[0],
+        'x-meter-user': 'operator',
+      },
+    },
+    { setHeader() {}, end: (body) => (answer = JSON.parse(body)) },
+  );
+  running = false;
+  assert.deepEqual(answer.records, JSON.parse(JSON.stringify(expected)));
+  assert.ok(turns >= 3, turns + ' turns');
 });

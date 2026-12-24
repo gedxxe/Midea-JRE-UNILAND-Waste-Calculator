@@ -20,14 +20,14 @@ export const guideMessages = {
   ],
   guidePlantPoints: [
     'Pick JRE or UNILAND. The number shows complete rows out of all rows.\n24 HOURS: 08:00 to next 08:00. AFTER PRODUCTION: 08:00 to 17:00. NIGHT SHIFT: 17:00 to next 08:00.\nA reading with the same date and time is shared between modes, so you enter it once.',
-    '选择 JRE 或 UNILAND，数字表示已完成的行数/总行数。\n24 HOURS：08:00 至次日 08:00。AFTER PRODUCTION：08:00 至 17:00。NIGHT SHIFT：17:00 至次日 08:00。\n日期和时间相同的读数在各模式间共用，只需填写一次。',
+    '选择 JRE 或 UNILAND，数字表示已完成的行数/总行数。\n24小时：08:00 至次日 08:00。生产时段：08:00 至 17:00。夜班：17:00 至次日 08:00。\n日期和时间相同的读数在各模式间共用，只需填写一次。',
     'Pilih JRE atau UNILAND. Angkanya menunjukkan baris lengkap dari total baris.\n24 HOURS: 08:00 sampai 08:00 besok. AFTER PRODUCTION: 08:00 sampai 17:00. NIGHT SHIFT: 17:00 sampai 08:00 besok.\nReading dengan tanggal dan jam yang sama dipakai bersama antar mode, jadi cukup diisi sekali.',
   ],
 
   guideDatesTitle: ['Set the dates', '设置日期', 'Atur tanggal'],
   guideDatesPoints: [
     '24 HOURS uses a Start and End date. AFTER PRODUCTION and NIGHT SHIFT use one Shift date with reading times. The report uses the start date.\nUse latest period sets yesterday to today from the network clock. For a weekend, open Weekend / combined period.\nIn 24 HOURS, moving both dates forward one day turns the old End readings into the new Start.',
-    '24 HOURS 使用开始日期和结束日期。AFTER PRODUCTION 和 NIGHT SHIFT 使用一个班次日期和抄表时间。报告使用开始日期。\n使用最近周期 会按网络时间设为昨天至今天。周末请打开 周末 / 合并时段。\n在 24 HOURS 中，两个日期同时向后移一天时，原结束读数会成为新的开始读数。',
+    '24小时使用开始日期和结束日期。生产时段和夜班使用一个班次日期和抄表时间。报告使用开始日期。\n使用最近周期 会按网络时间设为昨天至今天。周末请打开 周末 / 合并时段。\n在24小时模式中，两个日期同时向后移一天时，原结束读数会成为新的开始读数。',
     '24 HOURS memakai Tanggal awal dan Tanggal akhir. AFTER PRODUCTION dan NIGHT SHIFT memakai satu Tanggal shift dengan jam reading. Laporan memakai tanggal awal.\nGunakan periode terakhir mengisi kemarin sampai hari ini dari jam jaringan. Untuk weekend, buka Weekend / periode gabungan.\nDi 24 HOURS, jika kedua tanggal maju satu hari, reading Akhir yang lama menjadi Awal yang baru.',
   ],
 
@@ -70,7 +70,7 @@ export const guideMessages = {
   guideNextDayTitle: ['Move to the next period', '进入下一时段', 'Pindah ke periode berikutnya'],
   guideNextDayPoints: [
     'Next day → opens the next period. In 24 HOURS the End readings become the new Start. In AFTER PRODUCTION and NIGHT SHIFT it opens the next shift date.\nClear empties this page. Readings shared with other modes at the same date and time are cleared too.\nUndo change appears after a change and brings the previous page back.',
-    '下一天 → 打开下一时段。24 HOURS 中，结束读数成为新的开始读数；AFTER PRODUCTION 和 NIGHT SHIFT 中则打开下一个班次日期。\n清空 会清空本页。与其他模式共用的相同日期和时间读数也会被清空。\n更改后会出现 撤销更改，可恢复之前的页面。',
+    '下一天 → 打开下一时段。24小时模式中，结束读数成为新的开始读数；生产时段和夜班中则打开下一个班次日期。\n清空 会清空本页。与其他模式共用的相同日期和时间读数也会被清空。\n更改后会出现 撤销更改，可恢复之前的页面。',
     'Lanjut hari berikutnya → membuka periode berikutnya. Di 24 HOURS, reading Akhir menjadi Awal yang baru. Di AFTER PRODUCTION dan NIGHT SHIFT, tombol ini membuka tanggal shift berikutnya.\nKosongkan mengosongkan halaman ini. Reading yang dipakai bersama mode lain pada tanggal dan jam yang sama ikut kosong.\nBatalkan perubahan muncul setelah ada perubahan dan mengembalikan halaman sebelumnya.',
   ],
 
@@ -92,7 +92,7 @@ export const guideMessages = {
   guideSavePoints: [
     'Every change is saved to your account, even when readings are incomplete. The status shows Saving…, Saved, Sync pending or Offline.\nSave (Ctrl+S) checks that your account copy is up to date. It does not create another copy.\nReview sync means another device changed the same field. Open the status and choose Load saved draft or Keep this draft.',
     '每次更改都会保存到您的账户，读数不完整也会保存。状态显示 正在保存…、已保存、等待同步 或 离线。\n保存（Ctrl+S）会确认账户中的副本是最新的，不会另外创建副本。\n检查同步 表示另一台设备更改了同一字段。打开状态菜单，选择 载入已保存草稿 或 保留此草稿。',
-    'Setiap perubahan tersimpan ke akun, walaupun reading belum lengkap. Statusnya Menyimpan…, Tersimpan, Menunggu sinkronisasi atau Offline.\nSimpan (Ctrl+S) memastikan salinan di akun sudah terbaru. Tidak membuat salinan baru.\nPeriksa sinkronisasi berarti perangkat lain mengubah isian yang sama. Buka status lalu pilih Muat draft tersimpan atau Gunakan draft ini.',
+    'Setiap perubahan tersimpan ke akun, walaupun reading belum lengkap. Statusnya Menyimpan…, Tersimpan, Belum sinkron atau Offline.\nSimpan (Ctrl+S) memastikan salinan di akun sudah terbaru. Tidak membuat salinan baru.\nPeriksa sinkron berarti perangkat lain mengubah isian yang sama. Buka status lalu pilih Muat draft tersimpan atau Gunakan draft ini.',
   ],
 
   guidePagesTitle: ['Other pages', '其他页面', 'Halaman lain'],

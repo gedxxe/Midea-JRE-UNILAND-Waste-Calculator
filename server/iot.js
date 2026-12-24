@@ -22,6 +22,9 @@ import {
   secretToken,
 } from './auth.js';
 import {
+  gatewayContact,
+  gatewayContactFields,
+  gatewayContactJoin,
   gatewayEnabled,
   gatewayReady,
   listGateways,
@@ -352,11 +355,11 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         `SELECT d.device_id,d.plant,d.meter_id,d.meter_profile,d.active,d.last_received_at,
          to_jsonb(d)->>'display_name' AS display_name, to_jsonb(d)->>'archived_at' AS archived_at,
          CASE WHEN d.owner_id=$1 THEN to_jsonb(d)->>'token_sealed' IS NOT NULL END AS credential_stored,
-         ${gateways ? transportFields + ',' : ''}
+         ${gateways ? transportFields + ',' + gatewayContactFields + ',' : ''}
          ${latestField}
          ${refreshFields}
          FROM meter_app.iot_devices d
-         ${gateways ? transportJoins : ''}
+         ${gateways ? transportJoins + ' ' + gatewayContactJoin : ''}
          ${refreshJoin}
          ${latestJoin} WHERE ${visibleIotSource} AND ($3::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
          AND ($4::boolean OR d.meter_profile<>ALL($5::text[])) ORDER BY d.device_id LIMIT 100`,
@@ -367,7 +370,13 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
       ? []
       : (
           await db.query(
-            `SELECT r.event_id,r.device_id,r.captured_at,r.received_at,r.event_type,r.payload FROM meter_app.iot_readings r JOIN meter_app.iot_devices d USING(device_id) WHERE ${visibleIotSource} AND ($3::text IS NULL OR d.device_id=$3) AND ($4::text IS NULL OR r.event_type=$4) AND ($5::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
+            // The newest rows of each card come from its index, not from the whole history.
+            `SELECT r.event_id,r.device_id,r.captured_at,r.received_at,r.event_type,r.payload
+             FROM meter_app.iot_devices d CROSS JOIN LATERAL (
+               SELECT * FROM meter_app.iot_readings
+               WHERE device_id=d.device_id AND ($4::text IS NULL OR event_type=$4)
+               ORDER BY captured_at DESC,received_at DESC LIMIT 100
+             ) r WHERE ${visibleIotSource} AND ($3::text IS NULL OR d.device_id=$3) AND ($5::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
              AND d.meter_profile<>ALL($6::text[]) ORDER BY r.captured_at DESC,r.received_at DESC LIMIT 100`,
             [user.id, user.role === 'operator', id, kind, includeArchived, IOT_GAS_PROFILES],
           )
@@ -376,7 +385,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
     send(res, 200, {
       enabled: true,
       status_only: statusOnly,
-      devices: devices.map((device) => ({
+      devices: (gateways ? devices.map(gatewayContact) : devices).map((device) => ({
         ...device,
         connection_status: iotPresence(device, new Date(serverTime).getTime()),
       })),

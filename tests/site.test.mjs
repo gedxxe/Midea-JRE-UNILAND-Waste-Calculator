@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { APP_ROUTES, routeForPath } from '../routes.js';
 import { pageViewFilter, analyticsPaths } from '../analytics.js';
-import { createLocalServer } from '../scripts/local-server.mjs';
-import { once } from 'node:events';
+import { RUNTIME_FILES } from '../scripts/assets.mjs';
+import { createLocalServer, stopOnSignal } from '../scripts/local-server.mjs';
+import { EventEmitter, once } from 'node:events';
+import { Agent, get } from 'node:http';
+import { connect } from 'node:net';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { migrate } from '../scripts/migrations.mjs';
 import { createTimeService, timeLog } from '../server/ntp.js';
 import { createDraft } from '../engine.js';
@@ -91,11 +96,149 @@ test('the local server handles unexpected throws with a sanitized 500 and stays 
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('cache-control'), 'no-store');
     await home.text();
+    const malformed = await new Promise((resolve, reject) =>
+      get({ port: server.address().port, path: '//' }, resolve).on('error', reject),
+    );
+    malformed.resume();
+    assert.equal(malformed.statusCode, 400);
     const unknown = await fetch(origin + '/.private/iot/file');
     assert.equal(unknown.status, 404);
     await unknown.text();
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('the build hash and the secret scan cover every server file and migration', async () => {
+  // This file runs only from the maintenance script, not in the server.
+  const known = new Set([...RUNTIME_FILES, 'server/history-import.js']);
+  const missing = [];
+  for (const folder of ['api', 'server', 'migrations'])
+    for (const name of await readdir(folder))
+      if (!known.has(folder + '/' + name)) missing.push(folder + '/' + name);
+  assert.deepEqual(missing, []);
+});
+
+test('the built site keeps the files of its start and lets a browser check them again', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'meter-dist-'));
+  await writeFile(join(dist, 'app.js'), 'first build');
+  const server = createLocalServer({ built: true, dist });
+  await writeFile(join(dist, 'app.js'), 'second build');
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/app.js';
+    const first = await fetch(url);
+    assert.equal(await first.text(), 'first build');
+    assert.equal(first.headers.get('cache-control'), 'no-cache');
+    const again = (tag) => fetch(url, { headers: { 'If-None-Match': tag } });
+    const same = await again(first.headers.get('etag'));
+    assert.deepEqual([same.status, await same.text()], [304, '']);
+    const other = await again('"older"');
+    assert.deepEqual([other.status, await other.text()], [200, 'first build']);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dist, { recursive: true });
+  }
+});
+
+test('a stop finishes the open request, takes no new one and has a limit', async () => {
+  for (const hangs of [false, true]) {
+    const signals = new EventEmitter();
+    const arrived = new EventEmitter();
+    let finish;
+    const server = createLocalServer({
+      handlers: new Map([
+        ['/api/slow', (_req, res) => (arrived.emit('request'), (finish = () => res.end('saved')))],
+      ]),
+    });
+    const stopped = new Promise((exit) => stopOnSignal(server, { signals, exit, limit: 200 }));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const options = { port: server.address().port, path: '/api/slow', agent: new Agent() };
+    options.agent.keepAlive = true;
+    const answer = new Promise((resolve) => {
+      get(options, async (res) => resolve((await res.toArray()).join(''))).on('error', () =>
+        resolve('cut'),
+      );
+    });
+    await once(arrived, 'request');
+    const start = performance.now();
+    signals.emit('SIGTERM');
+    await assert.rejects(fetch('http://127.0.0.1:' + options.port + '/app'));
+    if (!hangs) finish();
+    assert.equal(await stopped, hangs ? 1 : 0);
+    if (!hangs) assert.equal(await answer, 'saved');
+    assert.ok(performance.now() - start < 1500);
+    options.agent.destroy();
+    server.closeAllConnections();
+  }
+});
+
+test('the same stop signal twice at once does not cut the open request, a later one does', async () => {
+  for (const [wait, code, text] of [
+    [5, 0, 'saved'],
+    [1100, 1, 'cut'],
+  ]) {
+    const signals = new EventEmitter();
+    let finish;
+    const arrived = new Promise((resolve) => (finish = resolve));
+    const server = createLocalServer({
+      handlers: new Map([
+        ['/api/slow', (_req, res) => (finish(), setTimeout(() => res.end('saved'), 1600))],
+      ]),
+    });
+    const stopped = new Promise((resolve) =>
+      stopOnSignal(server, {
+        signals,
+        exit: (value) => {
+          server.closeAllConnections();
+          resolve(value);
+        },
+      }),
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const answer = fetch('http://127.0.0.1:' + server.address().port + '/api/slow').then(
+      (res) => res.text(),
+      () => 'cut',
+    );
+    await arrived;
+    signals.emit('SIGINT');
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    signals.emit('SIGINT');
+    assert.deepEqual([await stopped, await answer], [code, text]);
+  }
+});
+
+test('a start with half a build stops with a message instead of serving it', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'meter-dist-'));
+  try {
+    await writeFile(join(dist, 'index.html'), 'page');
+    assert.throws(
+      () => createLocalServer({ built: true, complete: true, dist }),
+      /The build is incomplete: .+ is missing\. Run npm run build, then start again\./,
+    );
+  } finally {
+    await rm(dist, { recursive: true });
+  }
+});
+
+test('a connection without a request does not delay the stop', async () => {
+  const signals = new EventEmitter();
+  const server = createLocalServer();
+  const stopped = new Promise((exit) => stopOnSignal(server, { signals, exit, limit: 1500 }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const socket = connect(server.address().port, '127.0.0.1');
+  socket.on('error', () => {});
+  await once(server, 'connection');
+  signals.emit('SIGTERM');
+  try {
+    assert.equal(await stopped, 0);
+  } finally {
+    socket.destroy();
+    server.closeAllConnections();
   }
 });
 
@@ -124,6 +267,39 @@ test('all fifty sign-in greetings have three localized lines, intact emoji and d
   }
   assert.match(catalog.signinGreeting01[0], /ENGINEERS CAN’T BE TIRED, RIGHT\? 😂/);
   assert.match(catalog.signinGreeting02[0], /READY WHEN YOU ARE 😊/);
+});
+
+test('interface text groups never replace each other and every text is used', async () => {
+  const groups = await Promise.all(
+    ['accounts', 'entry', 'graphs'].map((name) => import(`../i18n/${name}.js`)),
+  );
+  const own = [...fs.readFileSync('i18n/catalog.js', 'utf8').matchAll(/^ {2}(\w+): \[/gm)];
+  const keys = groups
+    .flatMap((group) => Object.entries(group))
+    .filter(([name]) => name.endsWith('Messages'))
+    .flatMap(([, messages]) => Object.keys(messages))
+    .concat(own.map((match) => match[1]));
+  assert.deepEqual(
+    keys.filter((key, index) => keys.indexOf(key) !== index),
+    [],
+  );
+  assert.equal(new Set(keys).size, Object.keys(catalog).length);
+  // t('error_' + code) and the numbered greetings are built from parts.
+  const code = ['index.html', 'i18n/index.js', ...fs.readdirSync('ui').map((name) => 'ui/' + name)]
+    .concat(fs.readdirSync('.').filter((name) => name.endsWith('.js')))
+    .map((name) => fs.readFileSync(name, 'utf8'))
+    .join('\n');
+  const quoted = new Set([...code.matchAll(/['"`](\w+)['"`]/g)].map((match) => match[1]));
+  // ui/utilities.js shows the Water errors with the airFlow texts for the Air Compressor.
+  for (const key of ['waterIncomplete', 'waterInvalid', 'waterDecreased']) {
+    const flow = key.replace('water', 'airFlow');
+    assert.ok(quoted.has(key) && catalog[flow], flow);
+    quoted.add(flow);
+  }
+  assert.deepEqual(
+    keys.filter((key) => !/^(error_|signinGreeting)/.test(key) && !quoted.has(key)),
+    [],
+  );
 });
 
 test('unknown language falls back to English; placeholders remain plain text', () => {
@@ -502,4 +678,9 @@ test('digit carry travels through 9 to 0 without a long reverse spin', () => {
   assert.equal(stepBetween(9, 0, 'up'), 1);
   assert.equal(stepBetween(0, 9, 'down'), -1);
   assert.equal(stepBetween(9, 0, 'shortest'), 1);
+});
+test('idle connections stay open longer than in the proxy in front of the server', () => {
+  // Caddy keeps them for 2 minutes. If the server closes first, a save can meet the closing
+  // connection and the proxy answers 502.
+  assert.ok(createLocalServer().keepAliveTimeout > 120000);
 });

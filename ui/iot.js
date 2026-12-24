@@ -73,17 +73,19 @@ export function createIotReading({ request, opened, getUser }) {
       badge,
       transport,
       contact,
+      heard,
       date,
       capture,
       relative,
       freshness,
       interval,
     } of presenceBadges) {
-      const status = iotPresence(device, now);
+      const status = iotPresence(device, checked ? now : NaN);
       badge.dataset.state = status;
       badge.textContent = t(
         {
           connected: 'iotConnected',
+          gateway: 'iotConnectedGateway',
           offline: 'iotOffline',
           disabled: 'iotDisabled',
           unknown: 'iotUnknown',
@@ -108,6 +110,9 @@ export function createIotReading({ request, opened, getUser }) {
           : device.last_received_at
             ? t('iotLastContact') + ': ' + date(device.last_received_at)
             : t('iotNeverReceived');
+      heard.hidden = !device.active || !device.gateway_contact_at;
+      if (!heard.hidden)
+        heard.textContent = t('iotGatewayContact', { time: date(device.gateway_contact_at) });
       if (capture && Number.isFinite(now)) {
         const age = Math.max(0, now - Date.parse(capture.dateTime));
         const minutes = Math.floor(age / 60000);
@@ -124,14 +129,12 @@ export function createIotReading({ request, opened, getUser }) {
       }
     }
   }
-  function watchPresence(serverTime) {
-    setClock(serverTime);
-    const tick = () => {
-      paintPresence(clockNow());
-      if (dialog.open && !document.hidden && presenceBadges.length)
-        presenceTimer = setTimeout(tick, 5000);
-    };
-    tick();
+  // Samples keep ageing on the last server time while the server cannot be reached.
+  function watchPresence() {
+    clearTimeout(presenceTimer);
+    paintPresence(clockNow());
+    if (dialog.open && !document.hidden && presenceBadges.length)
+      presenceTimer = setTimeout(watchPresence, 5000);
   }
   const currentText = (readings) =>
     IOT_CURRENT_FIELDS.filter((key) => readings[key] !== undefined)
@@ -175,7 +178,8 @@ export function createIotReading({ request, opened, getUser }) {
         Number.isFinite(now) &&
         now - requested < IOT_MANUAL_TIMEOUT_SECONDS * 1000;
       hasPending ||= pending;
-      const connected = checked && iotPresence(d, now) === 'connected';
+      const presence = iotPresence(d, checked ? now : NaN);
+      const connected = presence === 'connected';
       const state = manualBusy
         ? 'requesting'
         : pending
@@ -197,7 +201,15 @@ export function createIotReading({ request, opened, getUser }) {
       );
       count.textContent = cooldown > 0 ? Math.ceil(cooldown) + 's' : '';
       read.title = t(
-        pending ? 'iotWaiting' : !checked ? 'iotUnknown' : !connected ? 'iotOffline' : 'iotReadNow',
+        pending
+          ? 'iotWaiting'
+          : !checked
+            ? 'iotUnknown'
+            : presence === 'gateway'
+              ? 'iotReadDirect'
+              : !connected
+                ? 'iotOffline'
+                : 'iotReadNow',
       );
       read.setAttribute(
         'aria-label',
@@ -233,6 +245,7 @@ export function createIotReading({ request, opened, getUser }) {
       const wasPending = presenceBadges.some(({ device }) => device.refresh_pending);
       let completed = false;
       if (!data.enabled) throw Error('IOT_NOT_CONFIGURED');
+      const recovered = !checked;
       checked = true;
       manualEnabled = !!data.connection?.manual_refresh_enabled;
       for (const { device } of presenceBadges) {
@@ -243,11 +256,11 @@ export function createIotReading({ request, opened, getUser }) {
           Object.assign(device, latest);
         } else device.active = false;
       }
-      clearTimeout(presenceTimer);
-      watchPresence(data.server_time);
+      setClock(data.server_time);
+      watchPresence();
       paintButtons();
-      if (completed) {
-        readNotice = '';
+      if (completed || recovered) {
+        if (completed) readNotice = '';
         void refresh();
       } else if (wasPending && !hasPending) {
         readNotice = 'iotReadExpired';
@@ -256,8 +269,7 @@ export function createIotReading({ request, opened, getUser }) {
     } catch {
       if (epoch === identity && statusController === active && dialog.open) {
         checked = false;
-        clearTimeout(presenceTimer);
-        paintPresence(NaN);
+        watchPresence();
         paintButtons();
         $('iot-status').textContent = t('iotLoadFailed');
       }
@@ -550,6 +562,7 @@ export function createIotReading({ request, opened, getUser }) {
           const transport = node('span', null, 'iot-presence');
           transport.hidden = true;
           const contact = node('p', null, 'iot-meta');
+          const heard = node('p', null, 'iot-meta');
           const timestamp = d.latest_reading?.captured_at;
           const capture = timestamp && node('time', date(timestamp), 'iot-meta');
           if (capture) {
@@ -563,6 +576,7 @@ export function createIotReading({ request, opened, getUser }) {
             badge,
             transport,
             contact,
+            heard,
             date,
             capture,
             relative,
@@ -611,6 +625,7 @@ export function createIotReading({ request, opened, getUser }) {
           details.append(
             summary,
             contact,
+            heard,
             node('p', [d.device_id, d.meter_id + ' / ' + d.meter_profile].join(' · '), 'iot-meta'),
           );
           for (const [key, value] of [
@@ -799,7 +814,8 @@ export function createIotReading({ request, opened, getUser }) {
           wrap.setAttribute('aria-label', t('iotRecent'));
           host.append(wrap);
         }
-        watchPresence(data.server_time);
+        setClock(data.server_time);
+        watchPresence();
         paintButtons();
         if (focusKey) {
           const target = host.querySelector(
@@ -812,9 +828,9 @@ export function createIotReading({ request, opened, getUser }) {
     } catch (error) {
       if (epoch === identity && (error.name !== 'AbortError' || timedOut)) {
         checked = false;
-        paintPresence(NaN);
+        watchPresence();
         paintButtons();
-        stopPresence();
+        gasView.mounted();
         $('iot-status').textContent = t('iotLoadFailed');
       }
     } finally {

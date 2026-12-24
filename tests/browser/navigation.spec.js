@@ -13,6 +13,7 @@ import {
   submitSignIn,
 } from './fixtures.js';
 import { readFile } from 'node:fs/promises';
+import { draftMessages } from '../../i18n/accounts.js';
 
 const operator = testUser('r-operator');
 const downloadText = async (download) => readFile(await download.path(), 'utf8');
@@ -113,6 +114,56 @@ test('an open meter panel repaints the last accepted transport on status refresh
   await page.clock.fastForward(61000);
   await expect(dialog.getByText('Last accepted transport · Wi-Fi')).toBeVisible();
   expect(statusPolls).toBe(2);
+});
+
+test('a card that only its Gateway hears says so, without a newer reading', async ({ page }) => {
+  await setup(page, { role: 'admin' });
+  const time = '2026-12-16T01:00:02Z';
+  const old = '2026-12-16T00:20:00Z';
+  await page.clock.install({ time: new Date(time) });
+  let heard = '2026-12-16T00:59:52Z';
+  await mockMeters(page, () => ({
+    server_time: time,
+    connection: {
+      gateway_ready: true,
+      manual_refresh_enabled: true,
+      telemetry_interval_seconds: 600,
+    },
+    devices: [
+      powerMeter('gateway-card', {
+        last_received_at: old,
+        last_transport: 'lora',
+        last_gateway_id: 'gateway_test',
+        lora_gateway_id: 'gateway_test',
+        lora_node_id: 2,
+        gateway_display_name: 'Test Gateway',
+        gateway_contact_at: heard,
+        latest_reading: {
+          captured_at: old,
+          received_at: old,
+          readings: { active_energy_kwh: '12' },
+        },
+      }),
+    ],
+  }));
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('[data-iot-device="gateway-card"]');
+  const badge = card.locator('.iot-card-heading .iot-presence').first();
+  await expect(badge).toHaveText('Connected through Gateway');
+  await expect(badge).toHaveAttribute('data-state', 'gateway');
+  await expect(card.locator('.iot-sample .iot-presence')).toHaveText('Stale');
+  await expect(card.locator('.iot-sample time')).toHaveText('40 min. ago');
+  await expect(card.locator('.iot-read-now')).toBeDisabled();
+  await expect(card.locator('.iot-read-now')).toHaveAttribute('title', /direct Wi-Fi/);
+  await card.getByText('Device details', { exact: true }).click();
+  await expect(card.getByText(/^Last heard by the Gateway · /)).toBeVisible();
+  // The page keeps ageing the contact between two checks.
+  await page.clock.fastForward(175000);
+  await expect(badge).toHaveText('Offline');
+  heard = null;
+  await page.locator('#iot-refresh').click();
+  await expect(card).toContainText('Offline');
+  await expect(card.getByText(/^Last heard by the Gateway/)).toHaveCount(0);
 });
 
 test('an admin Gateway card shows reported diagnostics, including zero and unbound nodes', async ({
@@ -820,6 +871,29 @@ test('closing diagnostics while a key request is pending discards late private r
   expect(state.errors).toEqual([]);
 });
 
+// A paused clock must not move on before the page has handled the answers it is waiting for:
+// the page would start its next timer from the later time.
+function watchSettled(page) {
+  let open = 0;
+  const count = (step) => (request) => {
+    if (new URL(request.url()).pathname === '/api/iot-watch') open += step;
+  };
+  page.on('request', count(1));
+  page.on('requestfinished', count(-1));
+  page.on('requestfailed', count(-1));
+  return async () => {
+    await expect.poll(() => open).toBe(0);
+    await page.evaluate(
+      () =>
+        new Promise((done) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = done;
+          port2.postMessage(null);
+        }),
+    );
+  };
+}
+
 async function setup(
   page,
   { signedIn = true, role = 'operator', passwordRequired = false, delayHistory = false } = {},
@@ -879,6 +953,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
     'gas card shows watched samples, stale age, alarms and hourly gaps through ' + identityChange,
     async ({ page }) => {
       const state = await setup(page);
+      const settled = watchSettled(page);
       const captured = '2026-12-01T05:00:00Z';
       let now = Date.parse(captured);
       let pressure;
@@ -973,6 +1048,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       const needle = gauge.locator('.iot-gauge-needle');
       await expect.poll(() => calls.samples).toBe(1);
       await expect(gaugeValue).toHaveText('--');
+      await settled();
       hasSample = true;
       now += 2000;
       await page.clock.fastForward(2000);
@@ -1047,6 +1123,7 @@ for (const identityChange of ['session expiry', 'account switch']) {
       now += 9000;
       await page.clock.fastForward(9000);
       await expect.poll(() => calls.posts).toBe(2);
+      await settled();
 
       await expect(page.locator('#iot-dialog')).toBeVisible();
       const count = () => [calls.posts, calls.samples, calls.chart.length, calls.trend.length];
@@ -1102,6 +1179,7 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   page,
 }) => {
   await setup(page);
+  const settled = watchSettled(page);
   let now = Date.parse('2026-12-01T05:00:00Z');
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
@@ -1172,6 +1250,7 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
     },
   );
   const advance = async (seconds) => {
+    await settled();
     now += seconds * 1000;
     await page.clock.fastForward(seconds * 1000);
   };
@@ -1213,6 +1292,160 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   const closed = history;
   await advance(65);
   expect(history).toBe(closed);
+});
+
+test('readings keep ageing while the server cannot be reached and the page recovers by itself', async ({
+  page,
+}) => {
+  await setup(page);
+  let now = Date.parse('2026-12-01T05:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
+  let fail = false;
+  let energy = '123';
+  await page.route('**/api/iot-readings?**', (route) => {
+    if (fail) return route.abort();
+    const time = new Date(now).toISOString();
+    return route.fulfill({
+      json: {
+        enabled: true,
+        server_time: time,
+        connection: { telemetry_interval_seconds: 600 },
+        readings: [],
+        devices: [
+          powerMeter('power_source', {
+            meter_id: 'warehouse',
+            last_received_at: time,
+            latest_reading: {
+              captured_at: time,
+              received_at: time,
+              readings: { active_energy_kwh: energy },
+            },
+          }),
+        ],
+      },
+    });
+  });
+  const advance = async (seconds) => {
+    now += seconds * 1000;
+    await page.clock.runFor(seconds * 1000);
+  };
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('.iot-device-card');
+  const sample = card.locator('.iot-sample .iot-presence');
+  await expect(sample).toHaveText('Live');
+  for (const auto of [false, true]) {
+    if (auto) {
+      await page.locator('#iot-auto').check();
+      await expect(sample).toHaveText('Live');
+    }
+    fail = true;
+    if (auto) await advance(61);
+    else {
+      await page.locator('#iot-refresh').click();
+    }
+    await expect(page.locator('#iot-status')).toContainText('could not be loaded');
+    await expect(card.locator('.iot-presence').first()).toHaveText('Unverified');
+    await advance(500);
+    await advance(300);
+    await expect(sample).toHaveText('Stale');
+    await expect(card.locator('.iot-presence').first()).toHaveText('Unverified');
+    fail = false;
+    energy = auto ? '125' : '124';
+    if (!auto) await page.locator('#iot-refresh').click();
+    // Without a click the next status check notices the server again, within a minute.
+    await expect(async () => {
+      if (auto) await advance(31);
+      await expect(card.locator('.iot-reading')).toHaveText(energy + ' kWh', { timeout: 1000 });
+    }).toPass();
+    await expect(page.locator('#iot-status')).toHaveText('');
+    await expect(sample).toHaveText('Live');
+    await advance(11);
+  }
+});
+
+test('live gas resumes when the reload after a hidden tab fails, also with a device clock that went back', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    window.setHidden = (value) => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  let now = Date.parse('2026-12-01T05:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
+  let fail = false;
+  let polls = 0;
+  let deviceClock = 0;
+  let flow = '40';
+  await page.route('**/api/iot-readings?**', (route) =>
+    fail
+      ? route.abort()
+      : route.fulfill({
+          json: {
+            enabled: true,
+            server_time: new Date(now).toISOString(),
+            connection: { gas_ready: true },
+            readings: [],
+            devices: [
+              {
+                device_id: 'gas_source',
+                meter_id: 'gas_meter',
+                meter_profile: 'gas-turbine',
+                active: true,
+              },
+            ],
+          },
+        }),
+  );
+  await page.route(
+    (url) => url.pathname === '/api/iot-watch',
+    (route) => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === 'POST')
+        return route.fulfill({ json: { live_until_utc: now / 1000 + 45 } });
+      if (url.searchParams.size > 1) return route.fulfill({ status: 503, json: { error: 'X' } });
+      polls++;
+      return route.fulfill({
+        json: {
+          latest: {
+            captured_at: new Date(now + deviceClock).toISOString(),
+            received_at: new Date(now).toISOString(),
+            readings: { standard_volume_nm3: '1', standard_flow_nm3h: flow },
+          },
+          live_interval_seconds: 2,
+          server_time: new Date(now).toISOString(),
+        },
+      });
+    },
+  );
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('[data-iot-device="gas_source"]');
+  await expect(card.locator('.iot-gauge-value')).toHaveText('40');
+  await page.evaluate(() => window.setHidden(true));
+  const before = polls;
+  now += 60000;
+  await page.clock.runFor(60000);
+  expect(polls).toBe(before);
+  fail = true;
+  deviceClock = -3600000;
+  flow = '400';
+  await page.evaluate(() => window.setHidden(false));
+  await expect(page.locator('#iot-status')).toContainText('could not be loaded');
+  await expect(card.locator('.iot-gauge-value')).toHaveText('400');
+  for (let i = 0; i < 5; i++) {
+    const last = polls;
+    now += 2100;
+    await page.clock.runFor(2100);
+    await expect.poll(() => polls).toBe(last + 1);
+  }
+  await expect(card.locator('.iot-gauge-range')).toContainText('500');
 });
 
 test('gas setup notice and provisioning choice follow the server capability', async ({ page }) => {
@@ -1438,6 +1671,31 @@ test('direct monitoring refresh and partial draft recovery stay private after se
   expect(state.errors).toEqual([]);
 });
 
+for (const next of ['iot', 'graphs'])
+  test(`opening ${next} while a closed page still steps back keeps it open`, async ({ page }) => {
+    const state = await setup(page);
+    await mockMeters(page, () => ({}));
+    await page.goto('/app');
+    await page.locator('#open-iot').click();
+    await expect(page).toHaveURL(/\/iot-power-meter-reading$/);
+    // The step back arrives after the close event; a busy computer makes this gap longer.
+    await page.evaluate((id) => {
+      const dialog = document.getElementById('iot-dialog');
+      dialog.addEventListener('close', () => document.getElementById(id).click(), { once: true });
+      const arrived = new Promise((done) => addEventListener('popstate', done, { once: true }));
+      dialog.close();
+      return arrived;
+    }, 'open-' + next);
+    await expect(page).toHaveURL(
+      next === 'iot' ? /\/iot-power-meter-reading$/ : /\/app\/monitoring$/,
+    );
+    await expect(page.locator(`#${next}-dialog`)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+  });
+
 test('menus open as full pages: tabs stay usable, slides follow the tab order, Escape returns to the report', async ({
   page,
   isMobile,
@@ -1614,3 +1872,76 @@ for (const role of ['admin', 'operator']) {
     }
   });
 }
+
+test('a failed autosave says Offline, windows have names, and Manage accounts returns the focus', async ({
+  page,
+}) => {
+  await setup(page, { role: 'admin' });
+  await page.goto('/app');
+  await expect(page.locator('#save-status')).toHaveText(/ready|saved/i);
+  for (const id of ['history-dialog', 'import-dialog', 'users-dialog']) {
+    const title = await page.locator('#' + id).getAttribute('aria-labelledby');
+    await expect(page.locator(`#${id} h2#${title}`)).toHaveCount(1);
+  }
+  const summary = page.locator('#account-session > summary');
+  await summary.click();
+  await page.locator('#open-users').click();
+  await expect(page.locator('#users-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#users-dialog')).toBeHidden();
+  await expect(summary).toBeFocused();
+  await page.route('**/api/drafts', (route) =>
+    route.fulfill({ status: 503, json: { error: 'SERVICE_UNAVAILABLE' } }),
+  );
+  await page.locator('.meter-input').first().fill('10');
+  await page.locator('#save-report').click();
+  await expect(page.locator('#sync-pill-text')).toHaveText('Offline');
+});
+
+test('every meter row is printed, and the shift button stays inside a narrow page', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/app');
+  await expect(page.locator('#meter-table')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  expect(
+    await page
+      .locator('.table-scroll')
+      .first()
+      .evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  await page.emulateMedia({ media: null });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.locator('#language-select').selectOption('id');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  const box = await page.locator('#work-copy-morning').boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+});
+
+test('no save status is cut on a narrow phone in any language', async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/app');
+  const pill = page.locator('#sync-pill-text');
+  await expect(pill).toBeVisible();
+  const cut = [];
+  for (const [column, language] of ['en', 'zh-CN', 'id'].entries()) {
+    await page.locator('#language-select').selectOption(language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    const texts = Object.entries(draftMessages)
+      .filter(([key]) => key.startsWith('sync'))
+      .map(([, text]) => text[column].replace('{time}', '20:15').replace('{count}', '2'));
+    cut.push(
+      ...(await pill.evaluate(
+        (el, values) =>
+          values.filter((value) => {
+            el.textContent = value;
+            return el.scrollWidth > el.clientWidth;
+          }),
+        texts,
+      )),
+    );
+  }
+  expect(cut).toEqual([]);
+});

@@ -861,3 +861,35 @@ for (const plant of ['JRE', 'UNILAND']) {
     },
   );
 }
+test('a malformed reading blocks the report, also beside an unavailable one', () => {
+  for (const [start, end] of [
+    ['12 kWh', '-'],
+    ['-', '1.2.3'],
+  ])
+    for (const name of ['Crusher Machine', 'Air Compressor 1#']) {
+      const d = complete();
+      d.rows[set(d, name, start, end)].inactive = name !== 'Crusher Machine';
+      const result = calculateDraft(d);
+      assert.equal(result.success, false);
+      assert.equal(value(result, name), null);
+      assert.deepEqual(
+        result.issues.map(({ code }) => code),
+        ['INVALID_READING'],
+      );
+    }
+});
+test('a falling air flow counter is unavailable with a check note and does not block the report', () => {
+  const d = complete('JRE', '2026-11-12', '2026-11-13');
+  d.airCompressor = { start: '900', end: '5' };
+  const result = calculateDraft(d);
+  assert.equal(result.success, true);
+  assert.match(result.mainText, /^- Air Compressor: - Nm³$/m);
+  assert.deepEqual(
+    result.issues.map(({ code, level }) => [code, level]),
+    [['AIR_FLOW_READING', 'WARNING']],
+  );
+  assert.match(result.checks, /flow reading decreased/);
+  const row = buildExcelRow(d, result);
+  const cell = (column) => row.values[row.columns.findIndex((c) => c.column === column)];
+  assert.deepEqual([cell('AB'), cell('AC')], ['-', '']);
+});

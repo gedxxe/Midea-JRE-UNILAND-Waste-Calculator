@@ -2,6 +2,44 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.11-alpha - 2026-12-24
+
+Second audit of security and reliability. No migration. **Do not roll back below this version while an account has two values for one shared shift reading** ([deployment](docs/deployment.md)).
+
+Readings:
+
+- Two shifts with different values for the same shared reading no longer stop saving for the whole account. Both values stay until the operator corrects one.
+- Readings that were typed before their period had valid dates stay when the dates are entered. This includes manual totals, notes and refills. Example readings are never joined with a stored period.
+- A save whose answer was lost is recognised as an own save. Before, it could open Review sync.
+- A restored backup never replaces unsent readings of a period that is not on the page. It is refused when it would move them to another shift time.
+- A cleared shift time no longer changes the period while the operator still types.
+- A closing page also sends a period that was not read from the account yet.
+- A blank manual Water total is accepted when cumulative Water is known.
+- Characters that the database cannot store are removed in the page and refused by the server.
+
+Calculation and graphs:
+
+- A malformed reading beside an unavailable one stops the report. The report stays available after the air flow counter was replaced.
+- A stored period without values no longer hides imported history or a day that can be calculated.
+
+Devices:
+
+- New state **Connected through Gateway**. Before, a card looked Offline while its Gateway heard it. **Read now** stays off in this state.
+- After a failed reload the age of a reading goes on and live gas continues.
+
+Server:
+
+- A database connection that breaks during a request, or a time server name that cannot be found, no longer ends the server.
+- A graph of a year no longer stops other requests for a second. The lists of device readings are faster.
+- A stop finishes open requests first. Start is refused when the build is incomplete, and pages stay on one build until the restart.
+- Idle connections stay open for 130 seconds, longer than in the proxy. Before, a save could fail when it arrived just as the server closed the connection.
+- A new sign-in ends the session that it replaces. Of two password changes at the same time only one succeeds. Expired sessions and old limits are deleted at sign-in.
+
+Page and documents:
+
+- A failed autosave shows **Offline**, not a clock message. A printed page contains every meter row. Three windows have names for screen readers. Texts are corrected in three languages.
+- All figures follow one style and come from one script. Prettier, Playwright and `actions/setup-node` are updated.
+
 ## v0.13.10-alpha - 2026-12-24
 
 - **Undo** takes back only the last action. Before, it also removed readings that were typed after that action, in both factories, and the page saved the loss. A reading that was typed later now stays, also in the same cell. After a date change, readings typed in the new period stay stored there.

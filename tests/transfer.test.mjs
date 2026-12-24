@@ -650,6 +650,23 @@ test('empty, invalid and malformed data never produces a partial export or silen
     }
   });
 
+  test('a blank manual Water total is accepted when cumulative Water is known', () => {
+    for (const plant of ['JRE', 'UNILAND']) {
+      const source = filled(plant);
+      delete source.water;
+      const raw = exportAllRawReadings(source).text;
+      assert.match(raw, /\nWater: ____ m³\n[\s\S]*\nWater: ____ m³/);
+      const target = filled(plant);
+      target.water = { start: '100', end: '135' };
+      const parsed = parseRawReading(raw, target);
+      assert.equal(parsed.success, true, JSON.stringify(parsed.issues));
+      assert.deepEqual(parsed.raw.water, { start: '100', end: '135' });
+      // An entered total still contradicts cumulative readings.
+      const total = raw.replace(/\nWater: ____ m³(?![\s\S]*\nWater: ____)/, '\nWater: 12 m³');
+      assert.equal(parseRawReading(total, target).success, false);
+    }
+  });
+
   test('blank JRE cumulative air flow keeps one raw entry and imports in every period', () => {
     for (const mode of ['daily', 'workingHours', 'nightShift'])
       for (const side of ['start', 'end']) {

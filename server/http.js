@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { storableText } from '../storage.js';
 
 export class HttpError extends Error {
   constructor(status, code) {
@@ -62,6 +63,24 @@ export async function readBody(req, max = 65536, limitForBody) {
       fail(413, 'BODY_TOO_LARGE');
   }
   return body;
+}
+// PostgreSQL refuses NUL and half of a surrogate pair in JSON. Say so instead of a server error.
+export function checkText(body) {
+  let storable = true;
+  const check = (text) => {
+    if (storableText(text) !== text) storable = false;
+  };
+  try {
+    JSON.stringify(body, (key, value) => {
+      check(key);
+      if (typeof value === 'string') check(value);
+      return value;
+    });
+  } catch {
+    // Nested too deeply to be a draft.
+    fail(400, 'INVALID_INPUT');
+  }
+  if (!storable) fail(400, 'INVALID_TEXT');
 }
 // Device handlers read the body before their transaction, so that a stalled upload holds no
 // connection or row lock. They report a body error only after the key check and the budget.

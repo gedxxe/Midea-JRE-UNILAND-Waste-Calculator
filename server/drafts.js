@@ -1,5 +1,14 @@
 import { validDate } from '../numbers.js';
-import { endpoint, allowMethods, appOrigin, checkOrigin, readBody, send, fail } from './http.js';
+import {
+  endpoint,
+  allowMethods,
+  appOrigin,
+  checkOrigin,
+  readBody,
+  checkText,
+  send,
+  fail,
+} from './http.js';
 import { getPool } from './db.js';
 import { requireUser, lockUser, limit } from './auth.js';
 import {
@@ -91,6 +100,7 @@ export function draftsHandler(database = getPool, env = process.env) {
     }
     await limit(db, 'drafts:' + user.id, 180, env);
     const body = await readBody(req, 512 * 1024);
+    checkText(body);
     if (
       !Number.isSafeInteger(body.baseVersion) ||
       body.baseVersion < 0 ||

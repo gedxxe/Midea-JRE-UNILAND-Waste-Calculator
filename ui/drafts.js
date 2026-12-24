@@ -49,6 +49,9 @@ export function createDraftAutosave({
   const navigationSeeds = new Map(),
     periodVersions = new Map();
   let meterRecovery = false;
+  // Copies whose write got no answer. The account may hold one of them.
+  let unanswered = [];
+  let reading = false;
   let periods = [],
     previous = null,
     periodSequence = null;
@@ -349,6 +352,15 @@ export function createDraftAutosave({
   }
   function rebase(saved) {
     if (!saved.workspace || saved.version === version) return false;
+    const own =
+      saved.version === version + 1 &&
+      unanswered.find((copy) => sameWorkspace(copy.workspace, normalized(saved.workspace)));
+    if (own && !sameWorkspace(own.workspace, serverCopy?.workspace)) {
+      serverCopy = { version, workspace: own.workspace };
+      // An equal workspace proves nothing about the periods that were sent with it.
+      for (const draft of workspaceDrafts(own.workspace))
+        if (periodKey(draft)) bases.set(periodKey(draft), structuredClone(draft));
+    }
     const acknowledged = serverCopy?.version === version ? serverCopy.workspace : null;
     // A queued period keeps its own token until its stored copy is merged and verified.
     if (periods.some((draft) => !bases.has(periodKey(draft)))) return false;
@@ -418,6 +430,7 @@ export function createDraftAutosave({
     const queued = new Set(periods.map(periodKey));
     updateReferences(saved.records?.filter(({ key }) => !queued.has(key)));
     version = saved.version;
+    unanswered = [];
     serverCopy = { version, workspace: remoteCopy };
     workspaceSaved = true;
     accountAt = timestamp(saved.updated_at);
@@ -541,9 +554,10 @@ export function createDraftAutosave({
             continue;
           }
           status('draftLoading');
+          reading = true;
           const result = await request('/api/drafts?' + new URLSearchParams({ period: key }), {
             signal: AbortSignal.timeout(20000),
-          });
+          }).finally(() => (reading = false));
           if (identity !== epoch) return false;
           if (result.key !== key || !Number.isSafeInteger(result.version) || result.version < 0)
             throw Error('DRAFT_CONFLICT');
@@ -580,7 +594,7 @@ export function createDraftAutosave({
           navigationSeeds.delete(key);
           replacements.delete(key);
           if (result.draft) {
-            apply(latest);
+            apply(latest, { merged: true });
             previous = structuredClone(read());
             backup();
           }
@@ -605,6 +619,7 @@ export function createDraftAutosave({
         batch = batch.slice(0, -1);
       lastAttempt = performance.now();
       status('draftSyncing');
+      unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace) }];
       try {
         const result = await request('/api/drafts', {
           body: {
@@ -619,6 +634,7 @@ export function createDraftAutosave({
         if (!Number.isSafeInteger(result.version) || result.version < version)
           throw Error('INVALID_ACK');
         version = result.version;
+        unanswered = [];
         serverCopy = { version, workspace: normalized(workspace) };
         workspaceSaved = true;
         accountAt = timestamp(result.updated_at);
@@ -805,6 +821,7 @@ export function createDraftAutosave({
     lastSynced = '';
     version = 0;
     serverCopy = null;
+    unanswered = [];
     firstDirty = 0;
     lastAttempt = -Infinity;
     retry = 30000;
@@ -1062,10 +1079,17 @@ export function createDraftAutosave({
       render();
     }
   });
+  // A period that was not read yet goes out without a version. The server stores it only when
+  // it has no copy, so it must not be known here or open in the account.
+  const unread = () =>
+    !replacements.size &&
+    ![...periodVersions.keys(), ...workspaceDrafts(serverCopy?.workspace).map(periodKey)].some(
+      (key) => navigationSeeds.has(key),
+    );
   window.addEventListener('pagehide', () => {
     if (!dirty) return;
     backup();
-    if (!user || !ready || pending || conflict || navigationSeeds.size || !canWrite()) return;
+    if (!user || !ready || (pending && !reading) || conflict || !unread() || !canWrite()) return;
     const workspace = read();
     let batch = periods.slice(0, PERIOD_BATCH_SIZE);
     while (
@@ -1080,8 +1104,10 @@ export function createDraftAutosave({
       periods: batch,
       periodVersions: Object.fromEntries(periodVersions),
     };
-    if (new TextEncoder().encode(JSON.stringify(body)).length <= 60000)
-      void request('/api/drafts', { body, keepalive: true }).catch(() => {});
+    if (new TextEncoder().encode(JSON.stringify(body)).length > 60000) return;
+    // A page that comes back continues from this copy when the account holds it.
+    unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace) }];
+    void request('/api/drafts', { body, keepalive: true }).catch(() => {});
   });
   return {
     reset,
@@ -1137,19 +1163,25 @@ export function createDraftAutosave({
       status('draftSynced');
       return true;
     },
-    async navigate(targets, install) {
+    // `keep`: the readings on the page have no period record yet, so they join the stored copy.
+    async navigate(targets, install, keep = false) {
       if (!user) return false;
+      const join = (stored, target) => {
+        if (!keep) return stored;
+        // Example numbers and the example mark must not reach a stored period.
+        if (target.isExample) throw Error('DRAFT_CONFLICT');
+        return mergePeriodEdits(stored, emptyPeriodBaseline(target), target);
+      };
       const navigationEpoch = epoch;
       const flushed = await flushAll();
       if (navigationEpoch !== epoch || !user) return false;
       if (!flushed) {
         if (conflict) return false;
         install(
-          targets.map((target) =>
-            structuredClone(
-              periods.find((draft) => periodKey(draft) === periodKey(target)) || target,
-            ),
-          ),
+          targets.map((target) => {
+            const waiting = periods.find((draft) => periodKey(draft) === periodKey(target));
+            return structuredClone(waiting ? join(waiting, target) : target);
+          }),
         );
         backup();
         return true;
@@ -1168,7 +1200,7 @@ export function createDraftAutosave({
         if (identity !== epoch) return false;
         if (result.key !== key || !Number.isSafeInteger(result.version) || result.version < 0)
           throw Error('DRAFT_CONFLICT');
-        const draft = result.draft ? restorePeriodDraft(result.draft) : target;
+        const draft = result.draft ? join(restorePeriodDraft(result.draft), target) : target;
         if (periodKey(draft) !== key) throw Error('DRAFT_CONFLICT');
         loaded.push(draft);
         bases.set(key, structuredClone(result.draft || emptyPeriodBaseline(target)));

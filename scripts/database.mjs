@@ -4,11 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { createPool, transaction } from '../server/db.js';
 import { hashPassword, username, secretToken } from '../server/auth.js';
 import { migrate } from './migrations.mjs';
+const { DATABASE_URL, DATABASE_MIGRATION_URL } = process.env;
 try {
   loadEnvFile('.env.local');
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
+// A database named in the shell is the target, not the maintenance connection of the file.
+if (DATABASE_URL && !DATABASE_MIGRATION_URL) delete process.env.DATABASE_MIGRATION_URL;
 const action = process.argv[2];
 let db;
 try {
@@ -30,8 +33,9 @@ try {
     const encoded = await hashPassword(password);
     const path = '.admin-setup.local.txt';
     // Exclusive creation prevents accidentally overwriting existing recovery information.
-    const { open } = await import('node:fs/promises');
+    const { open, rm } = await import('node:fs/promises');
     const handle = await open(path, 'wx', 0o600);
+    let empty = true;
     try {
       await transaction(db, async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(728402)');
@@ -57,6 +61,7 @@ try {
           if (!row) throw new Error('Admin not found.');
           await client.query('DELETE FROM meter_app.sessions WHERE user_id=$1', [row.id]);
         }
+        empty = false;
         await handle.writeFile(
           'Username: ' +
             name +
@@ -67,6 +72,8 @@ try {
       });
     } finally {
       await handle.close();
+      // Without a password in it, the file would only block the next attempt.
+      if (empty) await rm(path);
     }
     console.log(
       'Admin credentials saved to .admin-setup.local.txt. Password change required at first login.',

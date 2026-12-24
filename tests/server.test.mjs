@@ -13,13 +13,16 @@ import {
 import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';
-import { createPool } from '../server/db.js';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createDraft } from '../engine.js';
+import { createPool, transaction } from '../server/db.js';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateHistory } from '../server/history-import.js';
 import { graphRecords, graphSegments } from '../graph-data.js';
 import dgram from 'node:dgram';
+import dns from 'node:dns';
 import {
   decodeReply,
   writeTimestamp,
@@ -43,6 +46,16 @@ test('password hashing uses salted Argon2id and accepts long passphrases without
   assert.throws(() => hashPassword('short'), /INVALID_PASSWORD/);
   assert.equal(username(' POWER-ENGINEER '), 'power-engineer');
   assert.throws(() => username('../admin'), /INVALID_USERNAME/);
+});
+test('sign-in works again after the comparison hash failed once', async () => {
+  const { dummyHash } = await import('../server/auth.js?fresh');
+  await assert.rejects(
+    dummyHash(() => Promise.reject(Error('out of memory'))),
+    /out of memory/,
+  );
+  const encoded = await dummyHash();
+  assert.match(encoded, /^\$argon2id\$/);
+  assert.equal(await dummyHash(), encoded);
 });
 test('production sessions are secure host-only cookies and duplicate or malformed cookies are rejected', () => {
   const token = secretToken();
@@ -118,6 +131,23 @@ test('only an opted-in loopback peer can supply the last forwarded address', () 
     assert.equal(clientAddress(req('127.0.0.1', forwarded), env), 'unknown');
   assert.equal(clientAddress(req('invalid', chain), env), 'unknown');
   assert.equal(clientAddress(req('127.0.0.1', chain), { ...env, VERCEL: '1' }), '203.0.113.10');
+});
+
+test('a transaction destroys a connection that cannot roll back and keeps the first error', async () => {
+  for (const answers of [true, false]) {
+    let released;
+    const client = {
+      query: async (sql) => {
+        if (sql === 'ROLLBACK' && !answers) throw new Error('Query read timeout');
+      },
+      release: (destroy) => (released = destroy),
+    };
+    const run = async () => {
+      throw new Error('first');
+    };
+    await assert.rejects(transaction({ connect: async () => client }, run), /^Error: first$/);
+    assert.equal(released, !answers);
+  }
 });
 
 test('database TLS verifies remote peers and requires explicit consent for plaintext off loopback', async () => {
@@ -342,6 +372,17 @@ test('NTP timeout rejects and does not leave an open socket', async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+test('an NTP host name that cannot be resolved is a refused sample, not an uncaught error', async (t) => {
+  const failure = Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+  const lookup = dns.lookup;
+  // The socket also looks up its own address; only the server name fails.
+  t.mock.method(dns, 'lookup', (host, family, callback) =>
+    host === 'ntp.example'
+      ? process.nextTick(callback, failure, null, 0)
+      : lookup(host, family, callback),
+  );
+  await assert.rejects(queryNtp('ntp.example'), { code: 'ENOTFOUND' });
+});
 test('time service deduplicates requests, uses fresh projected cache, and falls back to second provider', async () => {
   let now = 0,
     calls = [];
@@ -532,4 +573,94 @@ test('time endpoint rejects POST and disables all response caches', async () => 
 test('WIB calendar crosses midnight independently of device timezone', () => {
   assert.equal(wibDate(Date.parse('2026-09-16T16:59:59Z')), '2026-09-16');
   assert.equal(wibDate(Date.parse('2026-09-16T17:00:00Z')), '2026-09-17');
+});
+// Runs a maintenance script in an empty folder, without the environment of this computer.
+async function runScript(name, args, env, files = {}) {
+  const cwd = await mkdtemp(join(tmpdir(), 'meter-script-'));
+  try {
+    for (const [file, text] of Object.entries(files)) await writeFile(join(cwd, file), text);
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, '../scripts', name), ...args],
+      {
+        cwd,
+        env: { SystemRoot: process.env.SystemRoot, ...env },
+        encoding: 'utf8',
+        timeout: 20000,
+      },
+    );
+    return { status, output: stdout + stderr, files: await readdir(cwd) };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+test('the device script never prints a connection string that it cannot read', async () => {
+  const url = 'postgresql://user:synthetic-word@host:port/db';
+  const { status, output } = await runScript(
+    'iot-device.mjs',
+    ['revoke', '11111111-1111-4111-8111-111111111111', 'd-1'],
+    { DATABASE_MIGRATION_URL: url },
+  );
+  assert.equal(status, 1);
+  assert.doesNotMatch(output, /synthetic-word/);
+});
+test('a failed admin command leaves no empty credentials file that blocks the next one', async () => {
+  const { status, files } = await runScript('database.mjs', ['bootstrap', 'example-admin'], {
+    DATABASE_URL: 'postgresql://user@127.0.0.1:1/db',
+  });
+  assert.equal(status, 1);
+  assert.deepEqual(files, []);
+});
+test('a stored period without any value hides neither imported history nor another period', () => {
+  // Before 25 October the report of an incomplete period still has Warehouse Lighting: 0.
+  const draft = createDraft('JRE', '2026-09-02', '2026-09-05');
+  draft.rows[1].start[0] = '5';
+  const filled = exampleDraft('JRE');
+  Object.assign(filled, { startDate: '2026-09-04', endDate: '2026-09-05' });
+  const stored = (id, input) => ({
+    id,
+    revision: 1,
+    start_date: input.startDate,
+    end_date: input.endDate,
+    autosaved: true,
+    snapshot: reportSnapshot(input, { allowPartial: true }),
+  });
+  const records = graphRecords([stored('r', draft), stored('day', filled)], 'JRE', [
+    {
+      id: 'h',
+      start_date: '2026-09-02',
+      end_date: '2026-09-03',
+      metric_values: { w0: 12 },
+      source_name: 'synthetic.xlsx',
+      source_sheet: 'JRE',
+      source_range: 'C4:T4',
+    },
+  ]);
+  assert.equal(records.find((r) => r.id === 'r').noValues, true);
+  assert.equal(records.find((r) => r.id === 'h').superseded, false);
+  assert.deepEqual(
+    graphSegments(records, 'w0')
+      .flat()
+      .map((r) => [r.id, r.value]),
+    [
+      ['h', 12],
+      ['day', 145],
+    ],
+  );
+});
+test('a maintenance command uses the database of the shell, not another one from .env.local', async () => {
+  // Nothing listens on both ports. The trace shows which one the command tried.
+  const contacted = async (env) => {
+    const { output } = await runScript('database.mjs', ['cleanup'], env, {
+      '.env.local': 'DATABASE_MIGRATION_URL="postgresql://user@127.0.0.1:1/file"\n',
+      'trace.cjs': `const net = require('node:net'); const connect = net.Socket.prototype.connect;
+        net.Socket.prototype.connect = function (...a) { console.log('port ' + a[0]); return connect.apply(this, a); };`,
+    });
+    return output.match(/port \d+/)?.[0];
+  };
+  const trace = { NODE_OPTIONS: '--require ./trace.cjs' };
+  const shell = 'postgresql://user@127.0.0.1:2/shell';
+  assert.equal(await contacted(trace), 'port 1');
+  assert.equal(await contacted({ ...trace, DATABASE_URL: shell }), 'port 2');
+  assert.equal(await contacted({ ...trace, DATABASE_MIGRATION_URL: shell }), 'port 2');
 });

@@ -34,6 +34,8 @@ Correct a wrong version with a new version. Do not delete rows or drop the table
 - The effective time has minute precision and is at least 2026-12-05 00:00 WIB. Each version must be later than the one before.
 - The version of a period is the last one with an effective time at or before the period **start**, in WIB. A combined period uses its first start, also when a new version begins inside it. A draft without dates uses version 0.
 
+![Fig. 8. Versions of a meter configuration](figures/config-versions.svg)
+
 ## Document
 
 Format `meter-config/v1` with the keys `schema`, `factory`, `rows`, `report`, `worksheet`, `graph` and `excel`.
@@ -66,7 +68,7 @@ When the catalog is loaded, every open and waiting draft gets the version of its
 - The reading text is copied without a change.
 - New meters start blank, or with the start value of their cutoff rule.
 - The value of a meter that the older version does not have is not moved. It stays in the period that was left and shows again there.
-- Readings of archived meters stay in the draft, outside the table and the sums. They return when the meter is restored.
+- Readings of archived meters stay in the draft, outside the table and the sums. They return when the meter is restored. A line above the table names the equipment while such readings exist.
 - Warnings move with their meter. An inactive mark stays only where it is allowed.
 
 The entry table is hidden behind a loading message until the catalog is ready, so the built-in layout is never shown first. Failed loads repeat after 2, 5, 15 and 30 s. The page checks for a new version again when the catalog is older than 60 s, when it is online again and when it gets the focus. When the copies of two devices have different versions, the merge uses the newer one.

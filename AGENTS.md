@@ -8,7 +8,7 @@ A website for the daily energy report of two Midea factories, JRE and UNILAND. O
 
 It is an internal alpha tool, not a control system and not certified. Static HTML, CSS and JavaScript without a framework, Node.js 22 API handlers, PostgreSQL.
 
-Current development milestone: v0.13.10-alpha
+Current development milestone: v0.13.11-alpha
 
 `npm run check` compares that line with `package.json`.
 
@@ -119,10 +119,10 @@ Node.js 22. Times are from a Windows laptop, browser and integration times are e
 - `npm test`: all unit tests, 3 s, `# fail 0`.
 - `npm run check`: 12 s, `Source checks passed.`
 - `npm run format`: 6 s, rewrites files with Prettier, Markdown too.
-- `npm run verify`: 25 s, exit code 0. Secret scan, source checks, format, unit tests, build.
+- `npm run verify`: 25 s, exit code 0. Secret scan, source checks, figures, format, unit tests, build.
 - `npm run security:audit`: seconds, no high or critical finding.
 - `npx playwright test tests/browser/<file>`: a few minutes, desktop and phone all passed. First time: `npx playwright install chromium`.
-- `npm run test:e2e`: about 30 minutes, one worker because the tests share the clipboard. Leave it to CI unless asked.
+- `npm run test:e2e`: about 50 minutes, one worker because the tests share the clipboard; CI runs it in four parts in about 17 minutes. Leave it to CI unless asked.
 - `npm run test:integration`: minutes. Needs `TEST_DATABASE_URL` of an empty test database, never production.
 - `npm run db:migrate -- --apply` changes a database. Only with approval and after reading `docs/data.md`.
 
@@ -160,4 +160,5 @@ Checks by area:
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): before fonts, icons or adapted effects.
 - [agentic/README.md](agentic/README.md): to coordinate, brief, review or hand over work.
 - [agentic/current-state.md](agentic/current-state.md): at the start of a coordinator session, or to continue open work.
+- [agentic/figure-style.md](agentic/figure-style.md): before you draw or change a figure; `python docs/figures/generate.py` draws them all.
 - [agentic/guardrails.md](agentic/guardrails.md): before autosave, dates, overlays, Git history or production; it holds the lessons.

@@ -5,6 +5,11 @@ export const accountMessages = {
     '此期间现已使用电表配置版本 {version}，读数已保留。',
     'Periode ini kini memakai konfigurasi meter versi {version}. Angka bacaan tetap tersimpan.',
   ],
+  meterConfigArchived: [
+    'Readings of archived meters stay stored with this period, but are not shown or counted: {names}.',
+    '已归档电表的读数仍随此期间保存，但不显示、不计入：{names}。',
+    'Reading meter yang diarsipkan tetap tersimpan di periode ini, tetapi tidak ditampilkan atau dihitung: {names}.',
+  ],
   meterConfigCatalogLoading: [
     'Loading meter configuration',
     '正在加载电表配置',
@@ -12,24 +17,14 @@ export const accountMessages = {
   ],
   meterConfigTurnedOff: [
     'Meter configuration is turned off on the server.',
-    '服务器未启用电表配置。',
-    'Konfigurasi meter belum diaktifkan di server.',
+    '服务器已关闭电表配置。',
+    'Konfigurasi meter dinonaktifkan di server.',
   ],
   meterConfigSubMeterTotal: ['Sub-meter total', '分表合计', 'Total submeter'],
   meterConfigPublicFallback: [
     'Using the built-in template while the published configuration is unavailable.',
     '无法加载已发布的配置，当前使用内置模板。',
     'Templat bawaan digunakan karena konfigurasi terbit belum tersedia.',
-  ],
-  meterConfigRefreshing: [
-    'Checking the published meter configuration. Retry the edit shortly.',
-    '正在检查已发布的电表配置。请稍后重试。',
-    'Sedang memeriksa konfigurasi meter terbit. Coba sunting lagi sebentar.',
-  ],
-  meterConfigReview: [
-    'Meter configuration version {version} applies to this period. Apply it to this editable draft?',
-    '此期间使用电表配置版本 {version}。应用到这份可编辑草稿吗？',
-    'Konfigurasi meter versi {version} berlaku untuk periode ini. Terapkan ke draf ini?',
   ],
   meterConfigLoading: [
     'Meter configuration is unavailable. Reconnect and retry before editing.',
@@ -51,37 +46,11 @@ export const accountMessages = {
     '更改已保存，并已核实服务器数据。',
     'Perubahan tersimpan dan sudah diverifikasi di server.',
   ],
-  undoSave: ['Cancel check', '取消核实', 'Batalkan pemeriksaan'],
-  saveVersionPending: [
-    'Verification starts in 4 seconds. Select Cancel or press Escape to cancel.',
-    '将在4秒后核实保存数据。点击取消或按 Escape 取消。',
-    'Verifikasi dimulai dalam 4 detik. Pilih Batal atau tekan Escape untuk membatalkan.',
-  ],
-  saveVersionCancelled: [
-    'Verification cancelled. Autosave continues.',
-    '已取消核实。自动保存继续。',
-    'Verifikasi dibatalkan. Autosave tetap berjalan.',
-  ],
-  saveVersionContextChanged: [
-    'Verification cancelled because the readings, period or account changed. Autosave continues.',
-    '读数、时段或账户已更改，已取消核实。自动保存继续。',
-    'Verifikasi dibatalkan karena reading, periode, atau akun berubah. Autosave tetap berjalan.',
-  ],
   saveVersionSending: ['Checking...', '正在核实...', 'Memeriksa...'],
   saveVersionConfirmed: ['Save verified.', '已确认保存。', 'Simpanan terverifikasi.'],
-  reportUnchanged: [
-    'Already saved. No changes since revision {revision}.',
-    '已保存。与修订 {revision} 相比没有变化。',
-    'Sudah tersimpan. Tidak ada perubahan dari revisi {revision}.',
-  ],
   historyAutosave: ['Autosave', '自动保存', 'Autosave'],
   historyIncomplete: ['Incomplete', '未完成', 'Belum lengkap'],
   latestAutosave: ['Latest autosave', '最新自动保存', 'Autosave terbaru'],
-  draftSavedWithoutPeriod: [
-    'Draft saved. Add reading dates to create a revision.',
-    '草稿已保存。请填写抄表日期以创建修订版本。',
-    'Draft tersimpan. Isi tanggal reading untuk membuat revisi.',
-  ],
   monitoringUnsynced: [
     'Some changes are not synced yet. Monitoring shows the last account copy.',
     '部分修改尚未同步。监控显示账户上次保存的数据。',
@@ -166,11 +135,6 @@ export const accountMessages = {
     'Signed out. Account readings cleared from this tab.',
     '已退出，此标签页的账户读数已清除。',
     'Sudah logout. Reading akun dibersihkan dari tab ini.',
-  ],
-  reportSaved: [
-    'Revision {revision} saved.',
-    '已保存修订 {revision}。',
-    'Revisi {revision} tersimpan.',
   ],
   reportLoaded: [
     'Readings loaded. The editor uses the current calculation version.',
@@ -304,15 +268,15 @@ export const accountMessages = {
 };
 
 export const draftMessages = {
-  syncIdle: ['Autosave ready', '自动保存就绪', 'Simpan otomatis siap'],
+  syncIdle: ['Autosave ready', '自动保存就绪', 'Autosave siap'],
   syncLoading: ['Checking…', '正在检查…', 'Memeriksa…'],
-  syncPending: ['Sync pending', '等待同步', 'Menunggu sinkronisasi'],
+  syncPending: ['Sync pending', '等待同步', 'Belum sinkron'],
   syncSaving: ['Saving…', '正在保存…', 'Menyimpan…'],
   syncSaved: ['Saved', '已保存', 'Tersimpan'],
   syncSavedAt: ['Saved {time}', '已于 {time} 保存', 'Tersimpan {time}'],
   syncCopies: ['Unsynced · {count}', '未同步 · {count}', 'Belum sinkron · {count}'],
   syncOffline: ['Offline', '离线', 'Offline'],
-  syncReview: ['Review sync', '检查同步', 'Periksa sinkronisasi'],
+  syncReview: ['Review sync', '检查同步', 'Periksa sinkron'],
   draftBrowserReview: [
     'Current readings saved. Unsynced browser copies need review.',
     '当前读数已保存，请核对浏览器中未同步的副本。',
@@ -382,7 +346,7 @@ export const draftMessages = {
   backupConfirm: [
     'Replace 24 HOURS, After production and Night shift drafts for both factories with this backup? Download your current backup first if needed. Undo can restore the previous entries. Saved reports will not change.',
     '用此备份替换两厂24小时、生产时段及夜班草稿？如有需要请先下载当前备份。可撤销以恢复原输入，已保存报告不会改变。',
-    'Ganti draft 24 HOURS, After production dan Night shift kedua pabrik dengan backup ini? Unduh backup saat ini dahulu bila diperlukan. Undo bisa mengembalikan isian sebelumnya. Laporan tersimpan tidak berubah.',
+    'Ganti draft 24 HOURS, After production dan Night shift kedua pabrik dengan backup ini? Unduh backup saat ini dahulu bila diperlukan. Batalkan perubahan bisa mengembalikan isian sebelumnya. Laporan tersimpan tidak berubah.',
   ],
   backupRestored: [
     'Backup restored as a draft. Review entries before saving a report.',
@@ -441,7 +405,7 @@ export const draftMessages = {
     'Ganti draft akun dengan isian tab ini? Laporan tersimpan tidak berubah.',
   ],
   draftDeleteConfirm: [
-    'Remove the saved account workspace for both reading modes and factories, and this tab’s backup? Current entries stay on screen; editing again starts a new draft.',
+    'Remove the saved account workspace for all three reading modes and both factories, and this tab’s backup? Current entries stay on screen; editing again starts a new draft.',
     '删除两厂三种模式的账户工作区及此标签页备份？当前输入仍显示在屏幕上，再次编辑会开始新草稿。',
     'Hapus workspace akun ketiga mode dan pabrik, serta cadangan tab ini? Isian tetap di layar; mengedit lagi akan membuat draft baru.',
   ],

@@ -2,22 +2,24 @@
 
 ESP32 nodes read power and gas meters and send the values over HTTPS, directly or through a LoRa Gateway. The page **Smart Meter Reading** shows them. This monitoring is separate from the operator reports: device values never fill tables, autosaves, graphs or reports.
 
-![Meter, Client, Gateway, website and database](figures/iot-paths.svg)
+![Fig. 9. Paths of the meter data](figures/iot-paths.svg)
 
 One card stands for one meter with a fixed device ID, meter ID and profile. The card stays the same on Wi-Fi and LoRa. Both paths store an event once. The binding contract with the firmware is [LoraExperimental v0.2.0](iot/WEBSITE_CONTRACT_V0_2_0.md); keep this file equal in the three repositories. Firmware work belongs into [the Client repository](https://github.com/gedxxe/esp32-modbus-energy) and [the Gateway repository](https://github.com/gedxxe/esp32-modbus-energy-gateway); do not copy their GPL code here.
 
 ## Read a card
 
-| Status       | Meaning                                                      |
-| ------------ | ------------------------------------------------------------ |
-| Connected    | Accepted contact of the device in the last 180 seconds       |
-| Offline      | The last contact is older                                    |
-| Unverified   | No contact yet, or the status check failed                   |
-| Disabled     | Uploads are switched off                                     |
-| Live / Stale | Age of the sample, separate from the contact                 |
-| Meter silent | The node has recent contact but the gas meter gives no value |
+| Status                    | Meaning                                                                   |
+| ------------------------- | ------------------------------------------------------------------------- |
+| Connected                 | Accepted contact of the device in the last 180 seconds                    |
+| Connected through Gateway | No direct contact, but its Gateway heard the node in the last 180 seconds |
+| Offline                   | The last contact is older                                                 |
+| Unverified                | No contact yet, or the status check failed                                |
+| Disabled                  | Uploads are switched off                                                  |
+| Live / Stale              | Age of the sample, separate from the contact                              |
+| Meter silent              | The node has recent contact but the gas meter gives no value              |
 
 - **Unverified** on a new card means that the server never received an accepted message for it. A plain GET on the upload address proves only the route and never makes a card green.
+- **Connected through Gateway** comes from the `sync` of the Gateway, not from an upload. It needs a binding, an active Gateway with a fresh `sync` and the fingerprint of the card. It is not a new reading: Live or Stale still follows the sample. **Device details** shows when the Gateway last heard the node. Read now stays off, because a Gateway does not forward requests to a node.
 - A node can be Connected while its Modbus meter gives nothing. Missing readings stay empty and a measured zero stays zero.
 - The page shows at most three decimals. The stored text is exact. **Device details** shows IDs, location, capture and receipt times, and the times of the last Wi-Fi and LoRa upload.
 - The capture time of the device decides the stored slot. Freshness uses the receipt time of the server, so a device clock that is some seconds or minutes wrong does not make a card stale. Late uploads fill their own slot and do not replace a newer value on the card.
@@ -139,7 +141,7 @@ All flags are off by default and belong to the server. Each needs its migration 
 
 The last three also need `IOT_ENABLED=1`. Without 011, 014, 016 or 017 only their function is missing.
 
-Rights of `meter_app_runtime`: migrations 010 to 019 grant their own when the role exists. Migration 009 grants nothing: give SELECT and INSERT on `iot_devices` and `iot_readings`, and UPDATE on `hits`, `window_start`, `last_received_at`, `token_hash` and `active` of `iot_devices`. The role must not change IDs, owners or stored events and must not delete them; deletion of a card runs through the function `iot_purge_device` only. If the role was created after a migration, repeat the grants from the SQL file.
+Rights of `meter_app_runtime`: migrations 010 to 019 grant their own when the role exists. `scripts/runtime-role.mjs` gives a role that it creates later the same rights. Migration 009 grants nothing by itself; the script gives SELECT and INSERT on `iot_devices` and `iot_readings`, and UPDATE on `hits`, `window_start`, `last_received_at`, `token_hash` and `active` of `iot_devices`. The role must not change IDs, owners or stored events and must not delete them; deletion of a card runs through the function `iot_purge_device` only. A role that was created by hand after a migration needs the grants from the SQL file.
 
 1. Follow the [migration steps](data.md) with a verified encrypted backup.
 2. Migration 018 takes a lock on the card registry. It waits at most five seconds for the lock, then stops without a change. While it holds the lock, uploads and card queries wait. Measure this on a copy with synthetic cards and choose a quiet time.

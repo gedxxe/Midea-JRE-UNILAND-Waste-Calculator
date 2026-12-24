@@ -101,9 +101,16 @@ export function formatIotReading(value) {
     .replace(/0+$/, '');
   return String(rounded / 1000n) + (fraction ? '.' + fraction : '');
 }
-// Presence means recent authenticated HTTPS contact, not a working Modbus meter.
+// Presence means recent authenticated contact, not a working Modbus meter. 'gateway' means that only
+// the Gateway heard the node: Read now, which needs a heartbeat of the node, stays unavailable.
 export function iotPresence(device, now) {
   if (!device.active) return 'disabled';
+  const heard = Date.parse(device.gateway_contact_at);
+  const viaGateway = heard <= now && now - heard < IOT_PRESENCE_TIMEOUT_SECONDS * 1000;
+  const direct = directPresence(device, now);
+  return direct !== 'connected' && viaGateway ? 'gateway' : direct;
+}
+function directPresence(device, now) {
   if (!device.last_received_at) return 'unknown';
   const seen = Date.parse(device.last_received_at);
   if (!Number.isFinite(seen) || !Number.isFinite(now) || seen > now) return 'unknown';

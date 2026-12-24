@@ -10,8 +10,10 @@ if (
   !process.env.DATABASE_MIGRATION_URL
 )
   throw Error('Use a maintenance connection and documented device arguments.');
-const db = createPool(process.env.DATABASE_MIGRATION_URL);
+let db;
 try {
+  // Inside the block: the error of an unreadable address contains the password.
+  db = createPool(process.env.DATABASE_MIGRATION_URL);
   if (action === 'revoke') {
     const r = await db.query(
       'UPDATE meter_app.iot_devices SET active=false WHERE owner_id=$1 AND device_id=$2 RETURNING device_id',
@@ -46,5 +48,5 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await db.end();
+  await db?.end();
 }

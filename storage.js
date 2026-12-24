@@ -42,6 +42,10 @@ import { beforeMeterReporting } from './schema.js';
 
 export const STORAGE_KEY = 'midea_energy_draft_v4';
 
+// PostgreSQL cannot store NUL or half of a surrogate pair. One such character in a note would
+// stop every save of the account.
+export const storableText = (text) => text.replace(/[\0\uD800-\uDFFF]/gu, '');
+
 // JSONB may reorder object keys. Arrays and every stored value remain significant.
 export function sameWorkspace(left, right) {
   const canonical = (input) =>
@@ -57,7 +61,8 @@ export function sameWorkspace(left, right) {
   return canonical(left) === canonical(right);
 }
 
-export function restoreWorkspace(raw, lookup) {
+// `strict` refuses different values for one shared reading, for backup files.
+export function restoreWorkspace(raw, lookup, strict = false) {
   const saved = JSON.parse(raw);
   if (saved.autosaveLayout !== undefined && saved.autosaveLayout !== 1)
     throw Error('Unknown autosave format.');
@@ -99,9 +104,14 @@ export function restoreWorkspace(raw, lookup) {
       if (Object.values(nightShifts).some((d) => !isNightShift(d)))
         throw Error('Invalid Night workspace.');
       for (const plant of ['JRE', 'UNILAND']) {
-        const pair = reconcileShiftPair(workingHours[plant], nightShifts[plant], lookup);
-        workingHours[plant] = pair.day;
-        nightShifts[plant] = pair.night;
+        try {
+          const pair = reconcileShiftPair(workingHours[plant], nightShifts[plant], lookup);
+          workingHours[plant] = pair.day;
+          nightShifts[plant] = pair.night;
+        } catch (error) {
+          // Both values stay until the operator corrects them. Autosave must not stop for it.
+          if (strict || !saved.autosaveLayout) throw error;
+        }
       }
     }
     return {
@@ -175,7 +185,9 @@ export function useDailyMorning(work, daily, lookup) {
   return next;
 }
 export function restoreDrafts(raw, lookup) {
-  const saved = JSON.parse(raw);
+  const saved = JSON.parse(raw, (_, value) =>
+    typeof value === 'string' ? storableText(value) : value,
+  );
   if (saved.version !== 4) throw new Error('Draft version does not match.');
   const result = {};
   for (const plant of ['JRE', 'UNILAND']) {
@@ -348,6 +360,17 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
   next.gas?.entries.forEach((entry, i) => {
     entry.enabled = draft.gas?.entries[i]?.enabled === true;
   });
+  // The first dates of a draft do not start another period.
+  if (['startDate', 'endDate'].every((key) => !draft[key] || draft[key] === next[key])) {
+    next.utilities = structuredClone(draft.utilities);
+    const point = (value, i) => copyGasPoint(value, draft.gas, draft.plantKey, i);
+    next.gas?.entries.forEach((entry, i) => {
+      entry.refills = (draft.gas?.entries[i]?.refills ?? []).map((event) => ({
+        before: point(event.before, i),
+        after: point(event.after, i),
+      }));
+    });
+  }
   return next;
 }
 
@@ -662,6 +685,35 @@ export function emptyPeriodBaseline(draft, lookup) {
   );
 }
 
+// A restored backup may hold an older copy of a period that waits for the account and is not
+// on the page. Its blank fields take the waiting readings. Returns the new queue.
+export function fillRestoredPeriods(workspace, waiting, restored, lookup) {
+  const held = new Map(waiting.map((draft) => [periodKey(draft), draft])),
+    queue = new Map(held);
+  const fill = (draft) => {
+    const old = held.get(periodKey(draft));
+    if (!old) return draft;
+    // The dates name the period, not its times. Readings must not move to another time.
+    if (old.startTime !== draft.startTime || old.endTime !== draft.endTime)
+      throw Error('shiftConflict');
+    const [before, blank, now] = alignVersions(
+      [old, emptyPeriodBaseline(draft, lookup), draft],
+      lookup,
+    );
+    for (const [key, empty] of Object.entries(BLANK_COLLECTIONS))
+      if (now[key]) blank[key] ??= empty();
+    const filled = undoFields(before, blank, now);
+    syncGasVersion(filled.gas, filled.plantKey);
+    return filled;
+  };
+  for (const draft of restored) queue.set(periodKey(draft), fill(draft));
+  for (const collection of WORKSPACE_COLLECTIONS)
+    for (const plant of ['JRE', 'UNILAND'])
+      workspace[collection][plant] = fill(workspace[collection][plant]);
+  for (const draft of workspaceDrafts(workspace)) queue.delete(periodKey(draft));
+  return [...queue.values()];
+}
+
 export function prepareMeterDraftEdit(draft, catalog) {
   const time = observationTime(draft, 'start');
   const source = meterConfigForDraft(draft, catalog.get);
@@ -691,6 +743,7 @@ export function createDraftBackup(
   const { drafts, workingHours, nightShifts, autosaveLayout } = restoreWorkspace(
     JSON.stringify(workspace),
     lookup,
+    true,
   );
   const pendingPeriods = restorePeriodQueue(workspace.pendingPeriods, lookup);
   const raw = JSON.stringify(
@@ -731,7 +784,7 @@ export function restoreDraftBackup(raw, ownerId, lookup) {
   if (!validOwner(ownerId) || input.ownerId !== ownerId) throw new Error('backupAccount');
   try {
     return {
-      ...restoreWorkspace(JSON.stringify(input.workspace), lookup),
+      ...restoreWorkspace(JSON.stringify(input.workspace), lookup, true),
       reportLinks: {},
       ...(input.version === 5
         ? { pendingPeriods: restorePeriodQueue(input.pendingPeriods, lookup) }

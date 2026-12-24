@@ -10,6 +10,9 @@ import {
   sameWorkspace,
   queueDepartedPeriods,
   undoWorkspace,
+  fillRestoredPeriods,
+  hasEnteredData,
+  storableText,
 } from './storage.js';
 import { createIotReading } from './ui/iot.js';
 import { initPageViews, createNavigation, showBuildInfo } from './ui/navigation.js';
@@ -199,11 +202,7 @@ const workPicker = createWorkingHoursPicker({
     if (mode !== 'daily' && clock.synchronized) {
       for (const key of ['JRE', 'UNILAND']) {
         const draft = workingHours[key];
-        if (
-          !draft.startDate &&
-          !draft.endDate &&
-          !draft.rows.some((row) => [...row.start, ...row.end].some(Boolean))
-        )
+        if (!draft.startDate && !draft.endDate && !hasEnteredData(draft, lookupMeterConfig))
           workingHours[key] = {
             ...draft,
             startDate: drafts[key].startDate || wibDate(clock.now()),
@@ -311,22 +310,26 @@ const importEditor = createImportEditor({
       const owner = accounts.getUser()?.id,
         factory = plant,
         recording = mode;
-      const ready = await autosave.navigate(targets, (loaded) => {
-        if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
-        if (plan.pair) {
-          plan.pair = changeShiftPair(
-            loaded[0],
-            loaded[1],
-            mode,
-            plan.draft.startDate,
-            plan.draft.startTime,
-            plan.draft.endTime,
-            [],
-            lookupMeterConfig,
-          );
-          plan.draft = mode === 'nightShift' ? plan.pair.night : plan.pair.day;
-        } else plan.draft = loaded[0];
-      });
+      const ready = await autosave.navigate(
+        targets,
+        (loaded) => {
+          if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
+          if (plan.pair) {
+            plan.pair = changeShiftPair(
+              loaded[0],
+              loaded[1],
+              mode,
+              plan.draft.startDate,
+              plan.draft.startTime,
+              plan.draft.endTime,
+              [],
+              lookupMeterConfig,
+            );
+            plan.draft = mode === 'nightShift' ? plan.pair.night : plan.pair.day;
+          } else plan.draft = loaded[0];
+        },
+        !previous.some(periodKey),
+      );
       if (
         !ready ||
         !active() ||
@@ -425,13 +428,16 @@ const backupControls = createBackupControls({
         nightShifts: workspace.nightShifts || nightShifts,
       }),
       lookupMeterConfig,
+      true,
     );
     // Periods that still wait for the account stay, with the draft that is replaced.
     const waiting = autosave.workspace();
-    const pendingPeriods = [
-      ...queueDepartedPeriods(waiting.pendingPeriods, waiting, workspace),
-      ...restored,
-    ];
+    const pendingPeriods = fillRestoredPeriods(
+      workspace,
+      queueDepartedPeriods(waiting.pendingPeriods, waiting, workspace),
+      restored,
+      lookupMeterConfig,
+    );
     rememberUndo();
     drafts = workspace.drafts;
     // Legacy backups predate this trial. Keep the current trial copy when absent.
@@ -511,8 +517,28 @@ function meterConfigPending() {
 function renderMeterConfigStatus() {
   const loading = meterConfigPending();
   document.body.classList.toggle('meter-config-loading', loading);
-  meterConfigStatus.hidden = !loading;
-  if (loading) meterConfigStatus.textContent = t('meterConfigCatalogLoading');
+  const names = loading ? [] : archivedReadings();
+  meterConfigStatus.hidden = !loading && !names.length;
+  meterConfigStatus.classList.toggle('meter-config-status', loading);
+  meterConfigStatus.textContent = loading
+    ? t('meterConfigCatalogLoading')
+    : t('meterConfigArchived', { names: names.join(', ') });
+}
+// Equipment whose archived meters still hold readings of this period.
+function archivedReadings() {
+  const draft = current();
+  return meterConfigOf(draft)
+    .document.rows.filter((row, ri) =>
+      row.meters.some(
+        (meter, mi) =>
+          (row.archived || meter.archived) &&
+          ['start', 'end'].some((side) => {
+            const value = draft.rows[ri][side][mi].trim();
+            return value && !(value === '0' && row.rules.reportFrom);
+          }),
+      ),
+    )
+    .map((row) => row.name);
 }
 function pendingMeterConfig() {
   if (!versionAware() || !meterConfig.isReady()) return null;
@@ -759,15 +785,23 @@ autosave = createDraftAutosave({
   apply(workspace, { merged = false } = {}) {
     // A background merge of another device's edits must not move the operator's caret.
     const focus = merged ? focusedField() : null;
+    const dates = () =>
+      ['JRE', 'UNILAND']
+        .flatMap(periodsFor)
+        .map((d) => [d.startDate, d.endDate, d.startTime, d.endTime])
+        .join();
+    const shown = dates();
     drafts = workspace?.drafts || { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') };
     workingHours = workspace?.workingHours || emptyWorkingHours();
     nightShifts = workspace?.nightShifts || emptyNightShifts();
     ensureNight();
     accounts.setLinks(workspace?.reportLinks);
     dirty = false;
-    undo = null;
+    // Readings that a merge adds count as later changes, so Undo keeps them.
+    if (!merged || shown !== dates()) undo = null;
+    if (undo && undo.after === undo.before) undo.before = undo.after = workspaceCopy();
     periodOrigin = null;
-    $('undo-change').hidden = true;
+    $('undo-change').hidden = !undo || !undoResult().changed;
     mountPlant();
     if (focus) restoreFocusedField(focus);
   },
@@ -861,7 +895,7 @@ function lockPeriodEntries(locked) {
       node.inert = locked;
     });
 }
-function navigatePeriods(targets, install) {
+function navigatePeriods(targets, install, keep) {
   const owner = accounts.getUser()?.id,
     factory = plant,
     recording = mode;
@@ -886,12 +920,16 @@ function navigatePeriods(targets, install) {
       const surface = $('report-workspace');
       surface.inert = true;
       try {
-        const done = await autosave.navigate(targets, (loaded) => {
-          if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
-          install(loaded);
-          mountPlant();
-          changed(true);
-        });
+        const done = await autosave.navigate(
+          targets,
+          (loaded) => {
+            if (owner !== accounts.getUser()?.id || factory !== plant || recording !== mode) return;
+            install(loaded);
+            mountPlant();
+            changed(true);
+          },
+          keep,
+        );
         if (!done && owner === accounts.getUser()?.id) {
           mountPlant();
           // A sync conflict blocks moving to another period; say so instead of silently
@@ -901,9 +939,9 @@ function navigatePeriods(targets, install) {
             $('sync-menu').open = true;
           }
         }
-      } catch {
+      } catch (error) {
         if (owner === accounts.getUser()?.id) mountPlant();
-        toast(t('draftOffline'));
+        toast(t(keep && error.message === 'DRAFT_CONFLICT' ? 'periodDiffers' : 'draftOffline'));
       } finally {
         surface.inert = false;
         lockPeriodEntries(false);
@@ -924,6 +962,16 @@ function changePeriod(start, end) {
     periodOrigin = structuredClone(current());
   }
   const next = changeDraftPeriod(current(), start, end, periodOrigin, lookupMeterConfig);
+  const unstored = !periodKey(periodOrigin) && !periodKey(current());
+  if (
+    unstored &&
+    hasEnteredData(current(), lookupMeterConfig) &&
+    [
+      ['startDate', start],
+      ['endDate', end],
+    ].some(([key, date]) => ![date, ''].includes(current()[key]))
+  )
+    toast(t('periodReadingsMoved'));
   if (!periodKey(next)) {
     navigationTicket++;
     lockPeriodEntries(false);
@@ -932,9 +980,12 @@ function changePeriod(start, end) {
     changed(true);
     return;
   }
-  void navigatePeriods([next], (loaded) => setCurrent(loaded[0]));
+  void navigatePeriods([next], (loaded) => setCurrent(loaded[0]), unstored);
 }
 function changeWork(date, startTime, endTime) {
+  // A cleared time field is an unfinished edit, not a period without a time.
+  startTime ||= current().startTime;
+  endTime ||= current().endTime;
   if (
     current().startDate === date &&
     current().startTime === startTime &&
@@ -956,8 +1007,10 @@ function changeWork(date, startTime, endTime) {
     lookupMeterConfig,
   );
   if (date !== current().startDate && periodKey(pair.day) && periodKey(pair.night)) {
-    void navigatePeriods([pair.day, pair.night], (loaded) =>
-      putPair({ day: loaded[0], night: loaded[1] }),
+    void navigatePeriods(
+      [pair.day, pair.night],
+      (loaded) => putPair({ day: loaded[0], night: loaded[1] }),
+      ![...periodOrigin, workingHours[plant], nightShifts[plant]].some(periodKey),
     );
     return;
   }
@@ -1335,11 +1388,7 @@ async function syncTime() {
     for (const key of ['JRE', 'UNILAND']) {
       if (key === plant && editingDate) continue;
       const draft = drafts[key];
-      if (
-        !draft.startDate &&
-        !draft.endDate &&
-        !draft.rows.some((r) => [...r.start, ...r.end].some(Boolean))
-      ) {
+      if (!draft.startDate && !draft.endDate && !hasEnteredData(draft, lookupMeterConfig)) {
         draft.startDate = shiftDate(end, -1);
         draft.endDate = end;
       }
@@ -1351,7 +1400,7 @@ async function syncTime() {
       if (
         isWorkingHours(current()) &&
         !current().startDate &&
-        !current().rows.some((row) => [...row.start, ...row.end].some(Boolean))
+        !hasEnteredData(current(), lookupMeterConfig)
       )
         putPair(
           changeShiftPair(
@@ -1390,7 +1439,7 @@ function renderClock() {
       ? t('synced')
       : clock.anchor
         ? t('syncStale')
-        : t('syncOffline');
+        : t('clockOffline');
     $('sync-clock').title = clock.synchronized
       ? t('syncDetails', { source: clock.anchor.source, ms: Math.ceil(clock.anchor.uncertaintyMs) })
       : t('syncRetry');
@@ -1646,6 +1695,15 @@ $('undo-change').addEventListener('click', () => {
   mountPlant();
   changed();
 });
+document.addEventListener(
+  'input',
+  ({ target }) => {
+    if (!target.closest?.('#report-workspace, #import-dialog')) return;
+    const text = storableText(target.value ?? '');
+    if (text !== (target.value ?? '')) target.value = text;
+  },
+  true,
+);
 window.addEventListener('beforeunload', (event) => {
   if (dirty || autosave?.pending() || hasPendingDate()) {
     event.preventDefault();

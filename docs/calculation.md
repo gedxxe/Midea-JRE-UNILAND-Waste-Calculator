@@ -105,7 +105,7 @@ Each net row and what is subtracted, converted with the factor of the source:
 
 The source rows stay in the report as separate rows, so the sum counts each branch once.
 
-![Net consumption of the JRE rows with deductions](figures/net-consumption.svg)
+![Fig. 3. Net consumption of JRE equipment](figures/net-consumption.svg)
 
 ### Cutoff dates
 
@@ -209,6 +209,8 @@ Origin of the tables:
 - UNILAND Oxygen: one note in the workbook says 4220, its engine and table end at 4320. 4320 is used.
 - Oxygen and Nitrogen use the Total kg column (gas and liquid). The workbook labels Oxygen mmH₂O.
 
+![Fig. 4. Tank level and stock](figures/gas-levels.svg)
+
 ### R32 units
 
 - UNILAND: always mm with a temperature at every point.
@@ -230,12 +232,12 @@ UNILAND series in kg have the keys `kg0`, `kg2`, `kg3`, `kg5`. The older series 
 
 Electricity, gas, Water, flow and manual totals are recorded for each period separately. Do not split a daily value into shifts or guess the time of a refill.
 
-![Periods and their shared readings](figures/periods.svg)
+![Fig. 5. Recording periods and shared readings](figures/periods.svg)
 
 ### Shared readings
 
 - A reading belongs to factory, date and time. Periods of the same factory that meet at the same moment share electricity, T1 to T4, gas stock (with unit and temperature), Water and flow.
-- A shared value fills an empty field only when there is one value for that moment. Different values stay visible, and a bundled copy is blocked until they agree. Nothing is overwritten.
+- A shared value fills an empty field only when there is one value for that moment. Different values stay visible and are saved, and a bundled copy is blocked until they agree. Nothing is overwritten.
 - When start and end of one draft have the same timestamp, the two columns are independent.
 - A field that the operator cleared stays cleared. Clearing a shared field keeps a JRE R32 value that was recorded in another unit.
 - Water is not added to a period that never used Water.
@@ -304,7 +306,7 @@ A missing part makes the group `-`.
 
 ## Raw text
 
-**Copy raw readings** copies one column without any calculation, also from an incomplete period. Scope: all readings (default) or electricity only. The full copy has these sections in this order: electricity, `Selected observation:`, T1 to T4, `Gas readings:`, Water, Air Compressor flow, `Refill observations for`, `Manual period totals for`, `Notes:`. The public blank template has `____` in place of values and no equipment notes.
+**Export Raw Table Data** copies one column without any calculation, also from an incomplete period. Under **Include** choose all readings (default) or electricity only. The full copy has these sections in this order: electricity, `Selected observation:`, T1 to T4, `Gas readings:`, Water, Air Compressor flow, `Refill observations for`, `Manual period totals for`, `Notes:`. The public blank template has `____` in place of values and no equipment notes.
 
 Import rules:
 

@@ -15,7 +15,7 @@ Code: `server/auth.js`, `server/auth-handlers.js`, `server/http.js`, `ui/account
 
 - Username: 3 to 32 characters `a-z 0-9 _ . -`, the first one a letter or digit. It is trimmed and changed to lower case.
 - Password: 15 to 128 characters, stored as Argon2id hash. A temporary password is shown once and must be changed before the workspace opens.
-- Session: random token, stored as SHA-256 hash, valid for 8 hours. The cookie is HttpOnly and SameSite=Strict, and Secure on HTTPS. A password change, a reset or disabling the account ends its sessions.
+- Session: random token, stored as SHA-256 hash, valid for 8 hours. The cookie is HttpOnly and SameSite=Strict, and Secure on HTTPS. A password change, a reset or disabling the account ends its sessions. A new sign-in ends the session that it replaces in the same browser.
 - Each request sends `X-Meter-User`. When the session belongs to another account the server answers 409 `ACCOUNT_CHANGED`.
 - `admin` creates and manages operators, but not itself or other admins. `operator` enters data.
 - Drafts and reports are visible only to their account. The server takes the owner from the session, never from the request.
@@ -26,7 +26,7 @@ Code: `server/auth.js`, `server/auth-handlers.js`, `server/http.js`, `ui/account
 Variables are in [deployment](deployment.md). Development and production have separate databases, database accounts and secrets.
 
 1. Create the database, set the privileged connection, run `npm ci` and then `npm run db:migrate -- --apply`.
-2. Run `node scripts/runtime-role.mjs --apply` once, with the privileged connection as `DATABASE_URL` in `.env.local`. It creates the role `meter_app_runtime`, writes both connections to that file and checks that the role can save, but cannot rewrite revisions or create tables. It stops when the role exists.
+2. Run `node scripts/runtime-role.mjs --apply` once, with the privileged connection as `DATABASE_URL` in `.env.local`. It creates the role `meter_app_runtime` with the rights of all applied migrations, writes both connections to that file and checks that the role can save, but cannot rewrite revisions or create tables. It stops when the role exists.
 3. Run `npm run admin:create -- example-admin`. The temporary password is in `.admin-setup.local.txt`. Read it privately, sign in, change it and delete the file.
 4. Create operators under **Manage accounts** in the account menu.
 
@@ -39,7 +39,7 @@ The application uses the restricted role only:
 
 Grants for devices are in the [IoT document](iot.md).
 
-Lost admin password: move the old credentials file to a safe place, check the target database, then run `node scripts/database.mjs reset-admin example-admin --apply`. It ends the open sessions. `node scripts/database.mjs cleanup` removes expired sessions and limits.
+Lost admin password: move the old credentials file to a safe place, check the target database, then run `node scripts/database.mjs reset-admin example-admin --apply`. It ends the open sessions. Each sign-in removes up to 100 expired sessions and 100 limits older than a day; `node scripts/database.mjs cleanup` removes all of them at once.
 
 ## Autosave
 
@@ -53,9 +53,11 @@ There is one current copy of each period. The tables, graphs, monthly table and 
 
 **Save** sends pending work, reads the account copy back and compares. It creates no revision. The page says saved only after the server confirmed the content that was sent.
 
-Timing: 3 s after the last edit, at most 15 s during continuous editing, at least 5 s between attempts. After a failure 30 s, doubled up to 5 min. One request has up to 8 waiting periods and 6 open drafts, under 480 KB. A hidden or closed tab makes one last attempt without a guarantee.
+Timing: 3 s after the last edit, at most 15 s during continuous editing, at least 5 s between attempts. After a failure 30 s, doubled up to 5 min. One request has up to 8 waiting periods and 6 open drafts, under 480 KB. A hidden or closed tab makes one last attempt without a guarantee. It also sends a period that was not read yet; the server stores that one only when it has no copy of it.
 
-The server writes workspace and periods in one transaction with the account row locked. A repeated identical request is confirmed without a write. Confirmation of the workspace does not confirm a waiting period: each period has its own version. A change of dates, mode or factory loads the stored destination before anything is written to it.
+The server writes workspace and periods in one transaction with the account row locked. A repeated identical request is confirmed without a write. Confirmation of the workspace does not confirm a waiting period: each period has its own version. A change of dates, mode or factory loads the stored destination before anything is written to it. Readings that were typed before the draft had valid dates join the stored copy of the period that is chosen. When one reading differs, the date is not applied and the page says so.
+
+NUL and unpaired surrogates are removed where text enters the draft, because PostgreSQL cannot store them. The server answers 400 `INVALID_TEXT` to them.
 
 ### Merge with another device
 
@@ -70,9 +72,9 @@ When the account copy is newer (409 `DRAFT_CONFLICT`), the tab reads it and comp
 | Empty draft that this tab dated                         | Keeps its date                               |
 | Account draft without dates but with readings           | Never replaced                               |
 
-Refill lists changed on both sides, an R32 unit conflict, a deleted account copy and a period without a known last copy also stop at **Review sync**. The operator chooses **Load saved draft** or **Keep this draft**. The merged copy is written in the same save, with at most three merges for one write. The cursor stays in its field.
+Refill lists changed on both sides, an R32 unit conflict, a deleted account copy and a period without a known last copy also stop at **Review sync**. The operator chooses **Load saved draft** or **Keep this draft**. The merged copy is written in the same save, with at most three merges for one write. The cursor stays in its field. **Undo** stays available after such a merge and keeps what the merge added. When a write got no answer but was stored, the tab recognises its own copy and does not ask.
 
-![Merge of the tab, the account copy and the last confirmed copy](figures/autosave.svg)
+![Fig. 6. Merge of an autosave](figures/autosave.svg)
 
 Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop fields; reload it) and `METER_CONFIG_CHANGED` ([meter configuration](meter-configuration.md)).
 
@@ -94,11 +96,13 @@ Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop 
 - The button is hidden when nothing can be taken back: all fields changed again, or later readings of a changed period have no record of their own (only the time changed, no valid dates, or the example is loaded).
 - The page moves to another factory or mode only when Undo changes the draft there.
 
+![Fig. 7. Autosave of two tabs, conflict and Undo](figures/autosave-timeline.svg)
+
 ## Backup file
 
 **Draft backup and restore** in the sync menu writes a JSON file (`midea-energy-draft-backup`, version 5, up to 2 MiB) with all modes, both factories, incomplete work and waiting periods. It has no session and no link to a report. Only the same account can restore it. It contains readings: keep it private.
 
-A restore checks the whole file before it changes anything, then uses the normal autosave. When the account already holds a restored period, blank fields are filled; different values for one reading open the conflict choice. **Undo** takes the restore back and keeps readings that were typed after it. Versions 1 to 4 (up to 256 KiB) can still be read; parts that they do not have stay as they are. A file with two values for one shared reading is refused.
+A restore checks the whole file before it changes anything, then uses the normal autosave. When the account already holds a restored period, blank fields are filled; different values for one reading open the conflict choice. When unsent readings wait for a restored period that is not on the page, the backup sets its own values and the other waiting readings stay. The period on the page is replaced. **Undo** takes the restore back and keeps readings that were typed after it. Versions 1 to 4 (up to 256 KiB) can still be read; parts that they do not have stay as they are. A file with two values for one shared reading is refused.
 
 This file is not a database backup. For that see [deployment](deployment.md).
 

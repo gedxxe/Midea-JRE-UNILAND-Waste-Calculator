@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { createPool, transaction } from '../server/db.js';
+import { grantRuntimeRights } from './migrations.mjs';
 import pg from 'pg';
 
 if (!process.argv.includes('--apply'))
@@ -47,17 +48,7 @@ try {
       'GRANT SELECT,INSERT ON meter_app.report_revisions,meter_app.audit_events TO ' +
         pg.escapeIdentifier(role),
     );
-    const {
-      rows: [tables],
-    } = await client.query(
-      `SELECT to_regclass('meter_app.meter_config_versions') AS versions,
-              to_regclass('meter_app.meter_config_audit') AS audit`,
-    );
-    if (tables.versions && tables.audit)
-      await client.query(
-        'GRANT SELECT,INSERT ON meter_app.meter_config_versions,meter_app.meter_config_audit TO ' +
-          pg.escapeIdentifier(role),
-      );
+    await grantRuntimeRights(client);
   });
   const next =
     text.replace(/^DATABASE_URL=.*$/m, 'DATABASE_URL=' + JSON.stringify(runtime.toString())) +

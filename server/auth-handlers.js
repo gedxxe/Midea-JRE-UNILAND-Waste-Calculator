@@ -28,6 +28,7 @@ import {
   issueSession,
   clientAddress,
   limit,
+  removeExpired,
   audit,
 } from './auth.js';
 
@@ -61,13 +62,21 @@ export function authHandler(database = getPool, env = process.env) {
       if (typeof body.password !== 'string' || body.password.length > 512)
         fail(400, 'INVALID_INPUT');
       await limit(db, 'login:user:' + name, 10, env);
+      await removeExpired(db);
       const dummy = await dummyHash();
       const { rows } = await db.query('SELECT * FROM meter_app.users WHERE username = $1', [name]);
       const user = rows[0];
       const valid = await verifyPassword(user?.active ? user.password_hash : dummy, body.password);
       if (!valid || !user?.active) fail(401, 'INVALID_CREDENTIALS');
+      // When the answer to COMMIT is lost, the browser gets 503 and its old session has ended too.
+      // Signing in again works.
+      const replaced = readToken(req, origin);
       const token = await transaction(db, async (client) => {
         await lockUser(client, user);
+        if (replaced)
+          await client.query('DELETE FROM meter_app.sessions WHERE token_hash = $1', [
+            tokenHash(replaced),
+          ]);
         return issueSession(client, user);
       });
       res.setHeader('Set-Cookie', sessionCookie(origin, token));
@@ -87,7 +96,8 @@ export function authHandler(database = getPool, env = process.env) {
       if (body.password === body.currentPassword) fail(400, 'PASSWORD_UNCHANGED');
       const encoded = await hashPassword(body.password);
       const result = await transaction(db, async (client) => {
-        await lockUser(client, user);
+        // Exclusive: two changes at once must not wait for each other's shared lock.
+        await lockUser(client, user, { exclusive: true });
         const updated = (
           await client.query(
             'UPDATE meter_app.users SET password_hash=$2, must_change_password=false, auth_version=auth_version+1, updated_at=now() WHERE id=$1 RETURNING *',

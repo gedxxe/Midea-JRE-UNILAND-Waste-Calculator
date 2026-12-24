@@ -176,7 +176,7 @@
   border-radius: 50%;
   background: currentColor;
 }
-.iot-presence:is([data-state='connected'], [data-state='live']) {
+.iot-presence:is([data-state='connected'], [data-state='gateway'], [data-state='live']) {
   background: var(--success-bg);
   color: var(--success);
 }
@@ -594,7 +594,7 @@ body:has(#application-surface[data-panel-motion='off'])
   background: #eef2f7;
   color: #4d6075;
 }
-.iot-presence:is([data-state='connected'], [data-state='live']) {
+.iot-presence:is([data-state='connected'], [data-state='gateway'], [data-state='live']) {
   border-color: #b8ddc9;
   background: #e8f6ef;
   color: #17613e;
