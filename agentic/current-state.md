@@ -4,7 +4,7 @@ Last updated: 25 December 2026. Only what is true now and what is open. The coor
 
 ## Website
 
-- `main` is v0.13.14-alpha. This version and v0.13.13-alpha correct six ways in which a reading became blank, wrong or moved while the page said Saved, found by random tests with two devices. Operators must reload open pages to get the correction. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
+- `main` is v0.13.15-alpha. The versions since v0.13.13-alpha correct 11 defects of the autosave, most of them a reading that became blank or wrong while the page said Saved. Random tests with two devices found them. Operators must reload open pages to get the correction. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
 - The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. v0.13.10-alpha was read there on 24 December. Later versions are not confirmed: read `/build-info.json` in the office network. Vercel serves v0.13.11-alpha.
 - In work: nothing. The browser tests share their mocks in `tests/browser/fixtures.js`; use them for new tests.
 - Only 273 bytes are left under the limit for public files in `scripts/check.mjs`. The next feature must raise it by its measured size.
@@ -31,6 +31,8 @@ Last updated: 25 December 2026. Only what is true now and what is open. The coor
 - The meter page with the filter **Scheduled** reads the whole history of cards without checkpoints, up to 2 s for each request with two years of data. An index removes this: `CREATE INDEX ON meter_app.iot_readings(device_id, captured_at DESC) WHERE event_type='checkpoint'`. It is a migration.
 - Rounding in the copied JRE report: a result that ends in exactly half of the last digit goes down in some cases and up in others (1.595 gives 1.59, 1.125 gives 1.13). Shall a half always go up in new reports? Stored reports stay as they are (`C10`).
 - Sign-in limit (`S8`): ten wrong passwords for a known name block that name for up to 15 minutes, also with the right password. A design that counts per name and address exists and is not built.
+
+- Meter added at a time inside a day (`M9`): when the operator moves a shift start back over that time, the reading of the added meter at the end of the same shift is removed, and the blank is saved. **Undo** returns it. Start times at 00:00 avoid it. Shall the reading stay?
 
 ## Open, not started
 

@@ -2,6 +2,14 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.15-alpha - 2026-12-25
+
+The random test of the autosave now also uses versions of the meter configuration. Three more defects are corrected, older than v0.13.12-alpha:
+
+- A Clear that was taken back with **Undo** could return when its save got no answer and another device saved in between.
+- A page that was opened just before a new meter configuration was published said that the account cannot be reached and did not save. It now reads the configuration again.
+- A merge that would drop the reading of an added meter, because another device chose an earlier shift start, opens **Review sync**.
+
 ## v0.13.14-alpha - 2026-12-25
 
 The random test of the autosave now also covers After production, Night shift, both factories, two tabs and Undo. It found two more defects, older than v0.13.12-alpha:
