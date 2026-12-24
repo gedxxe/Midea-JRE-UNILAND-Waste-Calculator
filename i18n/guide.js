@@ -92,7 +92,7 @@ export const guideMessages = {
   guideSavePoints: [
     'Every change is saved to your account, even when readings are incomplete. The status shows Saving…, Saved, Sync pending or Offline.\nSave (Ctrl+S) checks that your account copy is up to date. It does not create another copy.\nReview sync means another device changed the same field. Open the status and choose Load saved draft or Keep this draft.',
     '每次更改都会保存到您的账户，读数不完整也会保存。状态显示 正在保存…、已保存、等待同步 或 离线。\n保存（Ctrl+S）会确认账户中的副本是最新的，不会另外创建副本。\n检查同步 表示另一台设备更改了同一字段。打开状态菜单，选择 载入已保存草稿 或 保留此草稿。',
-    'Setiap perubahan tersimpan ke akun, walaupun reading belum lengkap. Statusnya Menyimpan…, Tersimpan, Menunggu sinkronisasi atau Offline.\nSimpan (Ctrl+S) memastikan salinan di akun sudah terbaru. Tidak membuat salinan baru.\nPeriksa sinkronisasi berarti perangkat lain mengubah isian yang sama. Buka status lalu pilih Muat draft tersimpan atau Gunakan draft ini.',
+    'Setiap perubahan tersimpan ke akun, walaupun reading belum lengkap. Statusnya Menyimpan…, Tersimpan, Belum sinkron atau Offline.\nSimpan (Ctrl+S) memastikan salinan di akun sudah terbaru. Tidak membuat salinan baru.\nPeriksa sinkron berarti perangkat lain mengubah isian yang sama. Buka status lalu pilih Muat draft tersimpan atau Gunakan draft ini.',
   ],
 
   guidePagesTitle: ['Other pages', '其他页面', 'Halaman lain'],
