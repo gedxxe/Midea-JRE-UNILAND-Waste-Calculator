@@ -11,6 +11,7 @@ import {
   hasEnteredData as enteredData,
   PERIOD_BATCH_SIZE,
   WORKSPACE_COLLECTIONS,
+  workspaceDrafts,
 } from '../storage.js';
 import { $, node } from './dom.js';
 import { t, getLanguage } from '../i18n/index.js';
@@ -741,7 +742,10 @@ export function createDraftAutosave({
             !navigationSeeds.has(key)
           ) {
             const seed = structuredClone(
-              bases.get(key) || previous?.[collection]?.[plant] || emptyPeriodBaseline(next),
+              bases.get(key) ||
+                // Another period is no baseline for this one.
+                [previous?.[collection]?.[plant]].find((draft) => periodKey(draft) === key) ||
+                emptyPeriodBaseline(next),
             );
             for (const field of ['startDate', 'endDate', 'startTime', 'endTime'])
               if (field in next) seed[field] = next[field];
@@ -943,8 +947,17 @@ export function createDraftAutosave({
           periodVersions.set(key, current.version);
           navigationSeeds.delete(key);
           replacements.delete(key);
+          if (current.draft) bases.set(key, current.draft);
         }
       }
+      // The reviewed account copy is the baseline of the next merge.
+      if (useRemote) bases.clear();
+      for (const draft of workspaceDrafts(saved.workspace))
+        if (periodKey(draft)) bases.set(periodKey(draft), structuredClone(draft));
+      serverCopy = {
+        version: saved.version,
+        workspace: saved.workspace && normalized(saved.workspace),
+      };
       updateReferences(saved.records);
       previous = structuredClone(read());
       periodSequence = null;
@@ -1174,11 +1187,11 @@ export function createDraftAutosave({
         replacements.add(key);
       }
     },
-    restorePeriods(value) {
+    restorePeriods(value, baseline = null) {
       periods = restorePeriodQueue(value);
       periodSequence = null;
       // Restored drafts are edits, not a baseline.
-      previous = null;
+      previous = baseline;
     },
     pending: () => dirty || periods.length > 0,
     conflicted: () => conflict,

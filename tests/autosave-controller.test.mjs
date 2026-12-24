@@ -777,3 +777,56 @@ test('a restored backup fills the blanks of the stored period and keeps its othe
   assert.equal(saved.rows[0].start[0], '200');
   assert.equal(saved.rows[1].start[0], '50');
 });
+
+test('after the account copy was chosen, a value typed back is not lost to another device', async (t) => {
+  const { autosave, gates, read, cloud, advanceVersion, click, writes } = await harness(t);
+  gates.remoteRecords = [{ key: 'JRE:daily:2026-10-03:2026-10-04', version: 2 }];
+  const draft = structuredClone(read().drafts.JRE);
+  gates.periodDocument = (key) => ({ key, draft, version: 1 });
+  cloud().drafts.JRE.rows[0].end[0] = '120';
+  advanceVersion(2);
+  read().drafts.JRE.rows[0].end[0] = '130';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  click('draft-load-cloud');
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(read().drafts.JRE.rows[0].end[0], '120');
+  // 110 is the value from before the conflict. Another device saves another meter meanwhile.
+  cloud().drafts.JRE.rows[1].start[0] = '5';
+  advanceVersion(3);
+  read().drafts.JRE.rows[0].end[0] = '110';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(writes.at(-1).workspace.drafts.JRE.rows[0].end[0], '110');
+  assert.equal(writes.at(-1).workspace.drafts.JRE.rows[1].start[0], '5');
+});
+
+test('an offline import into another period does not clear its stored reading', async (t) => {
+  const { autosave, gates, read, setDraft } = await harness(t);
+  gates.failWrites = true;
+  read().drafts.JRE.rows[1].start[0] = '7';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  // The meter stood still: its End is 110 in both periods.
+  const stored = createDraft('JRE', '2026-10-04', '2026-10-05');
+  stored.rows[0].end[0] = '110';
+  gates.periodDocument = (key) =>
+    key.includes('2026-10-05')
+      ? { key, draft: stored, version: 4 }
+      : { key, draft: null, version: 0 };
+  const target = createDraft('JRE', '2026-10-04', '2026-10-05');
+  let installed;
+  assert.equal(
+    await autosave.navigate([target], ([draft]) => {
+      installed = draft;
+    }),
+    true,
+  );
+  installed.rows[0].start[0] = '110';
+  setDraft(installed);
+  autosave.changed();
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '110');
+  assert.equal(read().drafts.JRE.rows[0].end[0], '110');
+});

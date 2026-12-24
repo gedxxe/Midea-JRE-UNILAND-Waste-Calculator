@@ -4,7 +4,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. The coor
 
 ## Website
 
-- `main` is v0.13.9-alpha. It corrects three ways to lose a stored reading (Historian record with blanks, full raw import with blanks, restore of a backup), device uploads that could occupy all database connections, and unlimited audit rows. An audit of security and reliability of all three repositories on 24 December found them.
+- `main` is v0.13.10-alpha. Undo takes back only its own action (`A21`). v0.13.9-alpha corrected three ways to lose a stored reading (Historian record with blanks, full raw import with blanks, restore of a backup), device uploads that could occupy all database connections, and unlimited audit rows. An audit of security and reliability of all three repositories on 24 December found them.
 - The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. The owner confirmed v0.13.5-alpha there. Later versions are not confirmed: read `/build-info.json` in the office network.
 - In work: nothing. The browser tests share their mocks in `tests/browser/fixtures.js`; use them for new tests.
 - Only 273 bytes are left under the limit for public files in `scripts/check.mjs`. The next feature must raise it by its measured size.

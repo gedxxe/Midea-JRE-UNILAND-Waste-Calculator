@@ -2,6 +2,13 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.10-alpha - 2026-12-24
+
+- **Undo** takes back only the last action. Before, it also removed readings that were typed after that action, in both factories, and the page saved the loss. A reading that was typed later now stays, also in the same cell. After a date change, readings typed in the new period stay stored there.
+- **Undo** is hidden when nothing can be taken back, and moves to another factory or mode only when it changes the readings there.
+- A restored draft backup keeps readings that still wait for the account.
+- Fix two rare ways to lose a reading: an import into another period while the page was offline, when a meter had the same value in both periods, and a second change from another device directly after a choice between two copies.
+
 ## v0.13.9-alpha - 2026-12-24
 
 - Fix three ways in which a stored reading could be lost without a message. Opening a record from the Historian that has blank cells no longer clears the same readings of After-production or Night. Importing a full raw copy with blank T1 to T4, gas or Water fields keeps the known readings. A restored draft backup is no longer replaced by the stored copy: blanks are filled, and different values open the choice of the copy.

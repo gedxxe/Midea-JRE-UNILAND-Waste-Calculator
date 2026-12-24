@@ -1,4 +1,13 @@
-import { UTILITY_LAYOUT, reconcileShiftPair, matchingElectricityFields } from './observations.js';
+import {
+  UTILITY_LAYOUT,
+  reconcileShiftPair,
+  matchingElectricityFields,
+  columnEdits,
+  valueAt,
+  utilityEditsBetween,
+  shareElectricityEdits,
+  shareUtilityEdits,
+} from './observations.js';
 import { restoreGasDraft, nextGasDay, copyGasPoint, gasPointUnit, syncGasVersion } from './gas.js';
 import {
   isWorkingHours,
@@ -438,6 +447,21 @@ export function restorePeriodQueue(input = [], lookup) {
   return [...unique.values()];
 }
 
+// Convert copies of one draft to their newest version, so that readings in meters added by a
+// later version are never dropped.
+function alignVersions(copies, lookup) {
+  if (copies.every((d) => d.meterConfigVersion === copies[0].meterConfigVersion)) return copies;
+  const newest = copies.reduce((best, draft) =>
+    (draft.meterConfigVersion ?? 0) > (best.meterConfigVersion ?? 0) ? draft : best,
+  );
+  const target = meterConfigForDraft(newest, lookup);
+  return copies.map((draft) =>
+    (draft.meterConfigVersion ?? 0) === target.version
+      ? draft
+      : remapMeterDraft(draft, meterConfigForDraft(draft, lookup), target),
+  );
+}
+
 // Preserve stored fields that have not been explicitly edited after navigation.
 export function mergePeriodEdits(stored, seed, edited, lookup) {
   if (sameWorkspace(seed, edited)) return structuredClone(stored);
@@ -447,20 +471,8 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
     stored?.plantKey &&
     (stored.meterConfigVersion !== edited.meterConfigVersion ||
       seed.meterConfigVersion !== edited.meterConfigVersion)
-  ) {
-    // Merge in the newest version among the three copies, so readings in meters added by a
-    // later version are never dropped by converting the stored copy down.
-    const copies = [stored, seed, edited];
-    const newest = copies.reduce((best, draft) =>
-      (draft.meterConfigVersion ?? 0) > (best.meterConfigVersion ?? 0) ? draft : best,
-    );
-    const target = meterConfigForDraft(newest, lookup);
-    const toTarget = (draft) =>
-      (draft.meterConfigVersion ?? 0) === target.version
-        ? draft
-        : remapMeterDraft(draft, meterConfigForDraft(draft, lookup), target);
-    return mergePeriodEdits(toTarget(stored), toTarget(seed), toTarget(edited));
-  }
+  )
+    return mergePeriodEdits(...alignVersions([stored, seed, edited], lookup));
   const point = [stored, seed, edited].every(
     (p) => p && typeof p.reading === 'string' && typeof p.temperature === 'string',
   );
@@ -522,6 +534,119 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
   )
     throw Error('DRAFT_CONFLICT');
   return structuredClone(edited);
+}
+
+const blankFlow = () => ({ start: '', end: '' });
+const BLANK_COLLECTIONS = {
+  water: blankFlow,
+  airCompressor: blankFlow,
+  additionalReadings: emptyAdditionalReadings,
+};
+// Undo: a field that is still as the action left it returns, a later change stays.
+function undoFields(before, after, now) {
+  if (sameWorkspace(now, after)) return structuredClone(before);
+  if (sameWorkspace(before, after)) return structuredClone(now);
+  const copies = [before, after, now];
+  const kept = structuredClone(now);
+  if (copies.every(Array.isArray)) {
+    if (now.length !== after.length) return kept;
+    if (before.length === after.length)
+      return now.map((value, i) => undoFields(before[i], after[i], value));
+    // One refill was added or removed.
+    const removed = before.length > after.length,
+      [long, short] = removed ? [before, after] : [after, before];
+    const at = long.findIndex((value, i) => !sameWorkspace(value, short[i]));
+    const rest = long.filter((_, i) => i !== at);
+    if (sameWorkspace(rest, short)) {
+      if (removed) kept.splice(at, 0, structuredClone(before[at]));
+      else if (sameWorkspace(now[at], after[at])) kept.splice(at, 1);
+    }
+    return kept;
+  }
+  if (!copies.every((value) => value && typeof value === 'object' && !Array.isArray(value)))
+    return kept;
+  const point = copies.every((value) => typeof value.temperature === 'string');
+  if (point && gasPointUnit(before) !== gasPointUnit(now)) return kept;
+  const result = {};
+  for (const key of new Set(copies.flatMap(Object.keys))) {
+    let old = before[key];
+    // Older drafts may omit a whole collection. The action made it, and only a part changed since.
+    if (old === undefined && after[key] && !sameWorkspace(after[key], now[key]))
+      old = BLANK_COLLECTIONS[key]?.();
+    const value = undoFields(old, after[key], now[key]);
+    if (value !== undefined) result[key] = value;
+  }
+  if (point && result.reading.trim()) delete result.cleared;
+  // A tank with a later reading stays on.
+  if (now.refills && ['start', 'end', 'refills'].some((k) => !sameWorkspace(now[k], after[k])))
+    result.enabled = before.enabled || now.enabled;
+  return result;
+}
+
+// Take back one action. The three copies are workspaces with their pendingPeriods.
+export function undoWorkspace(before, after, now, lookup) {
+  const workspace = structuredClone(now),
+    baseline = {};
+  let changed = false;
+  for (const plant of ['JRE', 'UNILAND']) {
+    const slots = WORKSPACE_COLLECTIONS.map((collection) => {
+      const [b, a, n] = [before, after, now].map((copy) => copy[collection][plant]);
+      const [left, live] = alignVersions([a, n], lookup);
+      const moved = ['startDate', 'endDate', 'startTime', 'endTime'].some((k) => b[k] !== a[k]);
+      return { collection, b, a, n, left, live, moved, later: !sameWorkspace(left, live) };
+    });
+    if (slots.every(({ a, b }) => sameWorkspace(a, b))) continue;
+    // Later readings of a new period need a record of their own. Without one the factory stays.
+    const recorded = ({ b, n }) => !n.isExample && periodKey(n) && periodKey(n) !== periodKey(b);
+    if (slots.some((slot) => slot.moved && slot.later && !recorded(slot))) continue;
+    let periods = slots.map(({ b, a, n, moved }) => {
+      if (moved) return structuredClone(b);
+      const draft = undoFields(...alignVersions([b, a, n], lookup));
+      syncGasVersion(draft.gas, plant);
+      return draft;
+    });
+    // A later reading also stays in every other mode with the same date and time.
+    for (const { left, live, later } of slots) {
+      if (!later) continue;
+      const source = { ...live, isExample: false, importIssues: [] },
+        kind = periodKind(live);
+      const edits = columnEdits(live, undefined, undefined, lookup).filter(
+        (edit) => valueAt(live, edit, edit.side) !== valueAt(left, edit, edit.side),
+      );
+      periods = shareElectricityEdits([source, ...periods], kind, edits, lookup);
+      periods = shareUtilityEdits(periods, kind, utilityEditsBetween(left, live)).slice(1);
+    }
+    const [old, left, live] = [before, after, now].map(
+      (copy) =>
+        new Map(
+          copy.pendingPeriods.filter((d) => d.plantKey === plant).map((d) => [periodKey(d), d]),
+        ),
+    );
+    for (const key of new Set([...old.keys(), ...left.keys()])) {
+      if (sameWorkspace(old.get(key), left.get(key))) continue;
+      if (live.has(key) && !sameWorkspace(live.get(key), left.get(key))) continue;
+      if (old.has(key)) live.set(key, old.get(key));
+      else live.delete(key);
+    }
+    slots.forEach(({ collection, b, n, moved, later }, i) => {
+      if (!sameWorkspace(periods[i], n)) changed = true;
+      workspace[collection][plant] = periods[i];
+      if (!moved) return;
+      if (later) live.set(periodKey(n), n);
+      const sent = left.get(periodKey(b));
+      if (sent) (baseline[collection] ??= {})[plant] = sent;
+    });
+    workspace.pendingPeriods = [
+      ...workspace.pendingPeriods.filter((d) => d.plantKey !== plant),
+      ...structuredClone([...live.values()]),
+    ];
+    for (const key of [plant, plant + 'Work', plant + 'Night']) {
+      const link = undoFields(...[before, after, now].map((copy) => copy.reportLinks[key]));
+      if (link) workspace.reportLinks[key] = link;
+      else delete workspace.reportLinks[key];
+    }
+  }
+  return { workspace, baseline, changed };
 }
 
 export function emptyPeriodBaseline(draft, lookup) {

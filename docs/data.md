@@ -85,11 +85,20 @@ Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop 
 - A change of account clears the page and keeps the copies of the previous account for that account.
 - **Delete saved draft** clears the workspace. Period documents and checkpoints stay.
 
+## Undo
+
+**Undo** takes back the last action, for example Clear, a paste, an import, a restored backup, a refill or a new date. The page keeps the workspace before and right after the action and compares both with the present one (`undoWorkspace` in `storage.js`):
+
+- A field that is still as the action left it gets its old value. A field that changed later keeps its present value, in every mode with the same factory, date and time.
+- A changed date returns the old period as a whole. Readings typed in the new period since then wait for the account like after every date change, and stay stored there.
+- The button is hidden when nothing can be taken back: all fields changed again, or later readings of a changed period have no record of their own (only the time changed, no valid dates, or the example is loaded).
+- The page moves to another factory or mode only when Undo changes the draft there.
+
 ## Backup file
 
 **Draft backup and restore** in the sync menu writes a JSON file (`midea-energy-draft-backup`, version 5, up to 2 MiB) with all modes, both factories, incomplete work and waiting periods. It has no session and no link to a report. Only the same account can restore it. It contains readings: keep it private.
 
-A restore checks the whole file before it changes anything, then uses the normal autosave. When the account already holds a restored period, blank fields are filled; different values for one reading open the conflict choice. **Undo** brings the previous workspace back. Versions 1 to 4 (up to 256 KiB) can still be read; parts that they do not have stay as they are. A file with two values for one shared reading is refused.
+A restore checks the whole file before it changes anything, then uses the normal autosave. When the account already holds a restored period, blank fields are filled; different values for one reading open the conflict choice. **Undo** takes the restore back and keeps readings that were typed after it. Versions 1 to 4 (up to 256 KiB) can still be read; parts that they do not have stay as they are. A file with two values for one shared reading is refused.
 
 This file is not a database backup. For that see [deployment](deployment.md).
 
