@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { validateHistory } from '../server/history-import.js';
 import { graphRecords, graphSegments } from '../graph-data.js';
 import dgram from 'node:dgram';
+import dns from 'node:dns';
 import {
   decodeReply,
   writeTimestamp,
@@ -341,6 +342,17 @@ test('NTP timeout rejects and does not leave an open socket', async () => {
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+test('an NTP host name that cannot be resolved is a refused sample, not an uncaught error', async (t) => {
+  const failure = Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+  const lookup = dns.lookup;
+  // The socket also looks up its own address; only the server name fails.
+  t.mock.method(dns, 'lookup', (host, family, callback) =>
+    host === 'ntp.example'
+      ? process.nextTick(callback, failure, null, 0)
+      : lookup(host, family, callback),
+  );
+  await assert.rejects(queryNtp('ntp.example'), { code: 'ENOTFOUND' });
 });
 test('time service deduplicates requests, uses fresh projected cache, and falls back to second provider', async () => {
   let now = 0,
