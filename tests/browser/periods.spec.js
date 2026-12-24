@@ -16,7 +16,12 @@ import {
   importText,
 } from './fixtures.js';
 import { exampleDraft } from '../../examples.js';
-import { createWorkingHoursDraft, calculateDraft, createDraft } from '../../engine.js';
+import {
+  createWorkingHoursDraft,
+  createNightShiftDraft,
+  calculateDraft,
+  createDraft,
+} from '../../engine.js';
 import { emptyNightShifts } from '../../observations.js';
 import { emptyWorkingHours, createDraftBackup, periodKey } from '../../storage.js';
 import { graphRecords } from '../../graph-data.js';
@@ -219,6 +224,38 @@ test('work reports, timed raw imports, next-morning reuse and Undo keep date/tim
   await page.locator('#undo-change').click();
   await expect(cell(page, 0, 'end')).toHaveValue('103000');
   expect(errors).toEqual([]);
+});
+
+test('an import into a shift keeps another value that Night holds for the shared time', async ({
+  page,
+}) => {
+  const day = work('JRE'),
+    night = createNightShiftDraft('JRE', '2026-09-16');
+  day.rows[0].end[0] = '160';
+  night.rows[0].start[0] = '150';
+  const state = {
+    version: 1,
+    workspace: {
+      version: 4,
+      autosaveLayout: 1,
+      drafts: { JRE: createDraft('JRE'), UNILAND: createDraft('UNILAND') },
+      workingHours: { ...emptyWorkingHours(), JRE: day },
+      nightShifts: { ...emptyNightShifts(), JRE: night },
+    },
+  };
+  await mockUser(page, user);
+  await mockTime(page, Date.UTC(2026, 8, 16, 10));
+  await mockDrafts(page, state);
+  await page.goto('/');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await expect(cell(page, 0, 'end')).toHaveValue('160');
+  await page.locator('#open-import').click();
+  await page.locator('#import-side').selectOption('start');
+  await page.locator('#apply-import').click();
+  await expect(page.locator('#import-dialog')).toBeHidden();
+  await expect(cell(page, 0, 'end')).toHaveValue('160');
+  await page.locator('#reading-mode').selectOption('nightShift');
+  await expect(cell(page)).toHaveValue('150');
 });
 
 test('legacy backup retains work data and workspace Undo restores both modes', async ({ page }) => {
