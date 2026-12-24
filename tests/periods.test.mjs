@@ -826,6 +826,27 @@ test('date/time movement, next day and Undo origins preserve shared morning stoc
   assert.deepEqual(changeDay(after, after.startDate, '08:00', '17:00').gas, after.gas);
 });
 
+test('an unchanged shift period keeps two values for one shared time', () => {
+  for (const plant of ['JRE', 'UNILAND'])
+    for (const kind of ['workingHours', 'nightShift']) {
+      const day = createWorkingHoursDraft(plant, '2026-11-20', '08:00', '17:00'),
+        night = createNightShiftDraft(plant, '2026-11-20', '17:00', '08:00');
+      day.rows[0].end[0] = '160';
+      night.rows[0].start[0] = '150';
+      day.rows[1].end[0] = '7';
+      const times = kind === 'nightShift' ? ['17:00', '08:00'] : ['08:00', '17:00'];
+      const same = () => changeShiftPair(day, night, kind, '2026-11-20', ...times);
+      assert.equal(same().day.rows[0].end[0], '160');
+      assert.equal(same().night.rows[0].start[0], '150');
+      day.water = { start: '', end: '16' };
+      night.water = { start: '15', end: '' };
+      assert.deepEqual([same().day.water.end, same().night.water.start], ['16', '15']);
+      day.rows[0].end[0] = '150';
+      night.water.start = '16';
+      assert.equal(same().night.rows[1].start[0], '7');
+    }
+});
+
 test('legacy manual Water is not reverse-converted, inactive utility drafts do not enable themselves and factories do not share', () => {
   const p = utilityPeriods();
   delete p[0].water;

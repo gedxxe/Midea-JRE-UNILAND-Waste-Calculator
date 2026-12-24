@@ -392,8 +392,14 @@ export function createDraftAutosave({
             (known && sameWorkspace(mine, known)) ||
             (!key && !hasEnteredData(mine))
           ) {
-            if (theirs) merged[collection][plant] = structuredClone(theirs);
-            if (periodKey(theirs)) adopted.push([periodKey(theirs), theirs]);
+            const opened = periodKey(theirs);
+            // Readings of this period that still wait here belong to the copy on the page.
+            const waiting = opened && periods.find((draft) => periodKey(draft) === opened);
+            if (theirs)
+              merged[collection][plant] = waiting
+                ? mergePeriodEdits(theirs, restorePeriodDraft(bases.get(opened)), waiting)
+                : structuredClone(theirs);
+            if (opened) adopted.push([opened, theirs]);
             continue;
           }
           if (!key) return false;
@@ -430,6 +436,7 @@ export function createDraftAutosave({
     if (!sameWorkspace(merged, local)) {
       apply({ ...merged, reportLinks: read().reportLinks }, { merged: true });
       previous = structuredClone(read());
+      periodSequence = null;
     }
     for (const [key, draft] of adopted) bases.set(key, structuredClone(draft));
     for (const [key, seed] of seeds)
@@ -603,6 +610,8 @@ export function createDraftAutosave({
           if (result.draft) {
             apply(latest, { merged: true });
             previous = structuredClone(read());
+            // The next date change must not queue the copy from before this merge.
+            periodSequence = null;
             backup();
           }
         }
@@ -1181,13 +1190,26 @@ export function createDraftAutosave({
         return mergePeriodEdits(stored, emptyPeriodBaseline(target), target);
       };
       const navigationEpoch = epoch;
+      const undated = () =>
+        workspaceDrafts(read()).filter((draft) => !periodKey(draft) && hasEnteredData(draft));
+      const before = structuredClone(undated());
       const flushed = await flushAll();
       if (navigationEpoch !== epoch || !user) return false;
+      // A merge brought undated readings of another device. Show them; they have no other copy.
+      if (!sameWorkspace(before, undated())) return false;
       if (!flushed) {
         if (conflict) return false;
+        // A merge during the save can have opened the same period on the page.
+        const known = [...workspaceDrafts(read()), ...periods];
         install(
           targets.map((target) => {
-            const waiting = periods.find((draft) => periodKey(draft) === periodKey(target));
+            const key = periodKey(target);
+            const waiting = key && known.find((draft) => periodKey(draft) === key);
+            // A copy that was read but never shown is no baseline: its readings would look cleared.
+            if (!waiting) {
+              bases.delete(key);
+              periodVersions.delete(key);
+            }
             return structuredClone(waiting ? join(waiting, target) : target);
           }),
         );

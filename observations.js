@@ -555,6 +555,19 @@ export function changeShiftPair(day, night, kind, date, startTime, endTime, orig
     nextMorning,
     meterConfigForDraft(night, lookup),
   );
+  const unchanged = [
+    [day, nextDay],
+    [night, nextNight],
+  ].every(([before, after]) =>
+    ['startDate', 'endDate', 'startTime', 'endTime'].every((key) => before[key] === after[key]),
+  );
+  if (unchanged)
+    try {
+      return reconcileShiftPair(day, night, lookup);
+    } catch {
+      // Two values for one shared time stay until the operator corrects them.
+      return { day: structuredClone(day), night: structuredClone(night) };
+    }
   for (const target of [nextDay, nextNight]) {
     const previous = isNightShift(target) ? night : day;
     target.isExample = previous.isExample;

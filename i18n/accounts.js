@@ -392,6 +392,11 @@ export const draftMessages = {
     '其他标签页或设备修改了草稿，请选择要保留的版本。',
     'Draft berubah di tab atau perangkat lain. Pilih salinan yang ingin dipakai.',
   ],
+  draftJoinedNavigate: [
+    'Readings from another device were added here. The date was not changed. Check them, then choose the date again.',
+    '已加入其他设备的读数，日期未更改。请核对后重新选择日期。',
+    'Reading dari perangkat lain ditambahkan di sini. Tanggal tidak diubah. Periksa, lalu pilih tanggal lagi.',
+  ],
   draftConflictNavigate: [
     'Choose which copy to keep before changing the date.',
     '更改日期前，请先选择要保留的版本。',

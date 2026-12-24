@@ -2,6 +2,16 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.13-alpha - 2026-12-25
+
+A third, independent reading of the autosave found ways in which a reading became blank while the page said Saved. All need a failed request, or a second device of the same account, at the moment of a date change. They are older than v0.13.11-alpha. Nothing proves that they caused the missing readings of October 2026.
+
+- A period that was read but not shown, because the read of the other shift failed, no longer counts as cleared when its date is chosen again.
+- A reading that waits for the account joins the period that another device opened in the meantime. Before, the copy of the other device replaced it.
+- A second date change before a save keeps what was read from the account for the first one.
+- A date change no longer blanks the period, or the readings without a date, that a merge with another device brought to the page. When it stops for this reason, the page says why.
+- An import into a shift keeps the other value that Night or After production holds for the shared time.
+
 ## v0.13.12-alpha - 2026-12-24
 
 - A save that the account refuses shows **Not saved** and says what to do. Before, it showed **Offline** and asked to wait for a connection. The readings stay in the browser in both cases, and the page tries again.

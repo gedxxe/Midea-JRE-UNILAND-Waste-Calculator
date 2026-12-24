@@ -929,3 +929,157 @@ test('an example without dates does not join a stored period', async (t) => {
   );
   assert.equal(read().drafts.JRE.rows[1].start[0], '777');
 });
+
+test('a period that was read but never shown keeps its stored readings after an offline move', async (t) => {
+  const h = await harness(t);
+  const stored = createWorkingHoursDraft('JRE', '2026-10-05'),
+    night = createNightShiftDraft('JRE', '2026-10-05');
+  stored.rows[0].start[0] = '777';
+  let nightFails = true;
+  h.gates.periodDocument = (key) => {
+    if (key.includes(':workingHours:2026-10-05'))
+      return { key, draft: structuredClone(stored), version: 4 };
+    if (nightFails && key.includes(':nightShift:')) throw Error('OFFLINE');
+    return { key, draft: null, version: 0 };
+  };
+  const move = () =>
+    h.autosave.navigate([structuredClone(stored), night].map(blank), ([day, next]) => {
+      h.read().workingHours.JRE = day;
+      h.read().nightShifts.JRE = next;
+      h.autosave.changed({ periodOnly: true });
+    });
+  const blank = (draft) =>
+    draft.periodKind === 'nightShift'
+      ? createNightShiftDraft('JRE', draft.startDate)
+      : createWorkingHoursDraft('JRE', draft.startDate);
+  await assert.rejects(move());
+  h.read().drafts.JRE.rows[0].end[0] = '111';
+  h.autosave.changed();
+  h.gates.failWrites = true;
+  assert.equal(await move(), true);
+  h.gates.failWrites = nightFails = false;
+  assert.equal(await h.autosave.flushAll(), true);
+  assert.equal(h.read().workingHours.JRE.rows[0].start[0], '777');
+  assert.equal(h.cloud().workingHours.JRE.rows[0].start[0], '777');
+  assert.equal(h.cloud().drafts.JRE.rows[0].end[0], '111');
+});
+
+test('a waiting reading joins the period that another device opened in the same slot', async (t) => {
+  const { autosave, gates, read, setDraft, cloud, advanceVersion } = await harness(t);
+  const day = (first, second) => {
+    const draft = createDraft('JRE', '2026-10-05', '2026-10-06');
+    draft.rows[0].start[0] = first;
+    draft.rows[1].start[0] = second;
+    return draft;
+  };
+  const home = structuredClone(read().drafts.JRE);
+  const move = (target) =>
+    autosave.navigate([target], ([draft]) => {
+      setDraft(draft);
+      autosave.changed({ periodOnly: true });
+    });
+  await move(day('', ''));
+  gates.failWrites = true;
+  read().drafts.JRE.rows[0].start[0] = '113';
+  autosave.changed();
+  await move(structuredClone(home));
+  // The other device shows the same day and has typed another meter.
+  cloud().drafts.JRE = day('', '112');
+  advanceVersion(9);
+  gates.periodDocument = (key) =>
+    key.includes('2026-10-05')
+      ? { key, draft: day('', '112'), version: 2 }
+      : { key, draft: structuredClone(home), version: 1 };
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(autosave.conflicted(), false);
+  assert.equal(cloud().drafts.JRE.startDate, '2026-10-05');
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '113');
+  assert.equal(cloud().drafts.JRE.rows[1].start[0], '112');
+});
+
+test('a second date change does not undo what was read for a waiting period', async (t) => {
+  const { autosave, gates, read, setDraft, writes } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '777';
+  let readable = false;
+  gates.periodDocument = (key) => {
+    if (!readable) throw Error('OFFLINE');
+    return key.includes('2026-10-05')
+      ? { key, draft: structuredClone(stored), version: 4 }
+      : { key, draft: null, version: 0 };
+  };
+  const move = (start, end) =>
+    autosave.navigate([createDraft('JRE', start, end)], ([draft]) => {
+      setDraft(draft);
+      autosave.changed({ periodOnly: true });
+    });
+  gates.failWrites = true;
+  read().drafts.JRE.rows[0].end[0] = '111';
+  autosave.changed();
+  await move('2026-10-05', '2026-10-06');
+  read().drafts.JRE.rows[1].start[0] = '5';
+  autosave.changed();
+  await move('2026-10-07', '2026-10-08');
+  // The account can be read again, but the write still fails.
+  readable = true;
+  await move('2026-10-09', '2026-10-10');
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  const sent = writes.at(-1).periods.find((draft) => draft.startDate === '2026-10-05');
+  assert.equal(sent.rows[1].start[0], '5');
+  assert.equal(sent.rows[0].start[0], '777');
+});
+
+test('a date change does not blank the period that a merge opened while it waited', async (t) => {
+  const { autosave, gates, read, setDraft, cloud, advanceVersion } = await harness(t);
+  const theirs = createDraft('JRE', '2026-10-05', '2026-10-06');
+  theirs.rows[0].start[0] = '10008';
+  gates.periodDocument = (key) =>
+    key.includes('2026-10-05')
+      ? { key, draft: structuredClone(theirs), version: 3 }
+      : { key, draft: null, version: 0 };
+  read().drafts.UNILAND = createDraft('UNILAND', '2026-10-03', '2026-10-04');
+  read().drafts.UNILAND.rows[0].start[0] = '4';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  cloud().drafts.JRE = structuredClone(theirs);
+  advanceVersion(9);
+  read().drafts.UNILAND.rows[0].start[0] = '5';
+  autosave.changed();
+  // The merge succeeds and the write after it fails.
+  gates.onApply = () => (gates.failWrites = true);
+  await autosave.navigate([createDraft('JRE', '2026-10-05', '2026-10-06')], ([draft]) => {
+    setDraft(draft);
+    autosave.changed({ periodOnly: true });
+  });
+  assert.equal(gates.failWrites, true);
+  gates.onApply = null;
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '10008');
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '10008');
+  assert.equal(cloud().drafts.UNILAND.rows[0].start[0], '5');
+});
+
+test('a date change does not replace undated readings that a merge brought while it waited', async (t) => {
+  const { autosave, read, setDraft, cloud, advanceVersion } = await harness(t);
+  setDraft(createDraft('JRE'));
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  cloud().drafts.JRE.rows[0].start[0] = '10007';
+  advanceVersion(9);
+  setDraft(createDraft('JRE', '2026-10-05', ''));
+  autosave.changed({ periodOnly: true });
+  const done = await autosave.navigate(
+    [createDraft('JRE', '2026-10-05', '2026-10-06')],
+    ([draft]) => {
+      setDraft(draft);
+      autosave.changed({ periodOnly: true });
+    },
+  );
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '10007');
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '10007');
+  assert.equal(done, false);
+});
