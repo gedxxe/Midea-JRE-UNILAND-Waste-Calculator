@@ -486,17 +486,21 @@ export function parseRawReading(text, draft, side = 'end', prepare, { config, lo
         seen.add(i);
         const raw = line.slice(UTILITIES[next.plantKey][i][0].length + 2).split(' ')[0];
         if (raw !== '____') next.utilities[i].value = value(raw, UTILITIES[next.plantKey][i][0]);
+        // A blank total of a period that now has cumulative readings says nothing.
+        else if ((i === 4 && next.water) || (i === 5 && next.airCompressor)) continue;
         canonicalLines.push(
           raw === '____' ? line.replace('____', next.utilities[i].value || '____') : line,
         );
       }
-      manualReplacement = [
-        section,
-        'Manual period totals for ' +
-          period +
-          '\nEntered values, not cumulative meter readings.\n' +
-          canonicalLines.join('\n'),
-      ];
+      manualReplacement = canonicalLines.length
+        ? [
+            section,
+            'Manual period totals for ' +
+              period +
+              '\nEntered values, not cumulative meter readings.\n' +
+              canonicalLines.join('\n'),
+          ]
+        : ['\n\n' + section, ''];
     }
     const hasNotes = parts[0]?.startsWith('Notes:\n');
     if (hasNotes) {
