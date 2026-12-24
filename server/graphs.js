@@ -1,6 +1,7 @@
 import { endpoint, allowMethods, appOrigin, send, fail } from './http.js';
 import { getPool } from './db.js';
 import { requireUser, limit } from './auth.js';
+import { setImmediate } from 'node:timers/promises';
 import { dayDiff, shiftDate } from '../numbers.js';
 import { graphRecords, graphValues, graphHasValues } from '../graph-data.js';
 import { restorePeriodDraft } from '../storage.js';
@@ -17,11 +18,26 @@ import { gasCalibration, gasMassText } from '../gas.js';
 import { reportSnapshot } from './report-data.js';
 import { catalogLookup, loadMeterConfigCatalog, resolveDraftConfig } from './meter-config-store.js';
 
+// A year of periods needs about a second of processor time. The handler takes the steps of the
+// projection in slices, so that device uploads and autosaves are answered in between.
+const SLICE_MS = 5;
+async function inSlices(steps) {
+  let began = performance.now();
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+    if (performance.now() - began < SLICE_MS) continue;
+    await setImmediate();
+    began = performance.now();
+  }
+}
+
 // Read-only daily projection of working observations. Never rewrite saved documents/output.
-function recordedDailyRows(rows, plant, start, endDate, catalog) {
+function* recordedDailyRows(rows, plant, start, endDate, catalog) {
   const points = new Map(),
     sources = [];
   for (const row of rows) {
+    yield;
     if (!row.autosaved || !row.snapshot?.draft || row.snapshot.meterConfigVersion) continue;
     try {
       const draft = restorePeriodDraft(row.snapshot.draft);
@@ -51,6 +67,7 @@ function recordedDailyRows(rows, plant, start, endDate, catalog) {
   const eligible = new Set(sources.map(({ row }) => row.id));
   const conflicts = new Set();
   for (const [date, entries] of points) {
+    yield;
     const drafts = [...new Set(entries.map((entry) => entry.draft))];
     if (
       electricityConflicts(drafts, date).length ||
@@ -65,12 +82,14 @@ function recordedDailyRows(rows, plant, start, endDate, catalog) {
     return calculated.get(row);
   };
   const hasValues = (row) => graphHasValues({ values: valuesFor(row) });
-  const daily = new Map(
-    rows
-      .filter((row) => dayDiff(row.start_date, row.end_date) === 1 && hasValues(row))
-      .map((row) => [row.start_date, row]),
-  );
+  const daily = new Map();
+  for (const row of rows) {
+    yield;
+    if (dayDiff(row.start_date, row.end_date) === 1 && hasValues(row))
+      daily.set(row.start_date, row);
+  }
   for (const date of [...points.keys()].sort()) {
+    yield;
     const end = shiftDate(date, 1);
     if (
       !points.has(end) ||
@@ -155,8 +174,15 @@ function needsGasProjection(row, plant) {
   const values = graphValues(row.snapshot, plant, { stockIncreases: true });
   return gasMetrics(plant).some((key) => !Number.isFinite(values[key]) || values[key] < 0);
 }
-export function workingDailyRows(rows, plant, start, endDate, gasRows = [], catalog) {
-  const daily = recordedDailyRows(rows, plant, start, endDate, catalog);
+export function workingDailyRows(...input) {
+  const steps = projectDailyRows(...input);
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
+}
+function* projectDailyRows(rows, plant, start, endDate, gasRows = [], catalog) {
+  const daily = yield* recordedDailyRows(rows, plant, start, endDate, catalog);
   if (!gasRows.length) return daily;
   const sources = gasRows.flatMap((row) => {
     if (!row.autosaved || row.snapshot?.periodValid === false || !row.snapshot?.draft) return [];
@@ -281,7 +307,9 @@ export function graphsHandler(database = getPool, env = process.env) {
       (project || configuredRows) && env.METER_CONFIG_ENABLED === 'true'
         ? await loadMeterConfigCatalog(db, env)
         : null;
-    const working = project ? workingDailyRows(rows, plant, start, end, gasRows, catalog) : rows;
+    const working = project
+      ? await inSlices(projectDailyRows(rows, plant, start, end, gasRows, catalog))
+      : rows;
     send(res, 200, {
       plant,
       start,
