@@ -34,7 +34,7 @@ Tools: Node 22, `gh`, Orca, and PlatformIO for firmware. No custom MCP server, p
 | `npm run test:e2e`         | 50 min      | No failed test; one worker, as tests share a clipboard  |
 
 - Before the first browser test: `npx playwright install chromium`. While you work, run only the tests that concern you: `npm run test:e2e -- -g "<words of the test title>"`.
-- `npm run verify` runs `security:check` (private paths and known credential patterns; not a complete detector), `check` (syntax, version labels, texts in three languages, public file list and size), `format:check`, `test` and `build`.
+- `npm run verify` runs `security:check` (private paths and known credential patterns; not a complete detector), `check` (syntax, version labels, texts in three languages, public file list and size), `figures:check` (the figures match their script; needs Python 3), `format:check`, `test` and `build`.
 - Format the files you changed with `npx prettier --write <files>`. Markdown is checked too.
 
 ## Release
