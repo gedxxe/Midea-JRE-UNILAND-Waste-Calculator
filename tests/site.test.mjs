@@ -679,3 +679,8 @@ test('digit carry travels through 9 to 0 without a long reverse spin', () => {
   assert.equal(stepBetween(0, 9, 'down'), -1);
   assert.equal(stepBetween(9, 0, 'shortest'), 1);
 });
+test('idle connections stay open longer than in the proxy in front of the server', () => {
+  // Caddy keeps them for 2 minutes. If the server closes first, a save can meet the closing
+  // connection and the proxy answers 502.
+  assert.ok(createLocalServer().keepAliveTimeout > 120000);
+});

@@ -75,7 +75,7 @@ export function createLocalServer({
   dist = resolve(root, 'dist'),
 } = {}) {
   const build = built && loadBuild(dist, complete);
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     try {
       for (const { key, value } of config.headers[0].headers) res.setHeader(key, value);
       res.setHeader('Cache-Control', 'no-store');
@@ -135,6 +135,10 @@ export function createLocalServer({
       else send(res, 500, { error: 'INTERNAL_SERVER_ERROR' });
     }
   });
+  // Longer than the 2 minutes for which Caddy keeps an idle connection. With the 5 s of Node a
+  // save could arrive just when the server closes the connection, and the proxy answers 502.
+  server.keepAliveTimeout = 130000;
+  return server;
 }
 // A stop finishes the open requests, so that a save gets its answer. Windows sends these
 // signals for Ctrl+C, Ctrl+Break and a closed console; a killed process gets none.
