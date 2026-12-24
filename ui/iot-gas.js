@@ -189,7 +189,7 @@ function flowGauge(scale) {
         scale.set(
           nextGaugeScale(
             scale.get(),
-            { value: number, at: Date.parse(sample.captured_at) },
+            { value: number, at: Date.parse(sample.received_at ?? sample.captured_at) },
             { gapMs },
           ),
         );
