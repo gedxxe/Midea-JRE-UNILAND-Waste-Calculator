@@ -87,7 +87,8 @@ export function authHandler(database = getPool, env = process.env) {
       if (body.password === body.currentPassword) fail(400, 'PASSWORD_UNCHANGED');
       const encoded = await hashPassword(body.password);
       const result = await transaction(db, async (client) => {
-        await lockUser(client, user);
+        // Exclusive: two changes at once must not wait for each other's shared lock.
+        await lockUser(client, user, { exclusive: true });
         const updated = (
           await client.query(
             'UPDATE meter_app.users SET password_hash=$2, must_change_password=false, auth_version=auth_version+1, updated_at=now() WHERE id=$1 RETURNING *',

@@ -1991,6 +1991,25 @@ test('a database connection that ends inside a transaction fails that request on
   assert.equal((await runtime.query('SELECT 1 AS value')).rows[0].value, 1);
 });
 
+test('two password changes at once give one winner and no server error', async () => {
+  for (let round = 0; round < 3; round++) {
+    const actor = await autosaveActor();
+    const results = await Promise.all(
+      ['first', 'second'].map((word) =>
+        call('/api/auth', {
+          actor,
+          body: {
+            action: 'changePassword',
+            currentPassword: password,
+            password: 'Synthetic replacement phrase ' + word,
+          },
+        }),
+      ),
+    );
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 401]);
+  }
+});
+
 test('login throttling persists across handler instances and canonical username variations', async () => {
   const probe = await seed();
   const key = rateKey('login:user:' + probe.name, env);
