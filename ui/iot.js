@@ -79,7 +79,7 @@ export function createIotReading({ request, opened, getUser }) {
       freshness,
       interval,
     } of presenceBadges) {
-      const status = iotPresence(device, now);
+      const status = iotPresence(device, checked ? now : NaN);
       badge.dataset.state = status;
       badge.textContent = t(
         {
@@ -124,14 +124,12 @@ export function createIotReading({ request, opened, getUser }) {
       }
     }
   }
-  function watchPresence(serverTime) {
-    setClock(serverTime);
-    const tick = () => {
-      paintPresence(clockNow());
-      if (dialog.open && !document.hidden && presenceBadges.length)
-        presenceTimer = setTimeout(tick, 5000);
-    };
-    tick();
+  // Samples keep ageing on the last server time while the server cannot be reached.
+  function watchPresence() {
+    clearTimeout(presenceTimer);
+    paintPresence(clockNow());
+    if (dialog.open && !document.hidden && presenceBadges.length)
+      presenceTimer = setTimeout(watchPresence, 5000);
   }
   const currentText = (readings) =>
     IOT_CURRENT_FIELDS.filter((key) => readings[key] !== undefined)
@@ -233,6 +231,7 @@ export function createIotReading({ request, opened, getUser }) {
       const wasPending = presenceBadges.some(({ device }) => device.refresh_pending);
       let completed = false;
       if (!data.enabled) throw Error('IOT_NOT_CONFIGURED');
+      const recovered = !checked;
       checked = true;
       manualEnabled = !!data.connection?.manual_refresh_enabled;
       for (const { device } of presenceBadges) {
@@ -243,11 +242,11 @@ export function createIotReading({ request, opened, getUser }) {
           Object.assign(device, latest);
         } else device.active = false;
       }
-      clearTimeout(presenceTimer);
-      watchPresence(data.server_time);
+      setClock(data.server_time);
+      watchPresence();
       paintButtons();
-      if (completed) {
-        readNotice = '';
+      if (completed || recovered) {
+        if (completed) readNotice = '';
         void refresh();
       } else if (wasPending && !hasPending) {
         readNotice = 'iotReadExpired';
@@ -256,8 +255,7 @@ export function createIotReading({ request, opened, getUser }) {
     } catch {
       if (epoch === identity && statusController === active && dialog.open) {
         checked = false;
-        clearTimeout(presenceTimer);
-        paintPresence(NaN);
+        watchPresence();
         paintButtons();
         $('iot-status').textContent = t('iotLoadFailed');
       }
@@ -799,7 +797,8 @@ export function createIotReading({ request, opened, getUser }) {
           wrap.setAttribute('aria-label', t('iotRecent'));
           host.append(wrap);
         }
-        watchPresence(data.server_time);
+        setClock(data.server_time);
+        watchPresence();
         paintButtons();
         if (focusKey) {
           const target = host.querySelector(
@@ -812,9 +811,9 @@ export function createIotReading({ request, opened, getUser }) {
     } catch (error) {
       if (epoch === identity && (error.name !== 'AbortError' || timedOut)) {
         checked = false;
-        paintPresence(NaN);
+        watchPresence();
         paintButtons();
-        stopPresence();
+        gasView.mounted();
         $('iot-status').textContent = t('iotLoadFailed');
       }
     } finally {

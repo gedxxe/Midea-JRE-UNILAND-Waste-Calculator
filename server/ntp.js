@@ -92,8 +92,10 @@ export function queryNtp(host, { timeoutMs = 1600, port = 123 } = {}) {
         finish(error);
       }
     });
-    socket.connect(port, host, () => {
+    socket.connect(port, host, (error) => {
       if (done) return;
+      // A failed name lookup arrives here, not as an 'error' event.
+      if (error) return finish(error);
       writeTimestamp(request, 40, Date.now());
       randomBytes(2).copy(request, 46);
       sentAt = performance.now();
