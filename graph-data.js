@@ -1,10 +1,11 @@
 import { validDate, dayDiff, shiftDate, round } from './numbers.js';
 import { canonicalGraphRecord, graphMetrics } from './graph-schema.js';
-import { UTILITIES } from './schema.js';
+import { UTILITIES, PLANT_SCHEMAS, beforeMeterReporting } from './schema.js';
 import { meterConfigView } from './meter-config.js';
 import { workMinutes, isWorkingHours } from './reading-period.js';
 
-export const graphHasValues = (record) => Object.values(record.values || {}).some(Number.isFinite);
+export const graphHasValues = (record) =>
+  !record.noValues && Object.values(record.values || {}).some(Number.isFinite);
 
 // Compare only periods containing plottable values; empty copies cannot obscure a point.
 export function relatedGraphPeriods(record, records) {
@@ -168,6 +169,12 @@ export function graphRecords(rows, plant, history = [], { lookup, config } = {})
       .filter((metric) => metric.unit === 'kg' && values[metric.key] < 0)
       .map((metric) => metric.key);
     for (const key of stockIncrease) values[key] = Math.abs(values[key]);
+    // The automatic zero before a reporting date is no value of the period.
+    const noValues = !Object.keys(values).some(
+      (key) =>
+        Number.isFinite(values[key]) &&
+        !beforeMeterReporting(PLANT_SCHEMAS[plant].rows[key.slice(1)], row.start_date),
+    );
     return canonicalGraphRecord(plant, catalog, {
       id: row.id,
       ...(version ? { meterConfigVersion: version } : {}),
@@ -195,13 +202,18 @@ export function graphRecords(rows, plant, history = [], { lookup, config } = {})
           }
         : {}),
       values,
+      ...(noValues ? { noValues } : {}),
       ...(row.autosaved ? { autosaved: true, complete: row.snapshot?.complete === true } : {}),
       source: 'report',
     });
   });
   for (const row of history) {
     const superseded = records.some(
-      (r) => r.source === 'report' && r.startDate < row.end_date && row.start_date < r.endDate,
+      (r) =>
+        r.source === 'report' &&
+        graphHasValues(r) &&
+        r.startDate < row.end_date &&
+        row.start_date < r.endDate,
     );
     records.push(
       canonicalGraphRecord(plant, catalog, {

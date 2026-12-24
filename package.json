@@ -27,8 +27,8 @@
     "security:build": "node scripts/security-check.mjs --build"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
-    "prettier": "3.10.2"
+    "@playwright/test": "1.66.1",
+    "prettier": "3.10.3"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",

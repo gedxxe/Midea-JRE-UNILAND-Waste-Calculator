@@ -332,16 +332,14 @@ export function calculateDraft(draft, config) {
         return;
       }
       // Only the two JRE exceptions may use an operator-confirmed inactive state.
-      if (
-        row.allowInactive &&
-        input.inactive &&
+      const unavailable =
         (start === '-' || end === '-') &&
-        [start, end].every((v) => v === '-' || decimalText(v) !== null)
-      ) {
+        [start, end].every((v) => v === '-' || decimalText(v) !== null);
+      if (row.allowInactive && input.inactive && unavailable) {
         meter.energy = 0;
         return;
       }
-      if (start === '-' || end === '-') {
+      if (unavailable) {
         missing = true;
         issue(issues, 'UNAVAILABLE', `${label}: data unavailable (${start} to ${end}).`, ri, mi);
         return;
@@ -514,10 +512,10 @@ export function calculateDraft(draft, config) {
             }[airCompressorResult.error],
           null,
           null,
-          'ERROR',
+          value === '-' ? 'WARNING' : 'ERROR',
           { kind: 'airCompressor' },
         );
-      if (value === '-')
+      else if (value === '-')
         issue(
           issues,
           'AIR_FLOW_UNAVAILABLE',

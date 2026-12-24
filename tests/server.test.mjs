@@ -13,6 +13,7 @@ import {
 import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';
+import { createDraft } from '../engine.js';
 import { createPool, transaction } from '../server/db.js';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
@@ -608,4 +609,41 @@ test('a failed admin command leaves no empty credentials file that blocks the ne
   });
   assert.equal(status, 1);
   assert.deepEqual(files, []);
+});
+test('a stored period without any value hides neither imported history nor another period', () => {
+  // Before 25 October the report of an incomplete period still has Warehouse Lighting: 0.
+  const draft = createDraft('JRE', '2026-09-02', '2026-09-05');
+  draft.rows[1].start[0] = '5';
+  const filled = exampleDraft('JRE');
+  Object.assign(filled, { startDate: '2026-09-04', endDate: '2026-09-05' });
+  const stored = (id, input) => ({
+    id,
+    revision: 1,
+    start_date: input.startDate,
+    end_date: input.endDate,
+    autosaved: true,
+    snapshot: reportSnapshot(input, { allowPartial: true }),
+  });
+  const records = graphRecords([stored('r', draft), stored('day', filled)], 'JRE', [
+    {
+      id: 'h',
+      start_date: '2026-09-02',
+      end_date: '2026-09-03',
+      metric_values: { w0: 12 },
+      source_name: 'synthetic.xlsx',
+      source_sheet: 'JRE',
+      source_range: 'C4:T4',
+    },
+  ]);
+  assert.equal(records.find((r) => r.id === 'r').noValues, true);
+  assert.equal(records.find((r) => r.id === 'h').superseded, false);
+  assert.deepEqual(
+    graphSegments(records, 'w0')
+      .flat()
+      .map((r) => [r.id, r.value]),
+    [
+      ['h', 12],
+      ['day', 145],
+    ],
+  );
 });
