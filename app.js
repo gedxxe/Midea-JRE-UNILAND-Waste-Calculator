@@ -513,8 +513,28 @@ function meterConfigPending() {
 function renderMeterConfigStatus() {
   const loading = meterConfigPending();
   document.body.classList.toggle('meter-config-loading', loading);
-  meterConfigStatus.hidden = !loading;
-  if (loading) meterConfigStatus.textContent = t('meterConfigCatalogLoading');
+  const names = loading ? [] : archivedReadings();
+  meterConfigStatus.hidden = !loading && !names.length;
+  meterConfigStatus.classList.toggle('meter-config-status', loading);
+  meterConfigStatus.textContent = loading
+    ? t('meterConfigCatalogLoading')
+    : t('meterConfigArchived', { names: names.join(', ') });
+}
+// Equipment whose archived meters still hold readings of this period.
+function archivedReadings() {
+  const draft = current();
+  return meterConfigOf(draft)
+    .document.rows.filter((row, ri) =>
+      row.meters.some(
+        (meter, mi) =>
+          (row.archived || meter.archived) &&
+          ['start', 'end'].some((side) => {
+            const value = draft.rows[ri][side][mi].trim();
+            return value && !(value === '0' && row.rules.reportFrom);
+          }),
+      ),
+    )
+    .map((row) => row.name);
 }
 function pendingMeterConfig() {
   if (!versionAware() || !meterConfig.isReady()) return null;
