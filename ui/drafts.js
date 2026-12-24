@@ -1194,13 +1194,14 @@ export function createDraftAutosave({
       if (navigationEpoch !== epoch || !user) return false;
       if (!flushed) {
         if (conflict) return false;
-        const shown = workspaceDrafts(read()).map(periodKey);
+        // A merge during the save can have opened the same period on the page.
+        const known = [...workspaceDrafts(read()), ...periods];
         install(
           targets.map((target) => {
             const key = periodKey(target);
-            const waiting = periods.find((draft) => periodKey(draft) === key);
+            const waiting = key && known.find((draft) => periodKey(draft) === key);
             // A copy that was read but never shown is no baseline: its readings would look cleared.
-            if (!waiting && !shown.includes(key)) {
+            if (!waiting) {
               bases.delete(key);
               periodVersions.delete(key);
             }

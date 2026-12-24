@@ -1030,3 +1030,34 @@ test('a second date change does not undo what was read for a waiting period', as
   assert.equal(sent.rows[1].start[0], '5');
   assert.equal(sent.rows[0].start[0], '777');
 });
+
+test('a date change does not blank the period that a merge opened while it waited', async (t) => {
+  const { autosave, gates, read, setDraft, cloud, advanceVersion } = await harness(t);
+  const theirs = createDraft('JRE', '2026-10-05', '2026-10-06');
+  theirs.rows[0].start[0] = '10008';
+  gates.periodDocument = (key) =>
+    key.includes('2026-10-05')
+      ? { key, draft: structuredClone(theirs), version: 3 }
+      : { key, draft: null, version: 0 };
+  read().drafts.UNILAND = createDraft('UNILAND', '2026-10-03', '2026-10-04');
+  read().drafts.UNILAND.rows[0].start[0] = '4';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  cloud().drafts.JRE = structuredClone(theirs);
+  advanceVersion(9);
+  read().drafts.UNILAND.rows[0].start[0] = '5';
+  autosave.changed();
+  // The merge succeeds and the write after it fails.
+  gates.onApply = () => (gates.failWrites = true);
+  await autosave.navigate([createDraft('JRE', '2026-10-05', '2026-10-06')], ([draft]) => {
+    setDraft(draft);
+    autosave.changed({ periodOnly: true });
+  });
+  assert.equal(gates.failWrites, true);
+  gates.onApply = null;
+  gates.failWrites = false;
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '10008');
+  assert.equal(cloud().drafts.JRE.rows[0].start[0], '10008');
+  assert.equal(cloud().drafts.UNILAND.rows[0].start[0], '5');
+});
