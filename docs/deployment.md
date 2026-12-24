@@ -38,7 +38,7 @@ Off by default. Each needs its migration, grants and, in production, the approva
 
 ## Set up the database
 
-Check twice which database the variables name. For an existing one, make an [encrypted backup](#back-up-and-restore) first. Every production migration needs its own approval of the owner.
+Check twice which database the variables name. A command that finds only `DATABASE_URL` in the shell uses that one and ignores `DATABASE_MIGRATION_URL` of `.env.local`. For an existing one, make an [encrypted backup](#back-up-and-restore) first. Every production migration needs its own approval of the owner.
 
 1. `npm ci`
 2. Set `DATABASE_MIGRATION_URL` and run `npm run db:migrate -- --apply`. Expected: a JSON line with the applied files; a second run applies nothing. The command stops when an applied file was changed. Migrations are never part of a build or a start.
@@ -56,7 +56,7 @@ npm start
 ```
 
 - Put a proxy with HTTPS (Caddy, nginx, IIS) before the Node port and keep that port private. The proxy passes host and scheme and adds the client address as the last entry of `X-Forwarded-For`.
-- The server reads `dist` once at the start. A build changes nothing for open pages until the restart, and a browser never mixes files of two versions. For an update, build first, apply the migrations, then restart.
+- The server reads `dist` once at the start. A build changes nothing for open pages until the restart, and a browser never mixes files of two versions. For an update, build first, apply the migrations, then restart. When `package-lock.json` changed on Windows, stop the server before `npm ci`: a running server locks a file of `node_modules`, `npm ci` then fails half way, and the next start fails until it has run again.
 - A stop with Ctrl+C, Ctrl+Break or `SIGTERM` finishes the open requests, for 10 seconds at most. A service manager on Windows must send a console event and wait that long; a killed process stops at once.
 - On a serverless platform, publish `dist`, run `api/` and copy the rewrites and headers of [vercel.json](../vercel.json).
 - The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.

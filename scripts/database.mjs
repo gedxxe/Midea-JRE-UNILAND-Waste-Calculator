@@ -4,11 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { createPool, transaction } from '../server/db.js';
 import { hashPassword, username, secretToken } from '../server/auth.js';
 import { migrate } from './migrations.mjs';
+const { DATABASE_URL, DATABASE_MIGRATION_URL } = process.env;
 try {
   loadEnvFile('.env.local');
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
+// A database named in the shell is the target, not the maintenance connection of the file.
+if (DATABASE_URL && !DATABASE_MIGRATION_URL) delete process.env.DATABASE_MIGRATION_URL;
 const action = process.argv[2];
 let db;
 try {

@@ -68,6 +68,8 @@ export function authHandler(database = getPool, env = process.env) {
       const user = rows[0];
       const valid = await verifyPassword(user?.active ? user.password_hash : dummy, body.password);
       if (!valid || !user?.active) fail(401, 'INVALID_CREDENTIALS');
+      // When the answer to COMMIT is lost, the browser gets 503 and its old session has ended too.
+      // Signing in again works.
       const replaced = readToken(req, origin);
       const token = await transaction(db, async (client) => {
         await lockUser(client, user);

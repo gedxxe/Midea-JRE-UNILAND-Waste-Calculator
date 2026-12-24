@@ -27,7 +27,7 @@ if (
   throw new Error('APP_ORIGIN is required when HOST is not loopback.');
 
 const { createLocalServer, stopOnSignal } = await import('./local-server.mjs');
-const server = createLocalServer({ built });
+const server = createLocalServer({ built, complete: start });
 if (start) stopOnSignal(server);
 server.listen(port, host, () => {
   const address = host.includes(':') ? '[' + host + ']' : host;

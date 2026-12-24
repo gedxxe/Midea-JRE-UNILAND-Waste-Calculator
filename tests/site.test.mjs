@@ -7,6 +7,7 @@ import { RUNTIME_FILES } from '../scripts/assets.mjs';
 import { createLocalServer, stopOnSignal } from '../scripts/local-server.mjs';
 import { EventEmitter, once } from 'node:events';
 import { Agent, get } from 'node:http';
+import { connect } from 'node:net';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -170,6 +171,73 @@ test('a stop finishes the open request, takes no new one and has a limit', async
     if (!hangs) assert.equal(await answer, 'saved');
     assert.ok(performance.now() - start < 1500);
     options.agent.destroy();
+    server.closeAllConnections();
+  }
+});
+
+test('the same stop signal twice at once does not cut the open request, a later one does', async () => {
+  for (const [wait, code, text] of [
+    [5, 0, 'saved'],
+    [1100, 1, 'cut'],
+  ]) {
+    const signals = new EventEmitter();
+    let finish;
+    const arrived = new Promise((resolve) => (finish = resolve));
+    const server = createLocalServer({
+      handlers: new Map([
+        ['/api/slow', (_req, res) => (finish(), setTimeout(() => res.end('saved'), 1600))],
+      ]),
+    });
+    const stopped = new Promise((resolve) =>
+      stopOnSignal(server, {
+        signals,
+        exit: (value) => {
+          server.closeAllConnections();
+          resolve(value);
+        },
+      }),
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const answer = fetch('http://127.0.0.1:' + server.address().port + '/api/slow').then(
+      (res) => res.text(),
+      () => 'cut',
+    );
+    await arrived;
+    signals.emit('SIGINT');
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    signals.emit('SIGINT');
+    assert.deepEqual([await stopped, await answer], [code, text]);
+  }
+});
+
+test('a start with half a build stops with a message instead of serving it', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'meter-dist-'));
+  try {
+    await writeFile(join(dist, 'index.html'), 'page');
+    assert.throws(
+      () => createLocalServer({ built: true, complete: true, dist }),
+      /The build is incomplete: .+ is missing\. Run npm run build, then start again\./,
+    );
+  } finally {
+    await rm(dist, { recursive: true });
+  }
+});
+
+test('a connection without a request does not delay the stop', async () => {
+  const signals = new EventEmitter();
+  const server = createLocalServer();
+  const stopped = new Promise((exit) => stopOnSignal(server, { signals, exit, limit: 1500 }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const socket = connect(server.address().port, '127.0.0.1');
+  socket.on('error', () => {});
+  await once(server, 'connection');
+  signals.emit('SIGTERM');
+  try {
+    assert.equal(await stopped, 0);
+  } finally {
+    socket.destroy();
     server.closeAllConnections();
   }
 });

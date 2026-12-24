@@ -575,9 +575,10 @@ test('WIB calendar crosses midnight independently of device timezone', () => {
   assert.equal(wibDate(Date.parse('2026-09-16T17:00:00Z')), '2026-09-17');
 });
 // Runs a maintenance script in an empty folder, without the environment of this computer.
-async function runScript(name, args, env) {
+async function runScript(name, args, env, files = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'meter-script-'));
   try {
+    for (const [file, text] of Object.entries(files)) await writeFile(join(cwd, file), text);
     const { status, stdout, stderr } = spawnSync(
       process.execPath,
       [join(import.meta.dirname, '../scripts', name), ...args],
@@ -646,4 +647,20 @@ test('a stored period without any value hides neither imported history nor anoth
       ['day', 145],
     ],
   );
+});
+test('a maintenance command uses the database of the shell, not another one from .env.local', async () => {
+  // Nothing listens on both ports. The trace shows which one the command tried.
+  const contacted = async (env) => {
+    const { output } = await runScript('database.mjs', ['cleanup'], env, {
+      '.env.local': 'DATABASE_MIGRATION_URL="postgresql://user@127.0.0.1:1/file"\n',
+      'trace.cjs': `const net = require('node:net'); const connect = net.Socket.prototype.connect;
+        net.Socket.prototype.connect = function (...a) { console.log('port ' + a[0]); return connect.apply(this, a); };`,
+    });
+    return output.match(/port \d+/)?.[0];
+  };
+  const trace = { NODE_OPTIONS: '--require ./trace.cjs' };
+  const shell = 'postgresql://user@127.0.0.1:2/shell';
+  assert.equal(await contacted(trace), 'port 1');
+  assert.equal(await contacted({ ...trace, DATABASE_URL: shell }), 'port 2');
+  assert.equal(await contacted({ ...trace, DATABASE_MIGRATION_URL: shell }), 'port 2');
 });
