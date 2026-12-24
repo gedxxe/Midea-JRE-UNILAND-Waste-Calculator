@@ -2024,6 +2024,36 @@ test('a new sign-in ends the session it replaces and leaves other devices signed
   await assertStatus(200, call('/api/reports', { actor: { ...user, cookie: again.cookie } }));
 });
 
+test('a sign-in removes expired sessions of all accounts and old limits in bounded steps', async () => {
+  const gone = await seed();
+  const key = (name) => 'old-limit-' + name + '-' + gone.id;
+  await db.query(
+    `INSERT INTO meter_app.sessions(token_hash,user_id,auth_version,expires_at)
+     SELECT $1::text||n,$2,1,now()-interval '1 second' FROM generate_series(1,150) n`,
+    [gone.id, gone.id],
+  );
+  await db.query(
+    `INSERT INTO meter_app.rate_limits(key_hash,window_start,hits)
+     VALUES($1,now()-interval '25 hours',9),($2,now()-interval '23 hours',9)`,
+    [key('a'), key('b')],
+  );
+  const left = async () =>
+    (await dbRow('SELECT count(*)::int AS n FROM meter_app.sessions WHERE user_id=$1', [gone.id]))
+      .n;
+  await login(await seed());
+  // Another test may leave a few expired sessions, which count for the 100 of one sign-in.
+  const rest = await left();
+  assert.ok(rest >= 50 && rest < 150, String(rest));
+  await login(await seed());
+  assert.equal(await left(), 0);
+  assert.deepEqual(
+    await dbRows('SELECT key_hash FROM meter_app.rate_limits WHERE key_hash=ANY($1)', [
+      [key('a'), key('b')],
+    ]),
+    [{ key_hash: key('b') }],
+  );
+});
+
 test('login throttling persists across handler instances and canonical username variations', async () => {
   const probe = await seed();
   const key = rateKey('login:user:' + probe.name, env);

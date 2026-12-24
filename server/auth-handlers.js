@@ -28,6 +28,7 @@ import {
   issueSession,
   clientAddress,
   limit,
+  removeExpired,
   audit,
 } from './auth.js';
 
@@ -61,6 +62,7 @@ export function authHandler(database = getPool, env = process.env) {
       if (typeof body.password !== 'string' || body.password.length > 512)
         fail(400, 'INVALID_INPUT');
       await limit(db, 'login:user:' + name, 10, env);
+      await removeExpired(db);
       const dummy = await dummyHash();
       const { rows } = await db.query('SELECT * FROM meter_app.users WHERE username = $1', [name]);
       const user = rows[0];

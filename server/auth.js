@@ -105,9 +105,6 @@ export async function lockUser(client, user, { exclusive = false } = {}) {
 }
 export async function issueSession(client, user) {
   const token = secretToken();
-  await client.query('DELETE FROM meter_app.sessions WHERE user_id = $1 AND expires_at <= now()', [
-    user.id,
-  ]);
   await client.query(
     `INSERT INTO meter_app.sessions(token_hash, user_id, auth_version, expires_at)
     VALUES ($1,$2,$3,now() + interval '8 hours')`,
@@ -147,6 +144,20 @@ export async function limit(database, key, maximum, env = process.env) {
     [rateKey(key, env)],
   );
   if (rows[0].hits > maximum) fail(429, 'RATE_LIMITED');
+}
+// Expired rows have no other owner: sign-ins create most of them, so each sign-in removes some.
+// It never waits for a locked row, and a failure here must not stop the sign-in.
+export async function removeExpired(database) {
+  for (const [table, key, expired] of [
+    ['sessions', 'token_hash', 'expires_at <= now()'],
+    ['rate_limits', 'key_hash', "window_start < now() - interval '1 day'"],
+  ])
+    await database
+      .query(
+        `DELETE FROM meter_app.${table} WHERE ${key} IN (SELECT ${key} FROM meter_app.${table}
+         WHERE ${expired} LIMIT 100 FOR UPDATE SKIP LOCKED)`,
+      )
+      .catch(() => {});
 }
 export async function audit(client, actorId, action, targetId) {
   await client.query(
