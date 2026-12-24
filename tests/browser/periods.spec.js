@@ -92,6 +92,45 @@ test('NTP defaults and mode switching retain undated partial work readings', asy
   expect(errors).toEqual([]);
 });
 
+test('a cleared shift time keeps the period and its readings until a new time is typed', async ({
+  page,
+}) => {
+  const { state, errors } = await setup(page);
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await page.locator('#work-date').fill('2026-09-16');
+  await cell(page).fill('500');
+  await cell(page, 0, 'end').fill('625');
+  for (const [mode, id, time] of [
+    ['workingHours', '#work-start-time', '08:00'],
+    ['workingHours', '#work-end-time', '17:00'],
+    ['nightShift', '#work-start-time', '17:00'],
+    ['nightShift', '#work-end-time', '08:00'],
+  ]) {
+    await page.locator('#reading-mode').selectOption(mode);
+    const reading = await cell(page).inputValue();
+    await page.locator(id).fill('');
+    await expect(cell(page)).toHaveValue(reading);
+    await page.locator(id).blur();
+    await expect(page.locator(id)).toHaveValue(time);
+  }
+  // Another field of the period, changed while the start is still empty.
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await page.locator('#work-start-time').fill('');
+  await page.locator('#work-end-time').fill('17:15');
+  await expect(page.locator('#work-start-time')).toHaveValue('08:00');
+  await expect(cell(page)).toHaveValue('500');
+  await page.locator('#undo-change').click();
+  await expect(cell(page, 0, 'end')).toHaveValue('625');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+  const { workingHours, nightShifts } = state.workspace;
+  expect([workingHours.JRE.startTime, workingHours.JRE.endTime]).toEqual(['08:00', '17:00']);
+  expect([nightShifts.JRE.startTime, nightShifts.JRE.endTime]).toEqual(['17:00', '08:00']);
+  expect(workingHours.JRE.rows[0]).toMatchObject({ start: ['500'], end: ['625'] });
+  expect(nightShifts.JRE.rows[0].start[0]).toBe('625');
+  expect(errors).toEqual([]);
+});
+
 test('work drafts reuse matching daily readings through plant/language switching, autosave and reload', async ({
   page,
 }, info) => {

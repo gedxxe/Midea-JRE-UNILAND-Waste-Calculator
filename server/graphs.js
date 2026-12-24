@@ -3,7 +3,7 @@ import { getPool } from './db.js';
 import { requireUser, limit } from './auth.js';
 import { setImmediate } from 'node:timers/promises';
 import { dayDiff, shiftDate } from '../numbers.js';
-import { graphRecords, graphValues, graphHasValues } from '../graph-data.js';
+import { graphRecords, graphValues, measuredKeys } from '../graph-data.js';
 import { restorePeriodDraft } from '../storage.js';
 import { createDraft } from '../engine.js';
 import { observationTime, periodKind } from '../reading-period.js';
@@ -81,7 +81,8 @@ function* recordedDailyRows(rows, plant, start, endDate, catalog) {
     if (!calculated.has(row)) calculated.set(row, graphValues(row.snapshot, plant));
     return calculated.get(row);
   };
-  const hasValues = (row) => graphHasValues({ values: valuesFor(row) });
+  const measured = (row) => measuredKeys(plant, valuesFor(row), row.start_date);
+  const hasValues = (row) => measured(row).length > 0;
   const daily = new Map();
   for (const row of rows) {
     yield;
@@ -123,7 +124,7 @@ function* recordedDailyRows(rows, plant, start, endDate, catalog) {
       entry.refills = [];
     });
     const snapshot = reportSnapshot(draft, { allowPartial: true });
-    if (!graphHasValues({ values: graphValues(snapshot, plant) })) continue;
+    if (!measuredKeys(plant, graphValues(snapshot, plant), date).length) continue;
     const row = {
       id: 'readings:' + plant + ':' + date,
       revision: 1,
@@ -139,10 +140,8 @@ function* recordedDailyRows(rows, plant, start, endDate, catalog) {
   }
   return result.map((row) => {
     if (!eligible.has(row.id) || dayDiff(row.start_date, row.end_date) < 2) return row;
-    const keys = Object.keys(valuesFor(row)).filter(
-      (key) =>
-        Number.isFinite(valuesFor(row)[key]) &&
-        (/^[rw]\d+$/.test(key) || key === 'u4' || (plant === 'JRE' && key === 'u5')),
+    const keys = measured(row).filter(
+      (key) => /^[rw]\d+$/.test(key) || key === 'u4' || (plant === 'JRE' && key === 'u5'),
     );
     if (!keys.length) return row;
     // Only a complete daily partition replaces a combined copy in the plotting view.

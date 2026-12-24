@@ -115,6 +115,10 @@ export function createWorkingHoursPicker({ current, switchMode, changePeriod, co
     $(id).addEventListener('change', () =>
       changePeriod($('work-date').value, $('work-start-time').value, $('work-end-time').value),
     );
+  for (const side of ['start', 'end']) {
+    const field = $(`work-${side}-time`);
+    field.addEventListener('blur', () => (field.value ||= current()[side + 'Time']));
+  }
   $('work-copy-morning').addEventListener('click', copyMorning);
   return {
     sync({ preserveDate = false } = {}) {
