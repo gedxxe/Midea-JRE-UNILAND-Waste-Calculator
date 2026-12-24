@@ -143,14 +143,23 @@ export function stopOnSignal(
   { signals = process, exit = process.exit, limit = 10000 } = {},
 ) {
   let since;
+  const sockets = new Set();
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  });
   const stop = () => {
     // The terminal and npm can both pass on the same Ctrl+C. Only a later signal ends at once.
     if (since !== undefined) return performance.now() - since > 1000 ? exit(1) : undefined;
     since = performance.now();
     setTimeout(() => exit(1), limit).unref();
     server.close(() => exit(0));
-    // A browser keeps its connection open after the answer.
-    setInterval(() => server.closeIdleConnections(), 100).unref();
+    // A browser keeps its connection open after the answer, or opens one before it needs it.
+    // Node does not count the second kind as idle.
+    setInterval(() => {
+      server.closeIdleConnections();
+      for (const socket of sockets) if (!socket.bytesRead) socket.destroy();
+    }, 100).unref();
   };
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) signals.on(name, stop);
 }

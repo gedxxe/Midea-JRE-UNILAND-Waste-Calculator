@@ -7,6 +7,7 @@ import { RUNTIME_FILES } from '../scripts/assets.mjs';
 import { createLocalServer, stopOnSignal } from '../scripts/local-server.mjs';
 import { EventEmitter, once } from 'node:events';
 import { Agent, get } from 'node:http';
+import { connect } from 'node:net';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -220,6 +221,24 @@ test('a start with half a build stops with a message instead of serving it', asy
     );
   } finally {
     await rm(dist, { recursive: true });
+  }
+});
+
+test('a connection without a request does not delay the stop', async () => {
+  const signals = new EventEmitter();
+  const server = createLocalServer();
+  const stopped = new Promise((exit) => stopOnSignal(server, { signals, exit, limit: 1500 }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const socket = connect(server.address().port, '127.0.0.1');
+  socket.on('error', () => {});
+  await once(server, 'connection');
+  signals.emit('SIGTERM');
+  try {
+    assert.equal(await stopped, 0);
+  } finally {
+    socket.destroy();
+    server.closeAllConnections();
   }
 });
 
