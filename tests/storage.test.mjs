@@ -660,3 +660,39 @@ test('the first dates of a draft keep its manual totals, notes and refills', () 
   assert.equal(other.utilities[0].value, '');
   assert.deepEqual(other.gas.entries[0].refills, []);
 });
+
+test('a merge never moves a reading to another shift time', () => {
+  const shift = (endTime, end = '', start = '') => {
+    const draft = createWorkingHoursDraft('JRE', '2026-11-20', '08:00', endTime);
+    draft.rows[0].start[0] = start;
+    draft.rows[0].end[0] = end;
+    return draft;
+  };
+  const merge = (stored, seed, edited) => mergePeriodEdits(stored, seed, edited);
+  // Another device moved the end of the shift; this page typed the reading of the old time.
+  assert.throws(
+    () => merge(shift('17:15'), shift('17:00'), shift('17:00', '160')),
+    /DRAFT_CONFLICT/,
+  );
+  // This page moved the time; another device typed the reading of the old time.
+  assert.throws(
+    () => merge(shift('17:00', '160'), shift('17:00'), shift('17:15')),
+    /DRAFT_CONFLICT/,
+  );
+  // The page did not know the stored time when it typed.
+  assert.throws(
+    () => merge(shift('17:00', '101'), shift('17:15'), shift('17:15', '102')),
+    /CONFLICT/,
+  );
+  const flow = shift('17:00');
+  flow.water = { start: '', end: '5' };
+  assert.throws(() => merge(shift('17:15'), shift('17:00'), flow), /DRAFT_CONFLICT/);
+  const gas = shift('17:00');
+  gas.gas.entries[1].end.reading = '5';
+  assert.throws(() => merge(shift('17:15'), shift('17:00'), gas), /DRAFT_CONFLICT/);
+  // The other side of the period and a reading that the time change removed still merge.
+  const other = merge(shift('17:15'), shift('17:00'), shift('17:00', '', '7'));
+  assert.deepEqual([other.endTime, other.rows[0].start[0]], ['17:15', '7']);
+  const moved = merge(shift('17:00', '160'), shift('17:00', '160'), shift('17:15'));
+  assert.deepEqual([moved.endTime, moved.rows[0].end[0]], ['17:15', '']);
+});

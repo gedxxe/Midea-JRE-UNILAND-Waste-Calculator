@@ -485,6 +485,24 @@ function alignVersions(copies, lookup) {
   );
 }
 
+// A shift time belongs to its readings. A copy with another time gives none to the merged period.
+function assertReadingTimes(result, stored, edited) {
+  const readings = (draft, side) => [
+    ...draft.rows.flatMap((row) => row[side]),
+    ...(draft.additionalReadings ?? emptyAdditionalReadings()).map((row) => row[side]),
+    draft.water?.[side] ?? '',
+    draft.airCompressor?.[side] ?? '',
+    ...draft.gas.entries.map((entry) => entry[side].reading),
+  ];
+  for (const side of ['start', 'end']) {
+    const time = side + 'Time';
+    if (stored[time] === edited[time]) continue;
+    const kept = readings(result[time] === stored[time] ? stored : edited, side);
+    if (readings(result, side).some((value, i) => value.trim() && value !== kept[i]))
+      throw Error('DRAFT_CONFLICT');
+  }
+}
+
 // Preserve stored fields that have not been explicitly edited after navigation.
 export function mergePeriodEdits(stored, seed, edited, lookup) {
   if (sameWorkspace(seed, edited)) return structuredClone(stored);
@@ -546,6 +564,7 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
       else result.unit = edited.unit;
       if (result.reading.trim()) delete result.cleared;
     }
+    if (result.plantKey) assertReadingTimes(result, stored, edited);
     if (result.gas && result.plantKey) syncGasVersion(result.gas, result.plantKey);
     return result;
   }

@@ -68,6 +68,7 @@ When the account copy is newer (409 `DRAFT_CONFLICT`), the tab reads it and comp
 | Field changed only in this tab                          | Value of the tab                             |
 | Field changed only in the account                       | Value of the account                         |
 | Field changed on both sides to different values         | **Review sync**, both copies stay            |
+| A reading would move to another shift time              | **Review sync**, both copies stay            |
 | Draft not changed in this tab, or empty and never dated | Account draft, also when it has a new period |
 | Empty draft that this tab dated                         | Keeps its date                               |
 | Account draft without dates but with readings           | Never replaced                               |

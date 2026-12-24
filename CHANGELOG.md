@@ -2,6 +2,13 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.14-alpha - 2026-12-25
+
+The random test of the autosave now also covers After production, Night shift, both factories, two tabs and Undo. It found two more defects, older than v0.13.12-alpha:
+
+- A shift reading typed for 17:00 could be stored under 17:15, or the reverse, when another device had changed the shift time. The page now opens **Review sync** and keeps both copies.
+- A value that was corrected back to the last saved one was not sent when the write before it got no answer. The page said Saved while the account kept the other value.
+
 ## v0.13.13-alpha - 2026-12-25
 
 A third, independent reading of the autosave found ways in which a reading became blank while the page said Saved. All need a failed request, or a second device of the same account, at the moment of a date change. They are older than v0.13.11-alpha. Nothing proves that they caused the missing readings of October 2026.

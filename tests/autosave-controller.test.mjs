@@ -870,6 +870,26 @@ test('a number that is completed after a write without an answer is saved withou
   assert.notEqual(status(), 'conflict');
 });
 
+test('a correction back to the last saved value replaces a write without an answer', async (t) => {
+  const { autosave, gates, read, cloud } = await harness(t);
+  const type = (value) => {
+    read().drafts.JRE.rows[0].end[0] = value;
+    autosave.changed();
+  };
+  type('12');
+  assert.equal(await autosave.flushAll(), true);
+  type('15');
+  gates.loseAnswer = true;
+  assert.equal(await autosave.flush(), false);
+  gates.loseAnswer = false;
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '15');
+  type('12');
+  assert.equal(autosave.pending(), true);
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].end[0], '12');
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '12');
+});
+
 test('another device that changed the same reading after a lost answer is still a conflict', async (t) => {
   const { autosave, gates, read, cloud, advanceVersion } = await harness(t);
   read().drafts.JRE.rows[0].end[0] = '12';
