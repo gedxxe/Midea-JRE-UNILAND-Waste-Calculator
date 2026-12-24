@@ -1185,9 +1185,16 @@ export function createDraftAutosave({
       if (navigationEpoch !== epoch || !user) return false;
       if (!flushed) {
         if (conflict) return false;
+        const shown = workspaceDrafts(read()).map(periodKey);
         install(
           targets.map((target) => {
-            const waiting = periods.find((draft) => periodKey(draft) === periodKey(target));
+            const key = periodKey(target);
+            const waiting = periods.find((draft) => periodKey(draft) === key);
+            // A copy that was read but never shown is no baseline: its readings would look cleared.
+            if (!waiting && !shown.includes(key)) {
+              bases.delete(key);
+              periodVersions.delete(key);
+            }
             return structuredClone(waiting ? join(waiting, target) : target);
           }),
         );

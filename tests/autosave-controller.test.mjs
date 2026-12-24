@@ -929,3 +929,37 @@ test('an example without dates does not join a stored period', async (t) => {
   );
   assert.equal(read().drafts.JRE.rows[1].start[0], '777');
 });
+
+test('a period that was read but never shown keeps its stored readings after an offline move', async (t) => {
+  const h = await harness(t);
+  const stored = createWorkingHoursDraft('JRE', '2026-10-05'),
+    night = createNightShiftDraft('JRE', '2026-10-05');
+  stored.rows[0].start[0] = '777';
+  let nightFails = true;
+  h.gates.periodDocument = (key) => {
+    if (key.includes(':workingHours:2026-10-05'))
+      return { key, draft: structuredClone(stored), version: 4 };
+    if (nightFails && key.includes(':nightShift:')) throw Error('OFFLINE');
+    return { key, draft: null, version: 0 };
+  };
+  const move = () =>
+    h.autosave.navigate([structuredClone(stored), night].map(blank), ([day, next]) => {
+      h.read().workingHours.JRE = day;
+      h.read().nightShifts.JRE = next;
+      h.autosave.changed({ periodOnly: true });
+    });
+  const blank = (draft) =>
+    draft.periodKind === 'nightShift'
+      ? createNightShiftDraft('JRE', draft.startDate)
+      : createWorkingHoursDraft('JRE', draft.startDate);
+  await assert.rejects(move());
+  h.read().drafts.JRE.rows[0].end[0] = '111';
+  h.autosave.changed();
+  h.gates.failWrites = true;
+  assert.equal(await move(), true);
+  h.gates.failWrites = nightFails = false;
+  assert.equal(await h.autosave.flushAll(), true);
+  assert.equal(h.read().workingHours.JRE.rows[0].start[0], '777');
+  assert.equal(h.cloud().workingHours.JRE.rows[0].start[0], '777');
+  assert.equal(h.cloud().drafts.JRE.rows[0].end[0], '111');
+});
