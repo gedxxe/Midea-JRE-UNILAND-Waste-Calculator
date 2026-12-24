@@ -78,6 +78,8 @@ Refill lists changed on both sides, an R32 unit conflict, a deleted account copy
 
 Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop fields; reload it) and `METER_CONFIG_CHANGED` ([meter configuration](meter-configuration.md)).
 
+Every other refusal (400, 413, 422) shows **Not saved**: the account was reached and does not accept the content. The readings stay in the browser and the page tries again later. Download a draft backup and tell the administrator. **Offline** means only that the account gave no usable answer.
+
 ### Recovery in the browser
 
 - Unsaved work is in `sessionStorage` of the tab. Pending work and conflicts are also in `localStorage`, separately for each account and tab. The copies contain readings without encryption, and no session or password.

@@ -585,6 +585,40 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
     expect(errors).toEqual([]);
   });
 
+  test('a refused save is not shown as a lost connection and keeps the readings', async ({
+    page,
+  }) => {
+    const { state, errors } = await setup(page);
+    let answer = [400, 'INVALID_DRAFT'];
+    await page.route('**/api/drafts', (r) =>
+      answer && r.request().method() === 'POST'
+        ? r.fulfill({ status: answer[0], json: { error: answer[1] } })
+        : r.fallback(),
+    );
+    await cell(page).fill('100001');
+    await page.keyboard.press('Control+s');
+    const text = page.locator('#save-status');
+    await expect(text).toContainText('did not accept these readings');
+    await expect(page.locator('#sync-pill-text')).toHaveText('Not saved');
+    await page.locator('#language-select').selectOption('id');
+    await expect(text).toContainText('Akun belum menerima');
+    await page.locator('#language-select').selectOption('zh-CN');
+    await expect(text).toContainText('账户未接受');
+    await page.locator('#language-select').selectOption('en');
+    // An outage of the server is not a refusal.
+    answer = [503, 'SERVICE_UNAVAILABLE'];
+    await page.locator('#sync-menu > summary').click();
+    await page.locator('#draft-retry').click();
+    await expect(text).toContainText('could not reach your account');
+    await expect(page.locator('#sync-pill-text')).toHaveText('Offline');
+    answer = null;
+    await page.locator('#draft-retry').click();
+    await expect(text).toHaveText('All changes saved to your account.');
+    await expect(cell(page)).toHaveValue('100001');
+    expect(JSON.stringify(state.workspace)).toContain('100001');
+    expect(errors).toEqual([]);
+  });
+
   test('backup round trip restores both factories and partial gas/water, with workspace Undo and no report writes', async ({
     page,
   }) => {

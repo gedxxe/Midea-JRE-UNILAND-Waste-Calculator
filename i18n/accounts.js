@@ -276,6 +276,7 @@ export const draftMessages = {
   syncSavedAt: ['Saved {time}', '已于 {time} 保存', 'Tersimpan {time}'],
   syncCopies: ['Unsynced · {count}', '未同步 · {count}', 'Belum sinkron · {count}'],
   syncOffline: ['Offline', '离线', 'Offline'],
+  syncRefused: ['Not saved', '未保存', 'Belum tersimpan'],
   syncReview: ['Review sync', '检查同步', 'Periksa sinkron'],
   draftBrowserReview: [
     'Current readings saved. Unsynced browser copies need review.',
@@ -375,6 +376,11 @@ export const draftMessages = {
     'Autosave could not reach your account. Changes remain in this browser; retry when connected.',
     '自动保存未能连接账户。修改保留在此浏览器，请联网后重试。',
     'Autosave belum berhasil ke akun. Perubahan tetap di browser ini; coba lagi saat terhubung.',
+  ],
+  draftRefused: [
+    'Your account did not accept these readings. They remain in this browser. Download a draft backup and tell the administrator.',
+    '账户未接受这些读数。读数保留在此浏览器，请下载草稿备份并告知管理员。',
+    'Akun belum menerima reading ini. Reading tetap di browser ini. Unduh backup draft dan beri tahu admin.',
   ],
   draftLocalError: [
     'Could not save a local copy. Keep this tab open until the account draft is saved.',

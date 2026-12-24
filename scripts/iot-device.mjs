@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { secretToken, tokenHash } from '../server/auth.js';
 import { createPool } from '../server/db.js';
 import { iotIdentifier } from '../iot-contract.js';
@@ -10,7 +10,7 @@ if (
   !process.env.DATABASE_MIGRATION_URL
 )
   throw Error('Use a maintenance connection and documented device arguments.');
-let db;
+let db, file, refused;
 try {
   // Inside the block: the error of an unreadable address contains the password.
   db = createPool(process.env.DATABASE_MIGRATION_URL);
@@ -25,10 +25,11 @@ try {
     if (!['JRE', 'UNILAND'].includes(plant) || !iotIdentifier(meter) || !iotIdentifier(profile))
       throw Error('Invalid device binding');
     const directory = '.private/iot';
-    const key = secretToken(),
-      file = directory + '/' + id + '-' + Date.now() + '.local.txt';
+    const key = secretToken();
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    await writeFile(file, key + '\n', { flag: 'wx', mode: 0o600 });
+    const path = directory + '/' + id + '-' + Date.now() + '.local.txt';
+    await writeFile(path, key + '\n', { flag: 'wx', mode: 0o600 });
+    file = path;
     const r =
       action === 'create'
         ? await db.query(
@@ -39,10 +40,13 @@ try {
             'UPDATE meter_app.iot_devices SET token_hash=$6,active=true WHERE owner_id=$1 AND device_id=$2 AND plant=$3 AND meter_id=$4 AND meter_profile=$5 RETURNING device_id',
             [owner, id, plant, meter, profile, tokenHash(key)],
           );
-    if (r.rowCount !== 1) throw Error('Owner or binding not found');
+    refused = r.rowCount !== 1;
+    if (refused) throw Error('Owner or binding not found');
     console.log('Credential written locally: ' + file + '. Never commit or log its contents.');
   }
-} catch {
+} catch (error) {
+  // Only a clear refusal proves that the key is unused. After a lost answer it can be valid.
+  if (file && (refused || error.severity === 'ERROR')) await rm(file, { force: true });
   console.error(
     'Provisioning failed. Check owner, binding, migration and local credential file; no key was printed.',
   );

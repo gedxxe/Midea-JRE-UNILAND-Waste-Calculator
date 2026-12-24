@@ -12,7 +12,7 @@
 
 ## English
 
-**v0.13.11-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.12-alpha** · JRE / UNILAND · made in <3 by gede
 
 An alpha reporting tool for two factories. Operators enter cumulative meter readings, check the consumption and copy the factory report. It does not control equipment. Review the figures before you share them. Ask your administrator for an account.
 
@@ -51,7 +51,7 @@ Original work is [rights reserved](LICENSE); public visibility is not an open-so
 
 ## 简体中文
 
-**v0.13.11-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.12-alpha** · JRE / UNILAND · made in <3 by gede
 
 供两个工厂使用的试用版报告工具。操作员填写仪表累计读数，核对用量，然后复制工厂报告。本工具不控制设备。分享前请核对数据。账号请向管理员申请。
 
@@ -90,7 +90,7 @@ npm run test:e2e            # 桌面端和移动端
 
 ## Indonesia
 
-**v0.13.11-alpha** · JRE / UNILAND · made in <3 by gede
+**v0.13.12-alpha** · JRE / UNILAND · made in <3 by gede
 
 Alat pelaporan alpha untuk dua pabrik. Operator memasukkan pembacaan meter kumulatif, memeriksa konsumsi, lalu menyalin laporan pabrik. Alat ini tidak mengendalikan peralatan. Periksa angka sebelum membagikannya. Minta akun kepada admin.
 

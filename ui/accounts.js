@@ -205,7 +205,9 @@ export function createAccounts({
         void refresh();
       }
       if (value.error === 'PASSWORD_CHANGE_REQUIRED') void refresh();
-      throw new Error(value.error || 'SERVICE_UNAVAILABLE');
+      throw Object.assign(new Error(value.error || 'SERVICE_UNAVAILABLE'), {
+        refused: [400, 413, 422].includes(response.status),
+      });
     }
     return value;
   }

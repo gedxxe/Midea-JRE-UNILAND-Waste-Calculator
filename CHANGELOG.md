@@ -2,6 +2,12 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.12-alpha - 2026-12-24
+
+- A save that the account refuses shows **Not saved** and says what to do. Before, it showed **Offline** and asked to wait for a connection. The readings stay in the browser in both cases, and the page tries again.
+- The command that creates a device card no longer leaves an unused key file when the database refuses the card.
+- The browser tests keep their pictures out of `.vercel/`. The test of the ten-minute sync no longer depends on the speed of the computer.
+
 ## v0.13.11-alpha - 2026-12-24
 
 Second audit of security and reliability. No migration. **Do not roll back below this version while an account has two values for one shared shift reading** ([deployment](docs/deployment.md)).
