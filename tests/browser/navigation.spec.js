@@ -1215,6 +1215,160 @@ test('gas watch backs off after HTTP errors, ages the last sample and resumes no
   expect(history).toBe(closed);
 });
 
+test('readings keep ageing while the server cannot be reached and the page recovers by itself', async ({
+  page,
+}) => {
+  await setup(page);
+  let now = Date.parse('2026-12-01T05:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
+  let fail = false;
+  let energy = '123';
+  await page.route('**/api/iot-readings?**', (route) => {
+    if (fail) return route.abort();
+    const time = new Date(now).toISOString();
+    return route.fulfill({
+      json: {
+        enabled: true,
+        server_time: time,
+        connection: { telemetry_interval_seconds: 600 },
+        readings: [],
+        devices: [
+          powerMeter('power_source', {
+            meter_id: 'warehouse',
+            last_received_at: time,
+            latest_reading: {
+              captured_at: time,
+              received_at: time,
+              readings: { active_energy_kwh: energy },
+            },
+          }),
+        ],
+      },
+    });
+  });
+  const advance = async (seconds) => {
+    now += seconds * 1000;
+    await page.clock.runFor(seconds * 1000);
+  };
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('.iot-device-card');
+  const sample = card.locator('.iot-sample .iot-presence');
+  await expect(sample).toHaveText('Live');
+  for (const auto of [false, true]) {
+    if (auto) {
+      await page.locator('#iot-auto').check();
+      await expect(sample).toHaveText('Live');
+    }
+    fail = true;
+    if (auto) await advance(61);
+    else {
+      await page.locator('#iot-refresh').click();
+    }
+    await expect(page.locator('#iot-status')).toContainText('could not be loaded');
+    await expect(card.locator('.iot-presence').first()).toHaveText('Unverified');
+    await advance(500);
+    await advance(300);
+    await expect(sample).toHaveText('Stale');
+    await expect(card.locator('.iot-presence').first()).toHaveText('Unverified');
+    fail = false;
+    energy = auto ? '125' : '124';
+    if (!auto) await page.locator('#iot-refresh').click();
+    // Without a click the next status check notices the server again, within a minute.
+    await expect(async () => {
+      if (auto) await advance(31);
+      await expect(card.locator('.iot-reading')).toHaveText(energy + ' kWh', { timeout: 1000 });
+    }).toPass();
+    await expect(page.locator('#iot-status')).toHaveText('');
+    await expect(sample).toHaveText('Live');
+    await advance(11);
+  }
+});
+
+test('live gas resumes when the reload after a hidden tab fails, also with a device clock that went back', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    window.setHidden = (value) => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  let now = Date.parse('2026-12-01T05:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now);
+  let fail = false;
+  let polls = 0;
+  let deviceClock = 0;
+  let flow = '40';
+  await page.route('**/api/iot-readings?**', (route) =>
+    fail
+      ? route.abort()
+      : route.fulfill({
+          json: {
+            enabled: true,
+            server_time: new Date(now).toISOString(),
+            connection: { gas_ready: true },
+            readings: [],
+            devices: [
+              {
+                device_id: 'gas_source',
+                meter_id: 'gas_meter',
+                meter_profile: 'gas-turbine',
+                active: true,
+              },
+            ],
+          },
+        }),
+  );
+  await page.route(
+    (url) => url.pathname === '/api/iot-watch',
+    (route) => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === 'POST')
+        return route.fulfill({ json: { live_until_utc: now / 1000 + 45 } });
+      if (url.searchParams.size > 1) return route.fulfill({ status: 503, json: { error: 'X' } });
+      polls++;
+      return route.fulfill({
+        json: {
+          latest: {
+            captured_at: new Date(now + deviceClock).toISOString(),
+            received_at: new Date(now).toISOString(),
+            readings: { standard_volume_nm3: '1', standard_flow_nm3h: flow },
+          },
+          live_interval_seconds: 2,
+          server_time: new Date(now).toISOString(),
+        },
+      });
+    },
+  );
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('[data-iot-device="gas_source"]');
+  await expect(card.locator('.iot-gauge-value')).toHaveText('40');
+  await page.evaluate(() => window.setHidden(true));
+  const before = polls;
+  now += 60000;
+  await page.clock.runFor(60000);
+  expect(polls).toBe(before);
+  fail = true;
+  deviceClock = -3600000;
+  flow = '400';
+  await page.evaluate(() => window.setHidden(false));
+  await expect(page.locator('#iot-status')).toContainText('could not be loaded');
+  await expect(card.locator('.iot-gauge-value')).toHaveText('400');
+  for (let i = 0; i < 5; i++) {
+    const last = polls;
+    now += 2100;
+    await page.clock.runFor(2100);
+    await expect.poll(() => polls).toBe(last + 1);
+  }
+  await expect(card.locator('.iot-gauge-range')).toContainText('500');
+});
+
 test('gas setup notice and provisioning choice follow the server capability', async ({ page }) => {
   await setup(page, { role: 'admin' });
   let ready = false;
