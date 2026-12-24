@@ -31,8 +31,6 @@ Last updated: 25 December 2026. Only what is true now and what is open. The coor
 - The meter page with the filter **Scheduled** reads the whole history of cards without checkpoints, up to 2 s for each request with two years of data. An index removes this: `CREATE INDEX ON meter_app.iot_readings(device_id, captured_at DESC) WHERE event_type='checkpoint'`. It is a migration.
 - Rounding in the copied JRE report: a result that ends in exactly half of the last digit goes down in some cases and up in others (1.595 gives 1.59, 1.125 gives 1.13). Shall a half always go up in new reports? Stored reports stay as they are (`C10`).
 - Sign-in limit (`S8`): ten wrong passwords for a known name block that name for up to 15 minutes, also with the right password. A design that counts per name and address exists and is not built.
-
-- Graph of a combined period and Outdoor meter 3 (`J8`): both readings of the combined period exist, but the reading of a day in the middle is blank. The graph and the monthly table then show the single days, which count this meter as zero. Its part is missing from Outdoor and added to Window. Shall these two show as unavailable for such days, or stay as they are? Copied reports are not affected.
 - Meter added at a time inside a day (`M9`): when the operator moves a shift start back over that time, the reading of the added meter at the end of the same shift is removed, and the blank is saved. **Undo** returns it. Start times at 00:00 avoid it. Shall the reading stay?
 
 ## Open, not started
