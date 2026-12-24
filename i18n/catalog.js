@@ -869,6 +869,11 @@ export const catalog = {
   reportDate: ['Report date', '报告日期', 'Tanggal laporan'],
   selectPeriod: ['Select a period', '选择周期', 'Pilih periode'],
   latest: ['Use latest period', '使用最近周期', 'Gunakan periode terakhir'],
+  periodDiffers: [
+    'This period already has other stored readings. The date was not changed. Correct or clear the entered readings first.',
+    '该周期已有其他已保存读数，日期未更改。请先更正或清空已输入的读数。',
+    'Periode ini sudah memiliki reading tersimpan yang lain. Tanggal tidak diubah. Koreksi atau kosongkan reading yang diisi dahulu.',
+  ],
   periodReadingsMoved: [
     'Readings follow their dates. New dates are empty; period utilities and refills are cleared. Undo restores the previous period.',
     '读数随日期移动。新日期留空，用量及补充记录已清空。撤销可恢复原周期。',

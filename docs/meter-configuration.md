@@ -68,7 +68,7 @@ When the catalog is loaded, every open and waiting draft gets the version of its
 - The reading text is copied without a change.
 - New meters start blank, or with the start value of their cutoff rule.
 - The value of a meter that the older version does not have is not moved. It stays in the period that was left and shows again there.
-- Readings of archived meters stay in the draft, outside the table and the sums. They return when the meter is restored.
+- Readings of archived meters stay in the draft, outside the table and the sums. They return when the meter is restored. A line above the table names the equipment while such readings exist.
 - Warnings move with their meter. An inactive mark stays only where it is allowed.
 
 The entry table is hidden behind a loading message until the catalog is ready, so the built-in layout is never shown first. Failed loads repeat after 2, 5, 15 and 30 s. The page checks for a new version again when the catalog is older than 60 s, when it is online again and when it gets the focus. When the copies of two devices have different versions, the merge uses the newer one.

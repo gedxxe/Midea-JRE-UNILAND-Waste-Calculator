@@ -53,9 +53,11 @@ There is one current copy of each period. The tables, graphs, monthly table and 
 
 **Save** sends pending work, reads the account copy back and compares. It creates no revision. The page says saved only after the server confirmed the content that was sent.
 
-Timing: 3 s after the last edit, at most 15 s during continuous editing, at least 5 s between attempts. After a failure 30 s, doubled up to 5 min. One request has up to 8 waiting periods and 6 open drafts, under 480 KB. A hidden or closed tab makes one last attempt without a guarantee.
+Timing: 3 s after the last edit, at most 15 s during continuous editing, at least 5 s between attempts. After a failure 30 s, doubled up to 5 min. One request has up to 8 waiting periods and 6 open drafts, under 480 KB. A hidden or closed tab makes one last attempt without a guarantee. It also sends a period that was not read yet; the server stores that one only when it has no copy of it.
 
-The server writes workspace and periods in one transaction with the account row locked. A repeated identical request is confirmed without a write. Confirmation of the workspace does not confirm a waiting period: each period has its own version. A change of dates, mode or factory loads the stored destination before anything is written to it.
+The server writes workspace and periods in one transaction with the account row locked. A repeated identical request is confirmed without a write. Confirmation of the workspace does not confirm a waiting period: each period has its own version. A change of dates, mode or factory loads the stored destination before anything is written to it. Readings that were typed before the draft had valid dates join the stored copy of the period that is chosen. When one reading differs, the date is not applied and the page says so.
+
+NUL and unpaired surrogates are removed where text enters the draft, because PostgreSQL cannot store them. The server answers 400 `INVALID_TEXT` to them.
 
 ### Merge with another device
 
@@ -70,7 +72,7 @@ When the account copy is newer (409 `DRAFT_CONFLICT`), the tab reads it and comp
 | Empty draft that this tab dated                         | Keeps its date                               |
 | Account draft without dates but with readings           | Never replaced                               |
 
-Refill lists changed on both sides, an R32 unit conflict, a deleted account copy and a period without a known last copy also stop at **Review sync**. The operator chooses **Load saved draft** or **Keep this draft**. The merged copy is written in the same save, with at most three merges for one write. The cursor stays in its field.
+Refill lists changed on both sides, an R32 unit conflict, a deleted account copy and a period without a known last copy also stop at **Review sync**. The operator chooses **Load saved draft** or **Keep this draft**. The merged copy is written in the same save, with at most three merges for one write. The cursor stays in its field. **Undo** stays available after such a merge and keeps what the merge added. When a write got no answer but was stored, the tab recognises its own copy and does not ask.
 
 ![Fig. 6. Merge of an autosave](figures/autosave.svg)
 

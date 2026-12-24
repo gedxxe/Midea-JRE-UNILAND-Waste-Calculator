@@ -6,6 +6,7 @@ import {
   appOrigin,
   checkOrigin,
   readBody,
+  checkText,
   send,
 } from './http.js';
 import { randomUUID } from 'node:crypto';
@@ -273,6 +274,7 @@ export function reportsHandler(database = getPool, env = process.env) {
     await limit(db, 'reports:' + user.id, 120, env);
     const body = await readBody(req),
       modern = body.autosaveLayout === 1;
+    checkText(body);
     if (!modern && periodKey(body.draft)) {
       const known = await db.query(
         'SELECT 1 FROM meter_app.period_autosaves WHERE owner_id=$1 AND plant=$2 AND report_kind=$3 AND start_date=$4 AND end_date=$5',

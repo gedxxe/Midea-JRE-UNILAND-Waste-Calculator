@@ -5,6 +5,11 @@ export const accountMessages = {
     '此期间现已使用电表配置版本 {version}，读数已保留。',
     'Periode ini kini memakai konfigurasi meter versi {version}. Angka bacaan tetap tersimpan.',
   ],
+  meterConfigArchived: [
+    'Readings of archived meters stay stored with this period, but are not shown or counted: {names}.',
+    '已归档电表的读数仍随此期间保存，但不显示、不计入：{names}。',
+    'Reading meter yang diarsipkan tetap tersimpan di periode ini, tetapi tidak ditampilkan atau dihitung: {names}.',
+  ],
   meterConfigCatalogLoading: [
     'Loading meter configuration',
     '正在加载电表配置',

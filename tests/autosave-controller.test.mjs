@@ -122,6 +122,7 @@ async function harness(t, { tombstone = false, journal = false, journalUnchanged
         }
         cloud = sent.workspace;
         version++;
+        if (gates.loseAnswer) throw Error('TIMEOUT');
       }
       if (!options.body && gates.holdRead)
         await new Promise((resolve) => {
@@ -829,4 +830,58 @@ test('an offline import into another period does not clear its stored reading', 
   assert.equal(await autosave.flushAll(), true);
   assert.equal(read().drafts.JRE.rows[0].start[0], '110');
   assert.equal(read().drafts.JRE.rows[0].end[0], '110');
+});
+
+test('readings without a period join the stored period that is chosen for them', async (t) => {
+  const { autosave, gates, read, setDraft } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '200';
+  gates.periodDocument = (key) => ({ key, draft: stored, version: 4 });
+  const choose = async (value) => {
+    const undated = createDraft('JRE');
+    undated.rows[value === '777' ? 1 : 0].start[0] = value;
+    setDraft(undated);
+    autosave.changed();
+    const target = changeDraftPeriod(undated, '2026-10-05', '2026-10-06');
+    let installed;
+    await autosave.navigate([target], ([draft]) => (installed = draft), true);
+    return installed;
+  };
+  const joined = await choose('777');
+  assert.equal(joined.rows[0].start[0], '200');
+  assert.equal(joined.rows[1].start[0], '777');
+  // A different value for the same reading is never chosen silently.
+  await assert.rejects(choose('201'), /DRAFT_CONFLICT/);
+  assert.equal(read().drafts.JRE.rows[0].start[0], '201');
+});
+
+test('a number that is completed after a write without an answer is saved without a conflict', async (t) => {
+  const { autosave, gates, read, cloud, writes, status } = await harness(t);
+  read().drafts.JRE.rows[0].end[0] = '12';
+  autosave.changed();
+  gates.loseAnswer = true;
+  assert.equal(await autosave.flush(), false);
+  gates.loseAnswer = false;
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '12');
+  read().drafts.JRE.rows[0].end[0] = '125';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(writes.at(-1).workspace.drafts.JRE.rows[0].end[0], '125');
+  assert.notEqual(status(), 'conflict');
+});
+
+test('another device that changed the same reading after a lost answer is still a conflict', async (t) => {
+  const { autosave, gates, read, cloud, advanceVersion } = await harness(t);
+  read().drafts.JRE.rows[0].end[0] = '12';
+  autosave.changed();
+  gates.loseAnswer = true;
+  assert.equal(await autosave.flush(), false);
+  gates.loseAnswer = false;
+  cloud().drafts.JRE.rows[0].end[0] = '999';
+  advanceVersion(3);
+  read().drafts.JRE.rows[0].end[0] = '125';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), false);
+  assert.equal(autosave.conflicted(), true);
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '999');
 });

@@ -93,6 +93,28 @@ const assertWorkspaceRefused = (actor, workspace) =>
     [actor.id, JSON.stringify(workspace)],
   );
 
+test('text that the database cannot store and deep nesting are refused with 400', async () => {
+  const actor = await autosaveActor();
+  const draft = createDraft('JRE', '2026-10-05', '2026-10-06');
+  draft.rows[0].start[0] = '100';
+  for (const bad of ['a\0b', 'a\ud83d', '\udc00']) {
+    draft.utilities[0].note = bad;
+    const saved = await saveDrafts(actor, autosaveWorkspace(draft), 0);
+    assert.deepEqual([saved.status, saved.value.error], [400, 'INVALID_TEXT']);
+    const body = { draft, autosaveLayout: 1, baseRevision: 0, workspaceVersion: 0 };
+    await assertStatus(400, call('/api/reports', { actor, body }));
+  }
+  // JSON.stringify cannot build such a body.
+  const deep = '['.repeat(5000) + ']'.repeat(5000);
+  for (const path of ['/api/drafts', '/api/reports'])
+    await assertStatus(
+      400,
+      call(path, { actor, raw: `{"workspace":${deep},"draft":${deep},"baseVersion":0}` }),
+    );
+  draft.utilities[0].note = 'a \ud83d\ude00';
+  assert.equal((await saveDrafts(actor, autosaveWorkspace(draft), 0)).status, 200);
+});
+
 test('JRE air flow autosaves incomplete readings in every mode and rollback writers cannot discard them', async () => {
   for (const draft of reportPeriods('JRE', '2026-11-12')) {
     const actor = await autosaveActor();
@@ -2292,20 +2314,21 @@ const routes = {
   '/api/graphs-replica': graphsHandler(() => runtime, env),
   '/api/reports': reportsHandler(() => runtime, env),
 };
-async function call(path, { body, actor, headers = {}, method } = {}) {
+async function call(path, { body, raw, actor, headers = {}, method } = {}) {
+  raw ??= body && JSON.stringify(body);
   const h = { ...headers };
   if (actor) {
     h.Cookie = actor.cookie;
     h['X-Meter-User'] = actor.id;
   }
-  if (body) {
+  if (raw) {
     h.Origin ??= origin;
     h['Content-Type'] ??= 'application/json';
   }
   const response = await fetch(origin + path, {
-    method: method || (body ? 'POST' : 'GET'),
+    method: method || (raw ? 'POST' : 'GET'),
     headers: h,
-    body: body ? JSON.stringify(body) : undefined,
+    body: raw,
   });
   return {
     status: response.status,

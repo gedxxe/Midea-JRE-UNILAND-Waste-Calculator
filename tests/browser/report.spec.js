@@ -6,6 +6,7 @@ import {
   testUser,
   mockUser,
   mockTime,
+  mockNoTime,
   mockDrafts,
   cell,
   clipboardText,
@@ -610,6 +611,22 @@ test('offline time stays honest and allows manual entry', async ({ page }) => {
   await expect(page.locator('#toast')).toContainText('Enter reading dates manually');
   await expect(page.locator('#start-date')).toHaveValue('2026-09-16');
   await expect(cell(page)).toHaveValue('10');
+});
+
+test('a clock that answers late does not date a draft that only has Water', async ({ page }) => {
+  await page.unroute('**/api/time');
+  await mockNoTime(page);
+  await page.reload();
+  await expect(page.locator('#clock-status')).toHaveText('Device clock · NTP unavailable');
+  await page.locator('#start-date').fill('');
+  await page.locator('#end-date').fill('');
+  await page.locator('#water-start').fill('55');
+  await page.unroute('**/api/time');
+  await mockTime(page, Date.UTC(2026, 8, 24, 1));
+  await page.locator('#sync-clock').click();
+  await expect(page.locator('#clock-status')).not.toHaveText('Device clock · NTP unavailable');
+  await expect(page.locator('#start-date')).toHaveValue('');
+  await expect(page.locator('#water-start')).toHaveValue('55');
 });
 
 test('version, attribution, public allowlist, and responsive layout are visible', async ({
