@@ -1390,7 +1390,7 @@ function renderClock() {
       ? t('synced')
       : clock.anchor
         ? t('syncStale')
-        : t('syncOffline');
+        : t('clockOffline');
     $('sync-clock').title = clock.synchronized
       ? t('syncDetails', { source: clock.anchor.source, ms: Math.ceil(clock.anchor.uncertaintyMs) })
       : t('syncRetry');

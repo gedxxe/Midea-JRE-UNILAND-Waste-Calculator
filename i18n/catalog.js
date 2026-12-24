@@ -358,7 +358,6 @@ export const catalog = {
   iotQueued: ['Requested · awaiting meter', '已请求 · 等待电表', 'Diminta · menunggu meter'],
   iotWaiting: ['Waiting for meter', '等待电表', 'Menunggu meter'],
   iotCooling: ['Cooldown active', '冷却中', 'Jeda aktif'],
-  iotRequestFailed: ['Request failed', '请求失败', 'Permintaan gagal'],
   iotRequestUnconfirmed: [
     'Request not confirmed. Check again before retrying.',
     '请求尚未确认。重试前请检查。',
@@ -412,7 +411,6 @@ export const catalog = {
     '尚无设备认证通信',
     'Belum ada kontak perangkat terautentikasi',
   ],
-  iotAdd: ['Add power meter', '添加电表', 'Tambah power meter'],
   iotDisplayName: ['Display name (optional)', '显示名称（可选）', 'Nama tampilan (opsional)'],
   iotGateways: ['Gateways', '网关', 'Gateway'],
   iotGatewayId: ['Gateway ID', '网关 ID', 'ID Gateway'],
@@ -697,9 +695,9 @@ export const catalog = {
   additionalTitle: ['Additional readings T1–T4', '附加读数 T1–T4', 'Reading tambahan T1–T4'],
   additionalMeter: ['Meter', '电表', 'Meter'],
   additionalHint: [
-    'Optional direct kWh. Shown in report notes and Excel; excluded from totals, gaps and raw reading exports.',
-    '可选的直读 kWh。显示于报告附注及 Excel，不计入合计、差额或原始读数导出。',
-    'Direct kWh opsional. Muncul di catatan laporan dan Excel; tidak masuk total, gap, atau ekspor reading mentah.',
+    'Optional direct kWh. Shown in report notes and Excel; excluded from totals and gaps. The raw export with all readings includes them.',
+    '可选的直读 kWh。显示于报告附注及 Excel，不计入合计和差额。包含全部读数的原始导出会列出。',
+    'Direct kWh opsional. Muncul di catatan laporan dan Excel; tidak masuk total dan gap. Ekspor mentah semua reading menyertakannya.',
   ],
   additionalIncomplete: ['Enter both readings.', '请填写起止读数。', 'Isi kedua reading.'],
   additionalInvalid: [
@@ -778,7 +776,7 @@ export const catalog = {
   ],
   rawTemplateHelp: [
     'Fill in the date and known readings. Keep ____ for blanks and use - for unavailable meters. Keep names, + separators and ratios, then paste into Import readings and choose Start or End.',
-    '填写日期和已知读数。空白保留 ____，无法获取时填 -。保留设备名、+ 分隔符和倍率，再粘贴到读数导入并选择开始或结束列。',
+    '填写日期和已知读数。空白保留 ____，无法获取时填 -。保留设备名、+ 分隔符和倍率，再粘贴到 导入读数 并选择开始或结束列。',
     'Isi tanggal dan reading yang sudah diketahui. Biarkan ____ untuk sel kosong, gunakan - jika meter tidak tersedia. Pertahankan nama, pemisah +, dan ratio, lalu tempel ke Impor reading dan pilih Awal atau Akhir.',
   ],
   rawTemplateFactory: ['Factory', '工厂', 'Pabrik'],
@@ -866,7 +864,6 @@ export const catalog = {
     '请选择顺序正确的有效用量日期。',
     'Pilih tanggal konsumsi yang valid dan berurutan.',
   ],
-  readTime: ['Read around 08:00 WIB', '约在 WIB 08:00 抄表', 'Pengambilan sekitar 08.00 WIB'],
   startDate: ['Start date', '开始日期', 'Tanggal awal'],
   endDate: ['End date', '结束日期', 'Tanggal akhir'],
   reportDate: ['Report date', '报告日期', 'Tanggal laporan'],
@@ -875,7 +872,7 @@ export const catalog = {
   periodReadingsMoved: [
     'Readings follow their dates. New dates are empty; period utilities and refills are cleared. Undo restores the previous period.',
     '读数随日期移动。新日期留空，用量及补充记录已清空。撤销可恢复原周期。',
-    'Reading mengikuti tanggalnya. Tanggal baru kosong; utilitas dan refill periode dikosongkan. Undo mengembalikan periode sebelumnya.',
+    'Reading mengikuti tanggalnya. Tanggal baru kosong; utilitas dan refill periode dikosongkan. Batalkan perubahan mengembalikan periode sebelumnya.',
   ],
   periodNote: ['{start} → {end} WIB', '{start} → {end} WIB', '{start} → {end} WIB'],
   exampleNote: [
@@ -921,11 +918,6 @@ export const catalog = {
     'Gunakan - jika data tidak tersedia. Tempel satu atau dua kolom Excel ke sel pembacaan sesuai urutan meter yang terlihat.',
   ],
   utilities: ['Daily utilities', '每日公用设施用量', 'Utility harian'],
-  utilityHint: [
-    'Optional, enter consumption directly',
-    '选填，直接填写用量',
-    'Opsional, isi pemakaian langsung',
-  ],
   nextDay: ['Next day →', '下一天 →', 'Lanjut hari berikutnya →'],
   undo: ['Undo change', '撤销更改', 'Batalkan perubahan'],
   example: ['Load example', '加载示例', 'Isi contoh'],
@@ -1039,7 +1031,7 @@ export const catalog = {
   syncing: ['Synchronizing time...', '正在同步时间...', 'Menyinkronkan waktu...'],
   synced: ['NTP synchronized', 'NTP 已同步', 'NTP tersinkron'],
   syncStale: ['Time sync needs updating', '时间同步需要更新', 'Sinkronisasi perlu diperbarui'],
-  syncOffline: [
+  clockOffline: [
     'Device clock · NTP unavailable',
     '设备时间 · NTP 不可用',
     'Jam perangkat · NTP belum terhubung',
@@ -1060,28 +1052,6 @@ export const catalog = {
     'Could not load the draft. Saved data has not been changed.',
     '无法加载草稿，保存的数据未被更改。',
     'Draft tidak dapat dimuat. Data yang tersimpan belum diubah.',
-  ],
-  saved: ['Draft saved in this browser', '草稿已保存在此浏览器', 'Draft disimpan di browser ini'],
-  savedBoth: [
-    'Drafts for both factories saved in this browser.',
-    '两家工厂的草稿已保存在此浏览器。',
-    'Draft kedua pabrik disimpan di browser ini.',
-  ],
-  saveError: [
-    'Browser storage is unavailable or full. Draft not saved.',
-    '浏览器存储不可用或已满，草稿未保存。',
-    'Penyimpanan browser tidak tersedia atau penuh. Draft belum tersimpan.',
-  ],
-  deleted: ['Saved draft deleted', '已删除保存的草稿', 'Draft tersimpan dihapus'],
-  deletedDetail: [
-    'Saved draft deleted. Current readings are still open.',
-    '已删除保存的草稿，当前读数仍在页面中。',
-    'Draft tersimpan dihapus. Reading yang sedang dibuka tetap tersedia.',
-  ],
-  deleteError: [
-    'Could not delete the saved draft.',
-    '无法删除保存的草稿。',
-    'Draft tersimpan tidak dapat dihapus.',
   ],
   nextReady: [
     'End readings moved to start. Fill the end column for the next day.',
