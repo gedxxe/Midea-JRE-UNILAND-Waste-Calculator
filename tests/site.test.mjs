@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { APP_ROUTES, routeForPath } from '../routes.js';
 import { pageViewFilter, analyticsPaths } from '../analytics.js';
-import { createLocalServer } from '../scripts/local-server.mjs';
-import { once } from 'node:events';
+import { RUNTIME_FILES } from '../scripts/assets.mjs';
+import { createLocalServer, stopOnSignal } from '../scripts/local-server.mjs';
+import { EventEmitter, once } from 'node:events';
+import { Agent, get } from 'node:http';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { migrate } from '../scripts/migrations.mjs';
 import { createTimeService, timeLog } from '../server/ntp.js';
 import { createDraft } from '../engine.js';
@@ -91,11 +95,82 @@ test('the local server handles unexpected throws with a sanitized 500 and stays 
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('cache-control'), 'no-store');
     await home.text();
+    const malformed = await new Promise((resolve, reject) =>
+      get({ port: server.address().port, path: '//' }, resolve).on('error', reject),
+    );
+    malformed.resume();
+    assert.equal(malformed.statusCode, 400);
     const unknown = await fetch(origin + '/.private/iot/file');
     assert.equal(unknown.status, 404);
     await unknown.text();
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('the build hash and the secret scan cover every server file and migration', async () => {
+  // This file runs only from the maintenance script, not in the server.
+  const known = new Set([...RUNTIME_FILES, 'server/history-import.js']);
+  const missing = [];
+  for (const folder of ['api', 'server', 'migrations'])
+    for (const name of await readdir(folder))
+      if (!known.has(folder + '/' + name)) missing.push(folder + '/' + name);
+  assert.deepEqual(missing, []);
+});
+
+test('the built site keeps the files of its start and lets a browser check them again', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'meter-dist-'));
+  await writeFile(join(dist, 'app.js'), 'first build');
+  const server = createLocalServer({ built: true, dist });
+  await writeFile(join(dist, 'app.js'), 'second build');
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/app.js';
+    const first = await fetch(url);
+    assert.equal(await first.text(), 'first build');
+    assert.equal(first.headers.get('cache-control'), 'no-cache');
+    const again = (tag) => fetch(url, { headers: { 'If-None-Match': tag } });
+    const same = await again(first.headers.get('etag'));
+    assert.deepEqual([same.status, await same.text()], [304, '']);
+    const other = await again('"older"');
+    assert.deepEqual([other.status, await other.text()], [200, 'first build']);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dist, { recursive: true });
+  }
+});
+
+test('a stop finishes the open request, takes no new one and has a limit', async () => {
+  for (const hangs of [false, true]) {
+    const signals = new EventEmitter();
+    const arrived = new EventEmitter();
+    let finish;
+    const server = createLocalServer({
+      handlers: new Map([
+        ['/api/slow', (_req, res) => (arrived.emit('request'), (finish = () => res.end('saved')))],
+      ]),
+    });
+    const stopped = new Promise((exit) => stopOnSignal(server, { signals, exit, limit: 200 }));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const options = { port: server.address().port, path: '/api/slow', agent: new Agent() };
+    options.agent.keepAlive = true;
+    const answer = new Promise((resolve) => {
+      get(options, async (res) => resolve((await res.toArray()).join(''))).on('error', () =>
+        resolve('cut'),
+      );
+    });
+    await once(arrived, 'request');
+    const start = performance.now();
+    signals.emit('SIGTERM');
+    await assert.rejects(fetch('http://127.0.0.1:' + options.port + '/app'));
+    if (!hangs) finish();
+    assert.equal(await stopped, hangs ? 1 : 0);
+    if (!hangs) assert.equal(await answer, 'saved');
+    assert.ok(performance.now() - start < 1500);
+    options.agent.destroy();
+    server.closeAllConnections();
   }
 });
 

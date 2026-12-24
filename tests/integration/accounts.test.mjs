@@ -49,7 +49,7 @@ import { createPool, transaction } from '../../server/db.js';
 import { authHandler, usersHandler } from '../../server/auth-handlers.js';
 import { HttpError } from '../../server/http.js';
 import { reportsHandler } from '../../server/reports.js';
-import { migrate } from '../../scripts/migrations.mjs';
+import { migrate, grantRuntimeRights } from '../../scripts/migrations.mjs';
 import { exampleDraft } from '../../examples.js';
 
 if (!process.env.TEST_DATABASE_URL)
@@ -441,6 +441,33 @@ test('migration 013 records both gas tables and grants only operational columns 
       updates: true,
     });
   }
+});
+
+test('a runtime role that is created after the migrations gets the rights of every migration', async () => {
+  const stop = Error('roll back');
+  await assert.rejects(
+    transaction(db, async (client) => {
+      const { rowCount } = await client.query(
+        "SELECT 1 FROM pg_roles WHERE rolname='meter_app_runtime'",
+      );
+      if (!rowCount) await client.query('CREATE ROLE meter_app_runtime');
+      await client.query('REVOKE ALL ON ALL TABLES IN SCHEMA meter_app FROM meter_app_runtime');
+      await grantRuntimeRights(client);
+      const { rows } = await client.query(
+        `SELECT name, bool_and(has_any_column_privilege('meter_app_runtime','meter_app.'||name,kind)) AS allowed,
+                has_table_privilege('meter_app_runtime','meter_app.'||name,'UPDATE') AS broad
+         FROM (VALUES ('iot_devices','SELECT'), ('iot_devices','INSERT'), ('iot_devices','UPDATE'),
+           ('iot_readings','SELECT'), ('iot_readings','INSERT'), ('iot_refresh_requests','UPDATE'),
+           ('iot_gas_live','UPDATE'), ('iot_gas_trend','INSERT'), ('iot_gateways','INSERT'),
+           ('iot_gateway_bindings','UPDATE'), ('meter_config_versions','INSERT')) AS need(name,kind)
+         GROUP BY name`,
+      );
+      assert.equal(rows.length, 8);
+      for (const row of rows) assert.deepEqual([row.allowed, row.broad], [true, false], row.name);
+      throw stop;
+    }),
+    stop,
+  );
 });
 
 test('migration 014 records the gas trend table and grants only select, insert and delete', async () => {
@@ -1975,6 +2002,83 @@ test('malformed HTTP bodies, duplicate cookies and browser cross-site metadata c
   assert.equal((await call('/api/auth', { actor: operator })).value.user.id, operator.id);
   for (const path of ['/api/auth', '/api/reports', '/api/drafts', '/api/users', '/api/graphs'])
     assert.equal((await call(path, { actor: operator, method: 'PUT' })).status, 405);
+});
+
+test('a database connection that ends inside a transaction fails that request only', async () => {
+  // Without a listener for errors of clients in use, this ends the process and all its requests.
+  await assert.rejects(
+    transaction(runtime, async (client) => {
+      const { pid } = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0];
+      const lost = new Promise((resolve) => client.once('end', resolve));
+      await db.query('SELECT pg_terminate_backend($1)', [pid]);
+      await lost;
+      await client.query('SELECT 1');
+    }),
+  );
+  assert.equal((await runtime.query('SELECT 1 AS value')).rows[0].value, 1);
+});
+
+test('two password changes at once give one winner and no server error', async () => {
+  for (let round = 0; round < 3; round++) {
+    const actor = await autosaveActor();
+    const results = await Promise.all(
+      ['first', 'second'].map((word) =>
+        call('/api/auth', {
+          actor,
+          body: {
+            action: 'changePassword',
+            currentPassword: password,
+            password: 'Synthetic replacement phrase ' + word,
+          },
+        }),
+      ),
+    );
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 401]);
+  }
+});
+
+test('a new sign-in ends the session it replaces and leaves other devices signed in', async () => {
+  const user = await seed();
+  const first = await login(user);
+  const elsewhere = await login(user);
+  const again = await call('/api/auth', {
+    body: { action: 'login', username: user.name, password },
+    headers: { Cookie: first.cookie },
+  });
+  assert.equal(again.status, 200);
+  await assertStatus(401, call('/api/reports', { actor: first }));
+  await assertStatus(200, call('/api/reports', { actor: elsewhere }));
+  await assertStatus(200, call('/api/reports', { actor: { ...user, cookie: again.cookie } }));
+});
+
+test('a sign-in removes expired sessions of all accounts and old limits in bounded steps', async () => {
+  const gone = await seed();
+  const key = (name) => 'old-limit-' + name + '-' + gone.id;
+  await db.query(
+    `INSERT INTO meter_app.sessions(token_hash,user_id,auth_version,expires_at)
+     SELECT $1::text||n,$2,1,now()-interval '1 second' FROM generate_series(1,150) n`,
+    [gone.id, gone.id],
+  );
+  await db.query(
+    `INSERT INTO meter_app.rate_limits(key_hash,window_start,hits)
+     VALUES($1,now()-interval '25 hours',9),($2,now()-interval '23 hours',9)`,
+    [key('a'), key('b')],
+  );
+  const left = async () =>
+    (await dbRow('SELECT count(*)::int AS n FROM meter_app.sessions WHERE user_id=$1', [gone.id]))
+      .n;
+  await login(await seed());
+  // Another test may leave a few expired sessions, which count for the 100 of one sign-in.
+  const rest = await left();
+  assert.ok(rest >= 50 && rest < 150, String(rest));
+  await login(await seed());
+  assert.equal(await left(), 0);
+  assert.deepEqual(
+    await dbRows('SELECT key_hash FROM meter_app.rate_limits WHERE key_hash=ANY($1)', [
+      [key('a'), key('b')],
+    ]),
+    [{ key_hash: key('b') }],
+  );
 });
 
 test('login throttling persists across handler instances and canonical username variations', async () => {

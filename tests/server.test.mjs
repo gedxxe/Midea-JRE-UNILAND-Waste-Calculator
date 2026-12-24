@@ -13,8 +13,9 @@ import {
 import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';
-import { createPool } from '../server/db.js';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createPool, transaction } from '../server/db.js';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateHistory } from '../server/history-import.js';
@@ -43,6 +44,16 @@ test('password hashing uses salted Argon2id and accepts long passphrases without
   assert.throws(() => hashPassword('short'), /INVALID_PASSWORD/);
   assert.equal(username(' POWER-ENGINEER '), 'power-engineer');
   assert.throws(() => username('../admin'), /INVALID_USERNAME/);
+});
+test('sign-in works again after the comparison hash failed once', async () => {
+  const { dummyHash } = await import('../server/auth.js?fresh');
+  await assert.rejects(
+    dummyHash(() => Promise.reject(Error('out of memory'))),
+    /out of memory/,
+  );
+  const encoded = await dummyHash();
+  assert.match(encoded, /^\$argon2id\$/);
+  assert.equal(await dummyHash(), encoded);
 });
 test('production sessions are secure host-only cookies and duplicate or malformed cookies are rejected', () => {
   const token = secretToken();
@@ -118,6 +129,23 @@ test('only an opted-in loopback peer can supply the last forwarded address', () 
     assert.equal(clientAddress(req('127.0.0.1', forwarded), env), 'unknown');
   assert.equal(clientAddress(req('invalid', chain), env), 'unknown');
   assert.equal(clientAddress(req('127.0.0.1', chain), { ...env, VERCEL: '1' }), '203.0.113.10');
+});
+
+test('a transaction destroys a connection that cannot roll back and keeps the first error', async () => {
+  for (const answers of [true, false]) {
+    let released;
+    const client = {
+      query: async (sql) => {
+        if (sql === 'ROLLBACK' && !answers) throw new Error('Query read timeout');
+      },
+      release: (destroy) => (released = destroy),
+    };
+    const run = async () => {
+      throw new Error('first');
+    };
+    await assert.rejects(transaction({ connect: async () => client }, run), /^Error: first$/);
+    assert.equal(released, !answers);
+  }
 });
 
 test('database TLS verifies remote peers and requires explicit consent for plaintext off loopback', async () => {
@@ -532,4 +560,40 @@ test('time endpoint rejects POST and disables all response caches', async () => 
 test('WIB calendar crosses midnight independently of device timezone', () => {
   assert.equal(wibDate(Date.parse('2026-09-16T16:59:59Z')), '2026-09-16');
   assert.equal(wibDate(Date.parse('2026-09-16T17:00:00Z')), '2026-09-17');
+});
+// Runs a maintenance script in an empty folder, without the environment of this computer.
+async function runScript(name, args, env) {
+  const cwd = await mkdtemp(join(tmpdir(), 'meter-script-'));
+  try {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, '../scripts', name), ...args],
+      {
+        cwd,
+        env: { SystemRoot: process.env.SystemRoot, ...env },
+        encoding: 'utf8',
+        timeout: 20000,
+      },
+    );
+    return { status, output: stdout + stderr, files: await readdir(cwd) };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+test('the device script never prints a connection string that it cannot read', async () => {
+  const url = 'postgresql://user:synthetic-word@host:port/db';
+  const { status, output } = await runScript(
+    'iot-device.mjs',
+    ['revoke', '11111111-1111-4111-8111-111111111111', 'd-1'],
+    { DATABASE_MIGRATION_URL: url },
+  );
+  assert.equal(status, 1);
+  assert.doesNotMatch(output, /synthetic-word/);
+});
+test('a failed admin command leaves no empty credentials file that blocks the next one', async () => {
+  const { status, files } = await runScript('database.mjs', ['bootstrap', 'example-admin'], {
+    DATABASE_URL: 'postgresql://user@127.0.0.1:1/db',
+  });
+  assert.equal(status, 1);
+  assert.deepEqual(files, []);
 });

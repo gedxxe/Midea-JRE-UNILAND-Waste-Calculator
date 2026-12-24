@@ -30,8 +30,9 @@ try {
     const encoded = await hashPassword(password);
     const path = '.admin-setup.local.txt';
     // Exclusive creation prevents accidentally overwriting existing recovery information.
-    const { open } = await import('node:fs/promises');
+    const { open, rm } = await import('node:fs/promises');
     const handle = await open(path, 'wx', 0o600);
+    let empty = true;
     try {
       await transaction(db, async (client) => {
         await client.query('SELECT pg_advisory_xact_lock(728402)');
@@ -57,6 +58,7 @@ try {
           if (!row) throw new Error('Admin not found.');
           await client.query('DELETE FROM meter_app.sessions WHERE user_id=$1', [row.id]);
         }
+        empty = false;
         await handle.writeFile(
           'Username: ' +
             name +
@@ -67,6 +69,8 @@ try {
       });
     } finally {
       await handle.close();
+      // Without a password in it, the file would only block the next attempt.
+      if (empty) await rm(path);
     }
     console.log(
       'Admin credentials saved to .admin-setup.local.txt. Password change required at first login.',

@@ -139,7 +139,7 @@ All flags are off by default and belong to the server. Each needs its migration 
 
 The last three also need `IOT_ENABLED=1`. Without 011, 014, 016 or 017 only their function is missing.
 
-Rights of `meter_app_runtime`: migrations 010 to 019 grant their own when the role exists. Migration 009 grants nothing: give SELECT and INSERT on `iot_devices` and `iot_readings`, and UPDATE on `hits`, `window_start`, `last_received_at`, `token_hash` and `active` of `iot_devices`. The role must not change IDs, owners or stored events and must not delete them; deletion of a card runs through the function `iot_purge_device` only. If the role was created after a migration, repeat the grants from the SQL file.
+Rights of `meter_app_runtime`: migrations 010 to 019 grant their own when the role exists. `scripts/runtime-role.mjs` gives a role that it creates later the same rights. Migration 009 grants nothing by itself; the script gives SELECT and INSERT on `iot_devices` and `iot_readings`, and UPDATE on `hits`, `window_start`, `last_received_at`, `token_hash` and `active` of `iot_devices`. The role must not change IDs, owners or stored events and must not delete them; deletion of a card runs through the function `iot_purge_device` only. A role that was created by hand after a migration needs the grants from the SQL file.
 
 1. Follow the [migration steps](data.md) with a verified encrypted backup.
 2. Migration 018 takes a lock on the card registry. It waits at most five seconds for the lock, then stops without a change. While it holds the lock, uploads and card queries wait. Measure this on a copy with synthetic cards and choose a quiet time.

@@ -43,7 +43,7 @@ Check twice which database the variables name. For an existing one, make an [enc
 1. `npm ci`
 2. Set `DATABASE_MIGRATION_URL` and run `npm run db:migrate -- --apply`. Expected: a JSON line with the applied files; a second run applies nothing. The command stops when an applied file was changed. Migrations are never part of a build or a start.
 3. New database only: `node scripts/runtime-role.mjs --apply` creates `meter_app_runtime`. It reads the privileged connection from `DATABASE_URL` in a private `.env.local`, then writes both connections there. It never changes an existing role.
-4. Compare the grants with the migration files. The script grants the base tables; the grants of the meter tables are missing when the role was created after the migrations. [Rights for meters](iot.md#switch-on).
+4. Compare the grants with the migration files. The script gives a new role the rights of all applied migrations. A role that existed before keeps its rights and gets more only from a new migration. [Rights for meters](iot.md#switch-on).
 5. `npm run db:check` with the restricted `DATABASE_URL`. Expected: `Database connection succeeded.`
 6. Create the first admin with `npm run admin:create -- USERNAME`. [Accounts](data.md).
 
@@ -56,6 +56,8 @@ npm start
 ```
 
 - Put a proxy with HTTPS (Caddy, nginx, IIS) before the Node port and keep that port private. The proxy passes host and scheme and adds the client address as the last entry of `X-Forwarded-For`.
+- The server reads `dist` once at the start. A build changes nothing for open pages until the restart, and a browser never mixes files of two versions. For an update, build first, apply the migrations, then restart.
+- A stop with Ctrl+C, Ctrl+Break or `SIGTERM` finishes the open requests, for 10 seconds at most. A service manager on Windows must send a console event and wait that long; a killed process stops at once.
 - On a serverless platform, publish `dist`, run `api/` and copy the rewrites and headers of [vercel.json](../vercel.json).
 - The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.
 - USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/MANUAL.md#adaptive-gateway-uplink)).
