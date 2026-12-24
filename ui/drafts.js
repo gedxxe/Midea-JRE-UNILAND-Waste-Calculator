@@ -357,7 +357,8 @@ export function createDraftAutosave({
       unanswered.find((copy) => sameWorkspace(copy.workspace, normalized(saved.workspace)));
     if (own && !sameWorkspace(own.workspace, serverCopy?.workspace)) {
       serverCopy = { version, workspace: own.workspace };
-      for (const draft of [...own.periods, ...workspaceDrafts(own.workspace)])
+      // An equal workspace proves nothing about the periods that were sent with it.
+      for (const draft of workspaceDrafts(own.workspace))
         if (periodKey(draft)) bases.set(periodKey(draft), structuredClone(draft));
     }
     const acknowledged = serverCopy?.version === version ? serverCopy.workspace : null;
@@ -618,7 +619,7 @@ export function createDraftAutosave({
         batch = batch.slice(0, -1);
       lastAttempt = performance.now();
       status('draftSyncing');
-      unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace), periods: batch }];
+      unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace) }];
       try {
         const result = await request('/api/drafts', {
           body: {
@@ -1105,7 +1106,7 @@ export function createDraftAutosave({
     };
     if (new TextEncoder().encode(JSON.stringify(body)).length > 60000) return;
     // A page that comes back continues from this copy when the account holds it.
-    unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace), periods: batch }];
+    unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace) }];
     void request('/api/drafts', { body, keepalive: true }).catch(() => {});
   });
   return {
