@@ -889,6 +889,10 @@ test('another device that changed the same reading after a lost answer is still 
 test('an equal workspace of another device does not confirm a queued correction', async (t) => {
   const { autosave, writes, read, setDraft, cloud, gates, advanceVersion } = await harness(t);
   const stored = structuredClone(read().drafts.JRE);
+  gates.periodDocument = (key) =>
+    key.includes('10-03')
+      ? { key, version: 1, draft: structuredClone(stored) }
+      : { key, version: 0, draft: null };
   gates.failWrites = true;
   read().drafts.JRE.rows[0].start[0] = '777';
   autosave.changed();
@@ -902,11 +906,6 @@ test('an equal workspace of another device does not confirm a queued correction'
   cloud().drafts.JRE = structuredClone(next);
   advanceVersion(2);
   gates.failWrites = false;
-  gates.periodDocument = (key) => ({
-    key,
-    version: 1,
-    draft: structuredClone(key.includes('10-03') ? stored : next),
-  });
   await autosave.flushAll();
   const sent = writes.filter((write) => write.periods?.length).at(-1);
   assert.equal(sent.baseVersion, 2);
