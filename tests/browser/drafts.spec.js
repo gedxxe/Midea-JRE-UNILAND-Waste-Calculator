@@ -1347,3 +1347,61 @@ test('Undo after a restored backup keeps what was typed since', async ({ page })
   expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('100');
   expect(state.workspace.drafts.JRE.rows[1].start[0]).toBe('800');
 });
+
+test('a restored backup keeps newer unsent readings of a period that is not on the page', async ({
+  page,
+}) => {
+  const state = await setup(page, { workspace: undoWorkspaceStart() });
+  const choose = async (start, end) => {
+    await page.locator('#start-date').fill(start);
+    await page.locator('#end-date').fill(end);
+    await page.clock.runFor(500);
+    await expect(page.locator('.entry-column')).not.toHaveAttribute('inert', '');
+  };
+  await savedInAccount(page);
+  state.offline = true;
+  // The backup was made while this period waited with one reading only.
+  const older = undoWorkspaceStart();
+  const waiting = createDraft('JRE', '2026-10-05', '2026-10-06');
+  waiting.rows[1].start[0] = '200';
+  const backup = createDraftBackup({ ...older, pendingPeriods: [waiting] }, user.id);
+  await choose('2026-10-05', '2026-10-06');
+  await cell(page).fill('777');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#draft-backup-file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(backup),
+  });
+  await expect(page.locator('#start-date')).toHaveValue('2026-10-01');
+  state.offline = false;
+  await savedInAccount(page);
+  const stored = state.documents.get('JRE:daily:2026-10-05:2026-10-06').snapshot.draft;
+  expect(stored.rows[0].start[0]).toBe('777');
+  expect(stored.rows[1].start[0]).toBe('200');
+});
+
+test('a date can change again after undated readings joined their period', async ({ page }) => {
+  await setup(page, { workspace: dailyWorkspace() });
+  const next = createDraft('JRE', '2026-10-06', '2026-10-07');
+  next.rows[1].start[0] = '900';
+  await page.route('**/api/drafts?**', (route) => {
+    const key = new URL(route.request().url()).searchParams.get('period');
+    const known = key === periodKey(next);
+    return route.fulfill({ json: { key, draft: known ? next : null, version: known ? 3 : 0 } });
+  });
+  const choose = async (start, end) => {
+    await page.locator('#start-date').fill(start);
+    await page.locator('#end-date').fill(end);
+  };
+  await choose('', '');
+  await cell(page, 1, 'end').fill('777');
+  await choose('2026-10-05', '2026-10-06');
+  await savedInAccount(page);
+  // Its End differs from the stored Start of the next period. That is no reason to stay.
+  await page.locator('#end-date').fill('2026-10-07');
+  await page.locator('#start-date').fill('2026-10-06');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#start-date')).toHaveValue('2026-10-06');
+  await expect(cell(page, 1)).toHaveValue('900');
+});

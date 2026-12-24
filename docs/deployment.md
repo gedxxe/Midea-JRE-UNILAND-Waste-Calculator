@@ -92,6 +92,7 @@ GitHub settings to check: pull request and Quality gate required for `main`, con
 - Normal way: a pull request that reverts the change, with all checks.
 - Urgent: return the host to the last checked deployment, test it, then revert in Git.
 - A code rollback does not change the database. Before you go back behind a migration, check that the older code accepts the saved formats; the database refuses writes of older layouts on purpose. [Data](data.md).
+- Do not roll back below v0.13.11-alpha while an account has two values for one shared shift reading. The older page cannot open that account. Correct forward instead, and ask operators to reload open pages.
 
 For a fault report, note version, commit and source hash from `/build-info.json`, the browser and a synthetic example.
 

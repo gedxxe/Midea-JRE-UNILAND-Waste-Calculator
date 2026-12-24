@@ -885,3 +885,47 @@ test('another device that changed the same reading after a lost answer is still 
   assert.equal(autosave.conflicted(), true);
   assert.equal(cloud().drafts.JRE.rows[0].end[0], '999');
 });
+
+test('an equal workspace of another device does not confirm a queued correction', async (t) => {
+  const { autosave, writes, read, setDraft, cloud, gates, advanceVersion } = await harness(t);
+  const stored = structuredClone(read().drafts.JRE);
+  gates.periodDocument = (key) =>
+    key.includes('10-03')
+      ? { key, version: 1, draft: structuredClone(stored) }
+      : { key, version: 0, draft: null };
+  gates.failWrites = true;
+  read().drafts.JRE.rows[0].start[0] = '777';
+  autosave.changed();
+  await autosave.flushAll();
+  const next = createDraft('JRE', '2026-10-04', '2026-10-05');
+  next.rows[0].start[0] = '110';
+  setDraft(next);
+  autosave.changed({ periodOnly: true });
+  await autosave.flushAll();
+  // The other device moved to the same day. The queued correction was never stored.
+  cloud().drafts.JRE = structuredClone(next);
+  advanceVersion(2);
+  gates.failWrites = false;
+  await autosave.flushAll();
+  const sent = writes.filter((write) => write.periods?.length).at(-1);
+  assert.equal(sent.baseVersion, 2);
+  assert.equal(sent.periods[0].rows[0].start[0], '777');
+});
+
+test('an example without dates does not join a stored period', async (t) => {
+  const { autosave, gates, read, setDraft } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '200';
+  gates.periodDocument = (key) => ({ key, draft: stored, version: 4 });
+  const example = createDraft('JRE');
+  example.isExample = true;
+  example.rows[1].start[0] = '777';
+  setDraft(example);
+  autosave.changed();
+  const target = changeDraftPeriod(example, '2026-10-05', '2026-10-06');
+  await assert.rejects(
+    autosave.navigate([target], () => assert.fail('must not open'), true),
+    /DRAFT_CONFLICT/,
+  );
+  assert.equal(read().drafts.JRE.rows[1].start[0], '777');
+});

@@ -360,6 +360,17 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
   next.gas?.entries.forEach((entry, i) => {
     entry.enabled = draft.gas?.entries[i]?.enabled === true;
   });
+  // The first dates of a draft do not start another period.
+  if (['startDate', 'endDate'].every((key) => !draft[key] || draft[key] === next[key])) {
+    next.utilities = structuredClone(draft.utilities);
+    const point = (value, i) => copyGasPoint(value, draft.gas, draft.plantKey, i);
+    next.gas?.entries.forEach((entry, i) => {
+      entry.refills = (draft.gas?.entries[i]?.refills ?? []).map((event) => ({
+        before: point(event.before, i),
+        after: point(event.after, i),
+      }));
+    });
+  }
   return next;
 }
 
@@ -672,6 +683,35 @@ export function emptyPeriodBaseline(draft, lookup) {
     draft.endTime,
     config,
   );
+}
+
+// A restored backup may hold an older copy of a period that waits for the account and is not
+// on the page. Its blank fields take the waiting readings. Returns the new queue.
+export function fillRestoredPeriods(workspace, waiting, restored, lookup) {
+  const held = new Map(waiting.map((draft) => [periodKey(draft), draft])),
+    queue = new Map(held);
+  const fill = (draft) => {
+    const old = held.get(periodKey(draft));
+    if (!old) return draft;
+    // The dates name the period, not its times. Readings must not move to another time.
+    if (old.startTime !== draft.startTime || old.endTime !== draft.endTime)
+      throw Error('shiftConflict');
+    const [before, blank, now] = alignVersions(
+      [old, emptyPeriodBaseline(draft, lookup), draft],
+      lookup,
+    );
+    for (const [key, empty] of Object.entries(BLANK_COLLECTIONS))
+      if (now[key]) blank[key] ??= empty();
+    const filled = undoFields(before, blank, now);
+    syncGasVersion(filled.gas, filled.plantKey);
+    return filled;
+  };
+  for (const draft of restored) queue.set(periodKey(draft), fill(draft));
+  for (const collection of WORKSPACE_COLLECTIONS)
+    for (const plant of ['JRE', 'UNILAND'])
+      workspace[collection][plant] = fill(workspace[collection][plant]);
+  for (const draft of workspaceDrafts(workspace)) queue.delete(periodKey(draft));
+  return [...queue.values()];
 }
 
 export function prepareMeterDraftEdit(draft, catalog) {
