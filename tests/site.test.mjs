@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import { APP_ROUTES, routeForPath } from '../routes.js';
 import { pageViewFilter, analyticsPaths } from '../analytics.js';
 import { RUNTIME_FILES } from '../scripts/assets.mjs';
-import { createLocalServer } from '../scripts/local-server.mjs';
-import { once } from 'node:events';
-import { get } from 'node:http';
+import { createLocalServer, stopOnSignal } from '../scripts/local-server.mjs';
+import { EventEmitter, once } from 'node:events';
+import { Agent, get } from 'node:http';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -138,6 +138,39 @@ test('the built site keeps the files of its start and lets a browser check them 
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(dist, { recursive: true });
+  }
+});
+
+test('a stop finishes the open request, takes no new one and has a limit', async () => {
+  for (const hangs of [false, true]) {
+    const signals = new EventEmitter();
+    const arrived = new EventEmitter();
+    let finish;
+    const server = createLocalServer({
+      handlers: new Map([
+        ['/api/slow', (_req, res) => (arrived.emit('request'), (finish = () => res.end('saved')))],
+      ]),
+    });
+    const stopped = new Promise((exit) => stopOnSignal(server, { signals, exit, limit: 200 }));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const options = { port: server.address().port, path: '/api/slow', agent: new Agent() };
+    options.agent.keepAlive = true;
+    const answer = new Promise((resolve) => {
+      get(options, async (res) => resolve((await res.toArray()).join(''))).on('error', () =>
+        resolve('cut'),
+      );
+    });
+    await once(arrived, 'request');
+    const start = performance.now();
+    signals.emit('SIGTERM');
+    await assert.rejects(fetch('http://127.0.0.1:' + options.port + '/app'));
+    if (!hangs) finish();
+    assert.equal(await stopped, hangs ? 1 : 0);
+    if (!hangs) assert.equal(await answer, 'saved');
+    assert.ok(performance.now() - start < 1500);
+    options.agent.destroy();
+    server.closeAllConnections();
   }
 });
 

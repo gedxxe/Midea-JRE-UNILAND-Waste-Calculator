@@ -130,3 +130,20 @@ export function createLocalServer({
     }
   });
 }
+// A stop finishes the open requests, so that a save gets its answer. Windows sends these
+// signals for Ctrl+C, Ctrl+Break and a closed console; a killed process gets none.
+export function stopOnSignal(
+  server,
+  { signals = process, exit = process.exit, limit = 10000 } = {},
+) {
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return exit(1);
+    stopping = true;
+    setTimeout(() => exit(1), limit).unref();
+    server.close(() => exit(0));
+    // A browser keeps its connection open after the answer.
+    setInterval(() => server.closeIdleConnections(), 100).unref();
+  };
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) signals.on(name, stop);
+}
