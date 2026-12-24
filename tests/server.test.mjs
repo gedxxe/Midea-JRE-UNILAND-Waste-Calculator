@@ -14,7 +14,8 @@ import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';
 import { createPool, transaction } from '../server/db.js';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateHistory } from '../server/history-import.js';
@@ -559,4 +560,33 @@ test('time endpoint rejects POST and disables all response caches', async () => 
 test('WIB calendar crosses midnight independently of device timezone', () => {
   assert.equal(wibDate(Date.parse('2026-09-16T16:59:59Z')), '2026-09-16');
   assert.equal(wibDate(Date.parse('2026-09-16T17:00:00Z')), '2026-09-17');
+});
+// Runs a maintenance script in an empty folder, without the environment of this computer.
+async function runScript(name, args, env) {
+  const cwd = await mkdtemp(join(tmpdir(), 'meter-script-'));
+  try {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, '../scripts', name), ...args],
+      {
+        cwd,
+        env: { SystemRoot: process.env.SystemRoot, ...env },
+        encoding: 'utf8',
+        timeout: 20000,
+      },
+    );
+    return { status, output: stdout + stderr, files: await readdir(cwd) };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+test('the device script never prints a connection string that it cannot read', async () => {
+  const url = 'postgresql://user:synthetic-word@host:port/db';
+  const { status, output } = await runScript(
+    'iot-device.mjs',
+    ['revoke', '11111111-1111-4111-8111-111111111111', 'd-1'],
+    { DATABASE_MIGRATION_URL: url },
+  );
+  assert.equal(status, 1);
+  assert.doesNotMatch(output, /synthetic-word/);
 });
