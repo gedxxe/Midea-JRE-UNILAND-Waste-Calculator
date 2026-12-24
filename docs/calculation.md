@@ -235,7 +235,7 @@ Electricity, gas, Water, flow and manual totals are recorded for each period sep
 ### Shared readings
 
 - A reading belongs to factory, date and time. Periods of the same factory that meet at the same moment share electricity, T1 to T4, gas stock (with unit and temperature), Water and flow.
-- A shared value fills an empty field only when there is one value for that moment. Different values stay visible, and a bundled copy is blocked until they agree. Nothing is overwritten.
+- A shared value fills an empty field only when there is one value for that moment. Different values stay visible and are saved, and a bundled copy is blocked until they agree. Nothing is overwritten.
 - When start and end of one draft have the same timestamp, the two columns are independent.
 - A field that the operator cleared stays cleared. Clearing a shared field keeps a JRE R32 value that was recorded in another unit.
 - Water is not added to a period that never used Water.
