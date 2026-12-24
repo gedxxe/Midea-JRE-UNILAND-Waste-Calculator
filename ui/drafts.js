@@ -49,6 +49,8 @@ export function createDraftAutosave({
   const navigationSeeds = new Map(),
     periodVersions = new Map();
   let meterRecovery = false;
+  // Copies whose write got no answer. The account may hold one of them.
+  let unanswered = [];
   let periods = [],
     previous = null,
     periodSequence = null;
@@ -349,6 +351,14 @@ export function createDraftAutosave({
   }
   function rebase(saved) {
     if (!saved.workspace || saved.version === version) return false;
+    const own =
+      saved.version === version + 1 &&
+      unanswered.find((copy) => sameWorkspace(copy.workspace, normalized(saved.workspace)));
+    if (own && !sameWorkspace(own.workspace, serverCopy?.workspace)) {
+      serverCopy = { version, workspace: own.workspace };
+      for (const draft of [...own.periods, ...workspaceDrafts(own.workspace)])
+        if (periodKey(draft)) bases.set(periodKey(draft), structuredClone(draft));
+    }
     const acknowledged = serverCopy?.version === version ? serverCopy.workspace : null;
     // A queued period keeps its own token until its stored copy is merged and verified.
     if (periods.some((draft) => !bases.has(periodKey(draft)))) return false;
@@ -418,6 +428,7 @@ export function createDraftAutosave({
     const queued = new Set(periods.map(periodKey));
     updateReferences(saved.records?.filter(({ key }) => !queued.has(key)));
     version = saved.version;
+    unanswered = [];
     serverCopy = { version, workspace: remoteCopy };
     workspaceSaved = true;
     accountAt = timestamp(saved.updated_at);
@@ -605,6 +616,7 @@ export function createDraftAutosave({
         batch = batch.slice(0, -1);
       lastAttempt = performance.now();
       status('draftSyncing');
+      unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace), periods: batch }];
       try {
         const result = await request('/api/drafts', {
           body: {
@@ -619,6 +631,7 @@ export function createDraftAutosave({
         if (!Number.isSafeInteger(result.version) || result.version < version)
           throw Error('INVALID_ACK');
         version = result.version;
+        unanswered = [];
         serverCopy = { version, workspace: normalized(workspace) };
         workspaceSaved = true;
         accountAt = timestamp(result.updated_at);
@@ -805,6 +818,7 @@ export function createDraftAutosave({
     lastSynced = '';
     version = 0;
     serverCopy = null;
+    unanswered = [];
     firstDirty = 0;
     lastAttempt = -Infinity;
     retry = 30000;
