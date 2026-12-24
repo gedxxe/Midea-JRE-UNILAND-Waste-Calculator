@@ -13,6 +13,7 @@ import {
   submitSignIn,
 } from './fixtures.js';
 import { readFile } from 'node:fs/promises';
+import { draftMessages } from '../../i18n/accounts.js';
 
 const operator = testUser('r-operator');
 const downloadText = async (download) => readFile(await download.path(), 'utf8');
@@ -1866,4 +1867,31 @@ test('every meter row is printed, and the shift button stays inside a narrow pag
   await page.locator('#reading-mode').selectOption('workingHours');
   const box = await page.locator('#work-copy-morning').boundingBox();
   expect(box.x + box.width).toBeLessThanOrEqual(360);
+});
+
+test('no save status is cut on a narrow phone in any language', async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/app');
+  const pill = page.locator('#sync-pill-text');
+  await expect(pill).toBeVisible();
+  const cut = [];
+  for (const [column, language] of ['en', 'zh-CN', 'id'].entries()) {
+    await page.locator('#language-select').selectOption(language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    const texts = Object.entries(draftMessages)
+      .filter(([key]) => key.startsWith('sync'))
+      .map(([, text]) => text[column].replace('{time}', '20:15').replace('{count}', '2'));
+    cut.push(
+      ...(await pill.evaluate(
+        (el, values) =>
+          values.filter((value) => {
+            el.textContent = value;
+            return el.scrollWidth > el.clientWidth;
+          }),
+        texts,
+      )),
+    );
+  }
+  expect(cut).toEqual([]);
 });
