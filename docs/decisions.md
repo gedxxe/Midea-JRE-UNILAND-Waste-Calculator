@@ -236,6 +236,7 @@ Counts from `schema.js`: 34 equipment rows, 48 meters.
 - `L4` (2026-12-22) The workspace footer says `Engineered with ❤️ by gede` in every language. The welcome page keeps `Made with ❤️ by gedxxe for Midea JRE Engineering Department` (2026-10-22).
 - `L5` (2026-10-28) The slogan is `Tired of manual meter recording? Try Energy Record.` with its Chinese and Indonesian equivalents. Changes to panel texts must not alter it. The welcome title is Energy Record / 能源记录 / Catatan Energi.
 - `L6` (2026-10-22) Operators type the readings of the daily report. Do not say that this report reads the meters by itself.
+- `L7` (2026-12-24) Every figure of the documents has the one style of [figure-style.md](../agentic/figure-style.md): Times, white paper, thin lines, one meaning for each colour, a numbered caption. `docs/figures/generate.py` draws it with values from the code. Never edit an SVG by hand, and leave out a figure that explains no more than a sentence.
 
 ## Security
 
