@@ -49,7 +49,7 @@ import { createPool, transaction } from '../../server/db.js';
 import { authHandler, usersHandler } from '../../server/auth-handlers.js';
 import { HttpError } from '../../server/http.js';
 import { reportsHandler } from '../../server/reports.js';
-import { migrate } from '../../scripts/migrations.mjs';
+import { migrate, grantRuntimeRights } from '../../scripts/migrations.mjs';
 import { exampleDraft } from '../../examples.js';
 
 if (!process.env.TEST_DATABASE_URL)
@@ -441,6 +441,33 @@ test('migration 013 records both gas tables and grants only operational columns 
       updates: true,
     });
   }
+});
+
+test('a runtime role that is created after the migrations gets the rights of every migration', async () => {
+  const stop = Error('roll back');
+  await assert.rejects(
+    transaction(db, async (client) => {
+      const { rowCount } = await client.query(
+        "SELECT 1 FROM pg_roles WHERE rolname='meter_app_runtime'",
+      );
+      if (!rowCount) await client.query('CREATE ROLE meter_app_runtime');
+      await client.query('REVOKE ALL ON ALL TABLES IN SCHEMA meter_app FROM meter_app_runtime');
+      await grantRuntimeRights(client);
+      const { rows } = await client.query(
+        `SELECT name, bool_and(has_any_column_privilege('meter_app_runtime','meter_app.'||name,kind)) AS allowed,
+                has_table_privilege('meter_app_runtime','meter_app.'||name,'UPDATE') AS broad
+         FROM (VALUES ('iot_devices','SELECT'), ('iot_devices','INSERT'), ('iot_devices','UPDATE'),
+           ('iot_readings','SELECT'), ('iot_readings','INSERT'), ('iot_refresh_requests','UPDATE'),
+           ('iot_gas_live','UPDATE'), ('iot_gas_trend','INSERT'), ('iot_gateways','INSERT'),
+           ('iot_gateway_bindings','UPDATE'), ('meter_config_versions','INSERT')) AS need(name,kind)
+         GROUP BY name`,
+      );
+      assert.equal(rows.length, 8);
+      for (const row of rows) assert.deepEqual([row.allowed, row.broad], [true, false], row.name);
+      throw stop;
+    }),
+    stop,
+  );
 });
 
 test('migration 014 records the gas trend table and grants only select, insert and delete', async () => {

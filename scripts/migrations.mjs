@@ -33,3 +33,20 @@ export async function migrate(database) {
     return applied;
   });
 }
+
+// Migrations grant rights to meter_app_runtime only when the role exists. For a role that is
+// created later, this repeats the grant blocks of the applied files. 009 has none.
+export async function grantRuntimeRights(client) {
+  const { rows } = await client.query('SELECT name FROM meter_app.migrations ORDER BY name');
+  for (const { name } of rows) {
+    const sql = await readFile(new URL('../migrations/' + name, import.meta.url), 'utf8');
+    for (const [block] of sql.matchAll(/^DO \$\$[\s\S]*?^END;?\s*\$\$;/gm))
+      if (block.includes('TO meter_app_runtime')) await client.query(block);
+    if (name === '009_iot_readings.sql')
+      await client.query(
+        `GRANT SELECT,INSERT ON meter_app.iot_devices,meter_app.iot_readings TO meter_app_runtime;
+         GRANT UPDATE(hits,window_start,last_received_at,token_hash,active)
+           ON meter_app.iot_devices TO meter_app_runtime`,
+      );
+  }
+}

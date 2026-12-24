@@ -26,7 +26,7 @@ Code: `server/auth.js`, `server/auth-handlers.js`, `server/http.js`, `ui/account
 Variables are in [deployment](deployment.md). Development and production have separate databases, database accounts and secrets.
 
 1. Create the database, set the privileged connection, run `npm ci` and then `npm run db:migrate -- --apply`.
-2. Run `node scripts/runtime-role.mjs --apply` once, with the privileged connection as `DATABASE_URL` in `.env.local`. It creates the role `meter_app_runtime`, writes both connections to that file and checks that the role can save, but cannot rewrite revisions or create tables. It stops when the role exists.
+2. Run `node scripts/runtime-role.mjs --apply` once, with the privileged connection as `DATABASE_URL` in `.env.local`. It creates the role `meter_app_runtime` with the rights of all applied migrations, writes both connections to that file and checks that the role can save, but cannot rewrite revisions or create tables. It stops when the role exists.
 3. Run `npm run admin:create -- example-admin`. The temporary password is in `.admin-setup.local.txt`. Read it privately, sign in, change it and delete the file.
 4. Create operators under **Manage accounts** in the account menu.
 
