@@ -7,6 +7,9 @@ import {
   changeDraftPeriod,
   emptyWorkingHours,
   useDailyMorning,
+  sameWorkspace,
+  queueDepartedPeriods,
+  undoWorkspace,
 } from './storage.js';
 import { createIotReading } from './ui/iot.js';
 import { initPageViews, createNavigation, showBuildInfo } from './ui/navigation.js';
@@ -413,7 +416,7 @@ const backupControls = createBackupControls({
   lookup: lookupMeterConfig,
   read: () => autosave?.workspace() || { version: 4, drafts, workingHours, nightShifts },
   apply(workspace) {
-    const pendingPeriods = workspace.pendingPeriods ?? autosave.workspace().pendingPeriods;
+    const restored = workspace.pendingPeriods || [];
     // Validate the entire merged workspace before replacing anything. Legacy backups keep Night.
     workspace = restoreWorkspace(
       JSON.stringify({
@@ -423,6 +426,12 @@ const backupControls = createBackupControls({
       }),
       lookupMeterConfig,
     );
+    // Periods that still wait for the account stay, with the draft that is replaced.
+    const waiting = autosave.workspace();
+    const pendingPeriods = [
+      ...queueDepartedPeriods(waiting.pendingPeriods, waiting, workspace),
+      ...restored,
+    ];
     rememberUndo();
     drafts = workspace.drafts;
     // Legacy backups predate this trial. Keep the current trial copy when absent.
@@ -796,20 +805,26 @@ function toast(message) {
     $('toast').hidden = true;
   }, 5500);
 }
+const workspaceCopy = () =>
+  structuredClone({
+    drafts,
+    workingHours,
+    nightShifts,
+    reportLinks: accounts.getLinks(),
+    pendingPeriods: autosave?.workspace().pendingPeriods || [],
+  });
+// Undo compares the workspace before and right after the action. An action changes it at
+// once; only a move to another period installs its drafts later.
 function rememberUndo() {
-  undo = {
-    plant,
-    mode,
-    workspace: structuredClone({
-      drafts,
-      workingHours,
-      nightShifts,
-      reportLinks: accounts.getLinks(),
-      pendingPeriods: autosave?.workspace().pendingPeriods || [],
-    }),
-  };
-  $('undo-change').hidden = false;
+  const before = workspaceCopy();
+  const action = { plant, mode, before, after: before, open: true };
+  undo = action;
+  queueMicrotask(() => {
+    action.open = false;
+  });
+  $('undo-change').hidden = true;
 }
+const undoResult = () => undoWorkspace(undo.before, undo.after, workspaceCopy(), lookupMeterConfig);
 function changed(periodOnly = false, edits = [], utilityEdits = []) {
   if (utilityEdits.length)
     putPeriods(plant, shareUtilityEdits(periodsFor(plant), mode, utilityEdits));
@@ -822,6 +837,10 @@ function changed(periodOnly = false, edits = [], utilityEdits = []) {
   $('save-status').textContent = t(saveStatus);
   renderResults();
   autosave?.changed({ periodOnly });
+  if (!undo) return;
+  if (undo.open || periodOnly) undo.after = workspaceCopy();
+  undo.open = false;
+  $('undo-change').hidden = !undoResult().changed;
 }
 let periodNavigation = Promise.resolve();
 let navigationTicket = 0;
@@ -1603,18 +1622,17 @@ $('clear-plant').addEventListener('click', () => {
 });
 $('undo-change').addEventListener('click', () => {
   if (!undo) return;
-  plant = undo.plant;
-  mode = undo.mode || 'daily';
-  if (undo.workspace) {
-    drafts = undo.workspace.drafts;
-    workingHours = undo.workspace.workingHours || emptyWorkingHours();
-    nightShifts = undo.workspace.nightShifts || emptyNightShifts();
-    accounts.setLinks(undo.workspace.reportLinks);
-    autosave.restorePeriods(undo.workspace.pendingPeriods || []);
-    rawExport.reset();
-    importEditor.reset();
-    $('import-dialog').close();
-  } else setCurrent(undo.draft);
+  const { workspace, baseline } = undoResult();
+  // Move only to a draft that Undo changes.
+  const collection = { workingHours: 'workingHours', nightShift: 'nightShifts' }[undo.mode];
+  const slot = (copy) => copy[collection || 'drafts'][undo.plant];
+  if (!sameWorkspace(slot(workspace), slot(workspaceCopy()))) ({ plant, mode } = undo);
+  ({ drafts, workingHours, nightShifts } = workspace);
+  accounts.setLinks(workspace.reportLinks);
+  autosave.restorePeriods(workspace.pendingPeriods, baseline);
+  rawExport.reset();
+  importEditor.reset();
+  $('import-dialog').close();
   undo = null;
   $('undo-change').hidden = true;
   mountPlant();

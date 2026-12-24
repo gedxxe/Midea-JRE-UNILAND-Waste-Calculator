@@ -200,10 +200,11 @@ test('legacy backup retains work data and workspace Undo restores both modes', a
   await page.locator('#reading-mode').selectOption('daily');
   await expect(cell(page)).toHaveValue('99999');
   await page.locator('#undo-change').click();
-  await expect(page.locator('#reading-mode')).toHaveValue('workingHours');
-  await expect(cell(page, 0, 'end')).toHaveValue('123.5');
-  await page.locator('#reading-mode').selectOption('daily');
+  // The restore did not change the shift, so Undo stays on the draft that it changes.
+  await expect(page.locator('#reading-mode')).toHaveValue('daily');
   await expect(cell(page)).toHaveValue('100000');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await expect(cell(page, 0, 'end')).toHaveValue('123.5');
   expect(errors).toEqual([]);
 });
 
