@@ -360,6 +360,17 @@ export function changeDraftPeriod(draft, startDate, endDate, origin = draft, loo
   next.gas?.entries.forEach((entry, i) => {
     entry.enabled = draft.gas?.entries[i]?.enabled === true;
   });
+  // The first dates of a draft do not start another period.
+  if (['startDate', 'endDate'].every((key) => !draft[key] || draft[key] === next[key])) {
+    next.utilities = structuredClone(draft.utilities);
+    const point = (value, i) => copyGasPoint(value, draft.gas, draft.plantKey, i);
+    next.gas?.entries.forEach((entry, i) => {
+      entry.refills = (draft.gas?.entries[i]?.refills ?? []).map((event) => ({
+        before: point(event.before, i),
+        after: point(event.after, i),
+      }));
+    });
+  }
   return next;
 }
 

@@ -13,6 +13,7 @@ import {
   sameWorkspace,
   undoWorkspace,
   fillRestoredPeriods,
+  changeDraftPeriod,
   restorePeriodDraft,
 } from '../storage.js';
 import {
@@ -637,4 +638,25 @@ test('a restored backup never moves a reading to another shift time', () => {
   const backup = createWorkingHoursDraft('JRE', '2026-12-01', '08:00', '17:00');
   backup.rows[0].end[0] = '500';
   assert.throws(() => fillRestoredPeriods(workspace, [waiting], [backup]), /shiftConflict/);
+});
+
+test('the first dates of a draft keep its manual totals, notes and refills', () => {
+  const draft = createDraft('JRE');
+  draft.utilities[0] = { value: '12.5', note: 'tank changed' };
+  draft.gas.entries[0].enabled = true;
+  draft.gas.entries[0].refills = [
+    { before: { reading: '10', temperature: '' }, after: { reading: '90', temperature: '' } },
+  ];
+  const check = (next) => {
+    assert.deepEqual(next.utilities[0], draft.utilities[0]);
+    assert.deepEqual(next.gas.entries[0].refills, draft.gas.entries[0].refills);
+  };
+  const half = changeDraftPeriod(draft, '2026-12-01', '');
+  check(half);
+  const dated = changeDraftPeriod(half, '2026-12-01', '2026-12-02', draft);
+  check(dated);
+  // Another period starts without them.
+  const other = changeDraftPeriod(dated, '2026-12-05', '2026-12-06');
+  assert.equal(other.utilities[0].value, '');
+  assert.deepEqual(other.gas.entries[0].refills, []);
 });
