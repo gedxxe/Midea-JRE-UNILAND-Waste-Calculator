@@ -1199,6 +1199,21 @@ test('readings typed without a date are kept when a stored period is chosen', as
   await expect(page.locator('#end-date')).toHaveValue('');
 });
 
+test('leaving the page at once still sends a shift that was not read from the account', async ({
+  page,
+}) => {
+  const state = await setup(page, {
+    workspace: dailyWorkspace(createDraft('JRE', '2026-10-05', '2026-10-06')),
+  });
+  await savedInAccount(page);
+  await page.locator('#reading-mode').selectOption('workingHours');
+  await cell(page).fill('4321');
+  const writes = state.writes;
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect.poll(() => state.writes).toBe(writes + 1);
+  expect(state.workspace.workingHours.JRE.rows[0].start[0]).toBe('4321');
+});
+
 const savedInAccount = async (page) => {
   await page.keyboard.press('Control+s');
   await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');

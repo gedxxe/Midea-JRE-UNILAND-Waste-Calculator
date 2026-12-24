@@ -51,6 +51,7 @@ export function createDraftAutosave({
   let meterRecovery = false;
   // Copies whose write got no answer. The account may hold one of them.
   let unanswered = [];
+  let reading = false;
   let periods = [],
     previous = null,
     periodSequence = null;
@@ -552,9 +553,10 @@ export function createDraftAutosave({
             continue;
           }
           status('draftLoading');
+          reading = true;
           const result = await request('/api/drafts?' + new URLSearchParams({ period: key }), {
             signal: AbortSignal.timeout(20000),
-          });
+          }).finally(() => (reading = false));
           if (identity !== epoch) return false;
           if (result.key !== key || !Number.isSafeInteger(result.version) || result.version < 0)
             throw Error('DRAFT_CONFLICT');
@@ -1076,10 +1078,17 @@ export function createDraftAutosave({
       render();
     }
   });
+  // A period that was not read yet goes out without a version. The server stores it only when
+  // it has no copy, so it must not be known here or open in the account.
+  const unread = () =>
+    !replacements.size &&
+    ![...periodVersions.keys(), ...workspaceDrafts(serverCopy?.workspace).map(periodKey)].some(
+      (key) => navigationSeeds.has(key),
+    );
   window.addEventListener('pagehide', () => {
     if (!dirty) return;
     backup();
-    if (!user || !ready || pending || conflict || navigationSeeds.size || !canWrite()) return;
+    if (!user || !ready || (pending && !reading) || conflict || !unread() || !canWrite()) return;
     const workspace = read();
     let batch = periods.slice(0, PERIOD_BATCH_SIZE);
     while (
@@ -1094,8 +1103,10 @@ export function createDraftAutosave({
       periods: batch,
       periodVersions: Object.fromEntries(periodVersions),
     };
-    if (new TextEncoder().encode(JSON.stringify(body)).length <= 60000)
-      void request('/api/drafts', { body, keepalive: true }).catch(() => {});
+    if (new TextEncoder().encode(JSON.stringify(body)).length > 60000) return;
+    // A page that comes back continues from this copy when the account holds it.
+    unanswered = [...unanswered.slice(-3), { workspace: normalized(workspace), periods: batch }];
+    void request('/api/drafts', { body, keepalive: true }).catch(() => {});
   });
   return {
     reset,
