@@ -32,7 +32,12 @@ export const verifyPassword = (encoded, value) => verify(encoded, value);
 export const secretToken = () => randomBytes(32).toString('base64url');
 export const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
 let dummy;
-export const dummyHash = () => (dummy ||= hashPassword(secretToken()));
+// A failed hash is not kept, or sign-in would fail until a restart.
+export const dummyHash = (create = () => hashPassword(secretToken())) =>
+  (dummy ||= create().catch((error) => {
+    dummy = undefined;
+    throw error;
+  }));
 
 const SESSION_SECONDS = 8 * 60 * 60;
 function cookieName(origin) {

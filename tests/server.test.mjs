@@ -44,6 +44,16 @@ test('password hashing uses salted Argon2id and accepts long passphrases without
   assert.equal(username(' POWER-ENGINEER '), 'power-engineer');
   assert.throws(() => username('../admin'), /INVALID_USERNAME/);
 });
+test('sign-in works again after the comparison hash failed once', async () => {
+  const { dummyHash } = await import('../server/auth.js?fresh');
+  await assert.rejects(
+    dummyHash(() => Promise.reject(Error('out of memory'))),
+    /out of memory/,
+  );
+  const encoded = await dummyHash();
+  assert.match(encoded, /^\$argon2id\$/);
+  assert.equal(await dummyHash(), encoded);
+});
 test('production sessions are secure host-only cookies and duplicate or malformed cookies are rejected', () => {
   const token = secretToken();
   const cookie = sessionCookie('https://meter.example', token);
