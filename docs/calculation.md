@@ -244,7 +244,7 @@ Electricity, gas, Water, flow and manual totals are recorded for each period sep
 ### Date changes and Next day
 
 - Readings follow their date. When 3 to 4 becomes 4 to 5, the old end becomes the start and the end is empty. Moving the start onto the end copies that reading once.
-- **Next day** makes the end the new start, for enabled gases too. End, refills and manual totals are empty. It needs complete end readings; Outdoor meter 3 may be missing. **Undo** restores the workspace.
+- **Next day** makes the end the new start, for enabled gases too. End, refills and manual totals are empty. It needs complete end readings; Outdoor meter 3 may be missing. **Undo** returns to the period before ([rule](data.md#undo)).
 
 ### Report contents
 
@@ -308,7 +308,7 @@ A missing part makes the group `-`.
 
 Import rules:
 
-- All or nothing: the text is parsed and checked before one field changes. The limit is 131072 characters. **Undo** restores the workspace.
+- All or nothing: the text is parsed and checked before one field changes. The limit is 131072 characters. **Undo** takes back only the import.
 - `____` or an empty value means not supplied: a stored value for the same date and time stays. `-` means unavailable.
 - A dated daily copy goes to the adjacent pair: start D to D+1, end D-1 to D. A longer period needs an explicit choice. The page shows the target before **Apply**.
 - A date or time range uses its first value. 24 HOURS stays at 08:00. A word such as "morning" after the date does not choose a shift. `Reading time` wins over `Selected observation:`; without either, a shift uses the time of the chosen column.

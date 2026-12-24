@@ -1174,11 +1174,11 @@ export function createDraftAutosave({
         replacements.add(key);
       }
     },
-    restorePeriods(value) {
+    restorePeriods(value, baseline = null) {
       periods = restorePeriodQueue(value);
       periodSequence = null;
       // Restored drafts are edits, not a baseline.
-      previous = null;
+      previous = baseline;
     },
     pending: () => dirty || periods.length > 0,
     conflicted: () => conflict,

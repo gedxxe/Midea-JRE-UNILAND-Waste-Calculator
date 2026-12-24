@@ -11,6 +11,7 @@ import {
   restoreDraftBackup,
   MAX_BACKUP_BYTES,
   sameWorkspace,
+  undoWorkspace,
 } from '../storage.js';
 import {
   createDraft,
@@ -403,4 +404,158 @@ test('draft comparison ignores JSON object key order without hiding changed obse
   assert.equal(sameWorkspace(left, { drafts: right.drafts }), false);
   assert.equal(sameWorkspace(left, null), false);
   assert.equal(JSON.stringify(left), before);
+});
+
+// Undo takes back one action and keeps what was typed after it.
+const undoCopy = () => ({
+  drafts: {
+    JRE: createDraft('JRE', '2026-10-05', '2026-10-06'),
+    UNILAND: createDraft('UNILAND', '2026-10-05', '2026-10-06'),
+  },
+  workingHours: {
+    JRE: createWorkingHoursDraft('JRE', '2026-10-06'),
+    UNILAND: createWorkingHoursDraft('UNILAND', '2026-10-06'),
+  },
+  nightShifts: {
+    JRE: createNightShiftDraft('JRE', '2026-10-06'),
+    UNILAND: createNightShiftDraft('UNILAND', '2026-10-06'),
+  },
+  reportLinks: {},
+  pendingPeriods: [],
+});
+// The action clears the first JRE meter, also where the shift shares it.
+function clearedCopies() {
+  const before = undoCopy();
+  before.drafts.JRE.rows[0].start[0] = '100';
+  before.drafts.JRE.rows[0].end[0] = '110';
+  before.workingHours.JRE.rows[0].start[0] = '110';
+  const after = structuredClone(before);
+  after.drafts.JRE.rows[0].start[0] = after.drafts.JRE.rows[0].end[0] = '';
+  after.workingHours.JRE.rows[0].start[0] = '';
+  return { before, after };
+}
+
+test('Undo keeps readings typed later in another field, the same field and the other factory', () => {
+  const { before, after } = clearedCopies();
+  const now = structuredClone(after);
+  now.drafts.JRE.rows[0].start[0] = '105';
+  now.drafts.JRE.rows[1].start[0] = '7';
+  now.drafts.UNILAND.rows[0].start[0] = '500';
+  const { workspace, changed } = undoWorkspace(before, after, now);
+  assert.equal(changed, true);
+  assert.equal(workspace.drafts.JRE.rows[0].start[0], '105');
+  assert.equal(workspace.drafts.JRE.rows[0].end[0], '110');
+  assert.equal(workspace.drafts.JRE.rows[1].start[0], '7');
+  assert.equal(workspace.workingHours.JRE.rows[0].start[0], '110');
+  assert.deepEqual(workspace.drafts.UNILAND, now.drafts.UNILAND);
+});
+
+test('Undo gives a shared reading that was typed later to every mode, also to a returned period', () => {
+  const { before, after } = clearedCopies();
+  const now = structuredClone(after);
+  now.drafts.JRE.rows[0].end[0] = now.workingHours.JRE.rows[0].start[0] = '112';
+  let { workspace } = undoWorkspace(before, after, now);
+  assert.equal(workspace.drafts.JRE.rows[0].end[0], '112');
+  assert.equal(workspace.workingHours.JRE.rows[0].start[0], '112');
+  assert.equal(workspace.drafts.JRE.rows[0].start[0], '100');
+
+  // The action moved Daily away. The 08:00 readings were then typed in the shift only.
+  before.drafts.JRE.water = { start: '', end: '' };
+  const moved = structuredClone(before);
+  moved.drafts.JRE = createDraft('JRE', '2026-10-01', '2026-10-02');
+  const later = structuredClone(moved);
+  later.workingHours.JRE.rows[0].start[0] = '113';
+  later.workingHours.JRE.water = { start: '55', end: '' };
+  ({ workspace } = undoWorkspace(before, moved, later));
+  assert.equal(workspace.drafts.JRE.startDate, '2026-10-05');
+  assert.equal(workspace.drafts.JRE.rows[0].end[0], '113');
+  assert.equal(workspace.drafts.JRE.water.end, '55');
+  assert.equal(workspace.workingHours.JRE.rows[0].start[0], '113');
+});
+
+test('Undo returns a removed gas refill and keeps later readings of the same tank', () => {
+  const point = (reading) => ({ reading, temperature: '' });
+  const refill = (value) => ({ before: point(value), after: point(value + '0') });
+  const before = undoCopy();
+  Object.assign(before.drafts.JRE.gas.entries[0], {
+    enabled: true,
+    start: point('80'),
+    refills: [refill('1'), refill('2')],
+  });
+  const after = structuredClone(before);
+  after.drafts.JRE.gas.entries[0].refills.shift();
+  const now = structuredClone(after);
+  now.drafts.JRE.gas.entries[0].end = point('60');
+  now.drafts.JRE.gas.entries[0].refills[0].after = point('25');
+  const tank = ({ workspace }) => workspace.drafts.JRE.gas.entries[0];
+  const undone = tank(undoWorkspace(before, after, now));
+  assert.deepEqual(
+    undone.refills.map((event) => [event.before.reading, event.after.reading]),
+    [
+      ['1', '10'],
+      ['2', '25'],
+    ],
+  );
+  assert.equal(undone.start.reading, '80');
+  assert.equal(undone.end.reading, '60');
+
+  // The other direction: an added refill goes again only while nobody typed in it.
+  const filled = structuredClone(before);
+  filled.drafts.JRE.gas.entries[0].refills[0].before = point('3');
+  assert.equal(tank(undoWorkspace(after, before, filled)).refills.length, 2);
+  assert.equal(tank(undoWorkspace(after, before, structuredClone(before))).refills.length, 1);
+});
+
+test('Undo keeps a tank on when its reading was typed after it was switched on', () => {
+  const before = undoCopy();
+  const after = structuredClone(before);
+  after.drafts.JRE.gas.entries[0].enabled = true;
+  const now = structuredClone(after);
+  now.drafts.JRE.gas.entries[0].start.reading = '70';
+  const [tank] = undoWorkspace(before, after, now).workspace.drafts.JRE.gas.entries;
+  assert.equal(tank.enabled, true);
+  assert.equal(tank.start.reading, '70');
+});
+
+test('Undo of a date change returns the whole period and queues later readings of the new one', () => {
+  const { before } = clearedCopies();
+  const after = structuredClone(before);
+  after.drafts.JRE = createDraft('JRE', '2026-10-06', '2026-10-07');
+  after.drafts.JRE.rows[0].start[0] = '110';
+  after.pendingPeriods = [before.drafts.JRE];
+  // Nothing typed: the new period makes no record.
+  const plain = undoWorkspace(before, after, structuredClone(after));
+  assert.deepEqual(plain.workspace.drafts.JRE, before.drafts.JRE);
+  assert.deepEqual(plain.workspace.pendingPeriods, []);
+  assert.deepEqual(plain.baseline.drafts.JRE, before.drafts.JRE);
+
+  const now = structuredClone(after);
+  now.drafts.JRE.rows[0].end[0] = '120';
+  const other = createDraft('UNILAND', '2026-10-01', '2026-10-02');
+  now.pendingPeriods.push(other);
+  const { workspace } = undoWorkspace(before, after, now);
+  assert.equal(workspace.drafts.JRE.startDate, '2026-10-05');
+  assert.equal(workspace.drafts.JRE.rows[0].end[0], '110');
+  const waiting = new Map(workspace.pendingPeriods.map((d) => [periodKey(d), d]));
+  assert.equal(waiting.get('JRE:daily:2026-10-06:2026-10-07').rows[0].end[0], '120');
+  assert.ok(waiting.has(periodKey(other)));
+});
+
+test('Undo is not possible when later readings of the new period cannot get their own record', () => {
+  const { before } = clearedCopies();
+  // Only the time changed, so both periods share one record.
+  const after = structuredClone(before);
+  after.workingHours.JRE.endTime = after.nightShifts.JRE.startTime = '18:00';
+  const now = structuredClone(after);
+  now.workingHours.JRE.rows[0].end[0] = '118';
+  const timed = undoWorkspace(before, after, now);
+  assert.equal(timed.changed, false);
+  assert.deepEqual(timed.workspace, now);
+  assert.equal(undoWorkspace(before, after, structuredClone(after)).changed, true);
+  // A new period without valid dates has no record either.
+  const undated = structuredClone(before);
+  undated.drafts.JRE.endDate = '';
+  const typed = structuredClone(undated);
+  typed.drafts.JRE.rows[1].start[0] = '5';
+  assert.equal(undoWorkspace(before, undated, typed).changed, false);
 });

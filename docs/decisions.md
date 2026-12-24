@@ -100,7 +100,7 @@ Counts from `schema.js`: 34 equipment rows, 48 meters.
 ## Import and raw copy
 
 - `I1` (2026-09-25) The table is the main way to enter readings. Text import is optional.
-- `I2` An import is read and checked completely before anything is applied. A failed paste changes nothing. Undo restores the workspace.
+- `I2` An import is read and checked completely before anything is applied. A failed paste changes nothing. Undo takes back the import (`A21`).
 - `I3` (2026-11-02) Copy raw covers all current readings of the chosen column: electricity, T1 to T4 (JRE), Trafo (UNILAND), gas in its recorded unit with temperature, Water, flow, refills, and the active manual totals and notes of the period. Nothing is converted or subtracted. Readings of a switched-off tank are labelled off. Hidden legacy totals are not presented as measurements. Electricity only is a separate choice.
 - `I4` (2026-11-04) Raw copy and import are a round trip: units, precision, notes and explicit `-` survive. Unknown or duplicate sections, wrong units, a wrong factory and a period mismatch are rejected.
 - `I5` (2026-09-25) A raw copy uses the chosen Start or End column and its date; End is the default. It lists ratios as notes, never consumption, and follows the website table. Do not invent component meters or leave out Trafo.
@@ -146,6 +146,7 @@ Counts from `schema.js`: 34 equipment rows, 48 meters.
 - `A18` Old drafts are upgraded to the present layout once (JRE layout 8, UNILAND layout 4). New slots start blank, except the rule in `J7`. The server and the database triggers refuse writers with an older layout, so that stored meters or units are not lost. Keep these guards and the legacy adapters.
 - `A19` (2026-10-17) Two copies are equal when their fields are equal, whatever the order of object keys. The order of lists and every value count. Compare after restoring both to the present format.
 - `A20` (2026-10-30) Data repair starts read-only: name the owner, factory, mode, time and source, keep the current copy, and show the plan to the owner before writing. Never overwrite readings that were entered again by hand.
+- `A21` (2026-12-24) Undo takes back only what the last action changed. A reading that was typed or arrived after the action stays, also in the same field, without a question. Drafts that the action did not change stay as they are. A changed period returns as a whole, and readings typed since then stay stored in the new period. If they cannot get a record of their own (same dates with another time, no valid dates, or the example), Undo is not offered for that factory. Undo removes no waiting period that came later.
 
 ## Accounts and reports
 

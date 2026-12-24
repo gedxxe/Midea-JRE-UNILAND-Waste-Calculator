@@ -315,6 +315,20 @@ export function seedUtilityReadings(periods, targets = periods) {
   return next;
 }
 
+export function utilityEditsBetween(before, after) {
+  const edits = [];
+  for (const side of sides) {
+    for (const kind of flowFields)
+      if ((before[kind]?.[side] || '') !== (after[kind]?.[side] || '')) edits.push({ kind, side });
+    after.gas.entries.forEach((entry, index) => {
+      for (const field of ['reading', 'temperature', 'unit'])
+        if (entry[side][field] !== before.gas.entries[index][side][field])
+          edits.push({ kind: 'gas', index, side, field });
+    });
+  }
+  return edits;
+}
+
 export function shareUtilityEdits(periods, kind, edits) {
   const next = structuredClone(periods),
     source = next.find((d) => periodKind(d) === kind);

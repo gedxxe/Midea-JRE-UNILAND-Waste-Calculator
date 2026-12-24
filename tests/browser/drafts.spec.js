@@ -1168,3 +1168,110 @@ test('opening a record with blank cells keeps the same readings of the shift', a
   expect(state.workspace.workingHours.JRE.rows[0].start[0]).toBe('110');
   await expect(cell(page, 0, 'end')).toHaveValue('110');
 });
+
+const savedInAccount = async (page) => {
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-status')).toHaveText('All changes saved to your account.');
+};
+const undoWorkspaceStart = () => {
+  const initial = dailyWorkspace(
+    createDraft('JRE', '2026-10-01', '2026-10-02'),
+    createDraft('UNILAND', '2026-10-01', '2026-10-02'),
+  );
+  initial.drafts.JRE.rows[0].start[0] = '100';
+  initial.drafts.JRE.rows[0].end[0] = '110';
+  return initial;
+};
+
+test('Undo takes back only its action and keeps readings typed later in both factories', async ({
+  page,
+}) => {
+  const state = await setup(page, { workspace: undoWorkspaceStart() });
+  await page.locator('#clear-plant').click();
+  await expect(cell(page)).toHaveValue('');
+  await page.locator('[data-plant="UNILAND"]').click();
+  await cell(page).fill('500');
+  await cell(page, 1).fill('600');
+  await savedInAccount(page);
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('');
+  await page.locator('#undo-change').click();
+  await expect(cell(page)).toHaveValue('100');
+  await expect(cell(page, 0, 'end')).toHaveValue('110');
+  await expect(page.locator('#undo-change')).toBeHidden();
+  await page.locator('[data-plant="UNILAND"]').click();
+  await expect(cell(page)).toHaveValue('500');
+  await expect(cell(page, 1)).toHaveValue('600');
+  await savedInAccount(page);
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('100');
+  expect(state.workspace.drafts.UNILAND.rows[0].start[0]).toBe('500');
+  expect(state.workspace.drafts.UNILAND.rows[1].start[0]).toBe('600');
+
+  // The same factory: one cell typed again after Clear.
+  await page.locator('[data-plant="JRE"]').click();
+  await page.locator('#clear-plant').click();
+  await cell(page).fill('105');
+  await page.locator('#undo-change').click();
+  await expect(cell(page)).toHaveValue('105');
+  await expect(cell(page, 0, 'end')).toHaveValue('110');
+  await savedInAccount(page);
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('105');
+});
+
+test('Undo of a paste keeps the cell that was typed after it', async ({ page }) => {
+  const state = await setup(page, { workspace: undoWorkspaceStart() });
+  await cell(page).evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '400\t500');
+    input.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+    );
+  });
+  await expect(cell(page, 0, 'end')).toHaveValue('500');
+  await cell(page, 1).fill('7');
+  await page.locator('#undo-change').click();
+  await expect(cell(page)).toHaveValue('100');
+  await expect(cell(page, 0, 'end')).toHaveValue('110');
+  await expect(cell(page, 1)).toHaveValue('7');
+  await savedInAccount(page);
+  expect(state.workspace.drafts.JRE.rows[1].start[0]).toBe('7');
+});
+
+test('Undo of a date change keeps readings typed in the new period in the account', async ({
+  page,
+}) => {
+  const state = await setup(page, { workspace: undoWorkspaceStart() });
+  await page.locator('#start-date').fill('2026-10-02');
+  await page.locator('#end-date').fill('2026-10-03');
+  await page.clock.runFor(500);
+  await expect(cell(page)).toHaveValue('110');
+  await expect(page.locator('.entry-column')).not.toHaveAttribute('inert', '');
+  await cell(page, 0, 'end').fill('120');
+  await page.locator('#undo-change').click();
+  await expect(page.locator('#start-date')).toHaveValue('2026-10-01');
+  await expect(cell(page, 0, 'end')).toHaveValue('110');
+  await savedInAccount(page);
+  const stored = state.documents.get('JRE:daily:2026-10-02:2026-10-03').snapshot.draft;
+  expect(stored.rows[0].start[0]).toBe('110');
+  expect(stored.rows[0].end[0]).toBe('120');
+  expect(state.workspace.drafts.JRE.rows[0].end[0]).toBe('110');
+});
+
+test('Undo after a restored backup keeps what was typed since', async ({ page }) => {
+  const state = await setup(page, { workspace: undoWorkspaceStart() });
+  const other = undoWorkspaceStart();
+  other.drafts.JRE.rows[0].start[0] = '777';
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#draft-backup-file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(createDraftBackup(other, user.id)),
+  });
+  await expect(cell(page)).toHaveValue('777');
+  await cell(page, 1).fill('800');
+  await page.locator('#undo-change').click();
+  await expect(cell(page)).toHaveValue('100');
+  await expect(cell(page, 1)).toHaveValue('800');
+  await savedInAccount(page);
+  expect(state.workspace.drafts.JRE.rows[0].start[0]).toBe('100');
+  expect(state.workspace.drafts.JRE.rows[1].start[0]).toBe('800');
+});
