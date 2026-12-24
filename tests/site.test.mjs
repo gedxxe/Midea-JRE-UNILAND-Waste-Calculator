@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { APP_ROUTES, routeForPath } from '../routes.js';
 import { pageViewFilter, analyticsPaths } from '../analytics.js';
+import { RUNTIME_FILES } from '../scripts/assets.mjs';
 import { createLocalServer } from '../scripts/local-server.mjs';
 import { once } from 'node:events';
 import { get } from 'node:http';
@@ -103,6 +104,16 @@ test('the local server handles unexpected throws with a sanitized 500 and stays 
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('the build hash and the secret scan cover every server file and migration', async () => {
+  // This file runs only from the maintenance script, not in the server.
+  const known = new Set([...RUNTIME_FILES, 'server/history-import.js']);
+  const missing = [];
+  for (const folder of ['api', 'server', 'migrations'])
+    for (const name of await readdir(folder))
+      if (!known.has(folder + '/' + name)) missing.push(folder + '/' + name);
+  assert.deepEqual(missing, []);
 });
 
 test('start rejects non-loopback binds without an explicit application origin', () => {
