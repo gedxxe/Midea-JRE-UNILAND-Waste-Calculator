@@ -567,6 +567,56 @@ test('daily Water alone cannot hide a combined electricity result with a missing
   assert.deepEqual(rows, before);
 });
 
+test('the automatic Warehouse Lighting zero is no daily value and does not keep a combined period', () => {
+  const stored = (id, start, end, fill) => {
+    const d = createDraft('JRE', start, end);
+    fill(d);
+    return {
+      id,
+      revision: 1,
+      start_date: start,
+      end_date: end,
+      autosaved: true,
+      snapshot: reportSnapshot(d, { allowPartial: true }),
+    };
+  };
+  const meter = (start, end) => (d) => {
+    d.rows[10].start[0] = start;
+    d.rows[10].end[0] = end;
+  };
+  const derived = (rows) =>
+    workingDailyRows(rows, 'JRE')
+      .filter((row) => row.derived)
+      .map((row) => row.start_date);
+  // The first day comes from the longer periods, also when a stored day holds one lone reading.
+  for (const month of ['2026-09', '2026-11']) {
+    const day = (n) => `${month}-0${n}`;
+    const rows = [
+      stored('long', day(1), day(3), meter('10', '30')),
+      stored('next', day(2), day(4), meter('15', '40')),
+      stored('thin', day(1), day(2), (d) => {
+        d.rows[2].start[0] = '7';
+      }),
+    ];
+    assert.deepEqual(derived(rows), [day(1), day(2), day(3)], month);
+  }
+  // Two days without any common meter give no derived day.
+  const apart = [
+    stored('a', '2026-09-01', '2026-09-03', meter('10', '')),
+    stored('b', '2026-09-02', '2026-09-04', (d) => {
+      d.rows[2].start[0] = '7';
+    }),
+  ];
+  assert.deepEqual(derived(apart), []);
+  // The longer period starts before the reporting date, its second day does not.
+  const across = [
+    stored('both', '2026-10-24', '2026-10-26', meter('10', '30')),
+    stored('one', '2026-10-24', '2026-10-25', meter('10', '15')),
+    stored('two', '2026-10-25', '2026-10-26', meter('15', '30')),
+  ];
+  assert.equal(workingDailyRows(across, 'JRE')[0].dailyCoverage, true);
+});
+
 test('monthly calendars validate boundaries, leap years and month navigation', () => {
   assert.deepEqual(monthRange('2024-02'), { start: '2024-02-01', end: '2024-02-29', days: 29 });
   assert.equal(monthRange('2026-02').days, 28);

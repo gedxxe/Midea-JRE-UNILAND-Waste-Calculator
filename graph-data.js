@@ -4,6 +4,13 @@ import { UTILITIES, PLANT_SCHEMAS, beforeMeterReporting } from './schema.js';
 import { meterConfigView } from './meter-config.js';
 import { workMinutes, isWorkingHours } from './reading-period.js';
 
+// The automatic zero before a reporting date is no value of the period (rule J7).
+export const measuredKeys = (plant, values, date) =>
+  Object.keys(values).filter(
+    (key) =>
+      Number.isFinite(values[key]) &&
+      !beforeMeterReporting(PLANT_SCHEMAS[plant].rows[key.slice(1)], date),
+  );
 export const graphHasValues = (record) =>
   !record.noValues && Object.values(record.values || {}).some(Number.isFinite);
 
@@ -169,12 +176,7 @@ export function graphRecords(rows, plant, history = [], { lookup, config } = {})
       .filter((metric) => metric.unit === 'kg' && values[metric.key] < 0)
       .map((metric) => metric.key);
     for (const key of stockIncrease) values[key] = Math.abs(values[key]);
-    // The automatic zero before a reporting date is no value of the period.
-    const noValues = !Object.keys(values).some(
-      (key) =>
-        Number.isFinite(values[key]) &&
-        !beforeMeterReporting(PLANT_SCHEMAS[plant].rows[key.slice(1)], row.start_date),
-    );
+    const noValues = !measuredKeys(plant, values, row.start_date).length;
     return canonicalGraphRecord(plant, catalog, {
       id: row.id,
       ...(version ? { meterConfigVersion: version } : {}),
