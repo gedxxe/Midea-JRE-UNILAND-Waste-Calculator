@@ -4,7 +4,7 @@ Last updated: 25 December 2026. Only what is true now and what is open. The coor
 
 ## Website
 
-- `main` is v0.13.15-alpha. The versions since v0.13.13-alpha correct 11 defects of the autosave, most of them a reading that became blank or wrong while the page said Saved. Random tests with two devices found them. Operators must reload open pages to get the correction. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
+- `main` is v0.13.16-alpha. The versions since v0.13.13-alpha correct 12 defects of the autosave, most of them a reading that became blank or wrong while the page said Saved. Random tests with two devices found them. Operators must reload open pages to get the correction. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
 - The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. v0.13.10-alpha was read there on 24 December. Later versions are not confirmed: read `/build-info.json` in the office network. Vercel serves v0.13.11-alpha.
 - In work: nothing. The browser tests share their mocks in `tests/browser/fixtures.js`; use them for new tests.
 - Only 273 bytes are left under the limit for public files in `scripts/check.mjs`. The next feature must raise it by its measured size.
@@ -40,6 +40,7 @@ Website:
 
 - The missing readings of October 2026 are not explained. Never call them solved.
 - When `METER_CONFIG_ENABLED` is switched off after a version was published, a save shows **Not saved**, but a page that opens such an account still says that the account cannot be reached. Do not switch it off.
+- Low: a Historian record is opened while another device has a newer value for the same reading. When the record equals the copy that this page last confirmed, the newer value stays without a question. Both values remain in the Historian.
 - Low: a write gets no answer, the operator types the old value again and reloads the page before the next write. The other value returns. A correction needs a new field in the stored browser copy.
 - When After production and Night hold different values for the shared reading, changing the shift time and changing it back gives Night the value of After production. **Undo** returns it.
 - Read now depends on the device clock. A tolerance on the server was tried in v0.12.2 and withdrawn; it needs a design by time of receipt.
