@@ -233,7 +233,7 @@ export const workingHoursMessages = {
   backupLegacyConfirm: [
     'This older backup replaces its included drafts and keeps shift drafts that are absent. Conflicting shared readings are rejected. Undo can restore the previous workspace.',
     '旧备份替换其包含的草稿，保留未包含的班次草稿。共用读数若冲突则拒绝恢复。可撤销恢复原工作区。',
-    'Backup lama mengganti draft yang disertakan dan mempertahankan draft shift yang tidak ada di file. Reading bersama yang bertentangan akan ditolak. Undo dapat mengembalikan workspace.',
+    'Backup lama mengganti draft yang disertakan dan mempertahankan draft shift yang tidak ada di file. Reading bersama yang bertentangan akan ditolak. Batalkan perubahan dapat mengembalikan workspace.',
   ],
   workMorningReading: ['Morning reading', '早晨读数', 'Reading pagi'],
   workEveningReading: ['After-work reading', '下班读数', 'Reading selesai kerja'],
@@ -253,19 +253,9 @@ export const workingHoursMessages = {
     '生产时段能源报表',
     'Laporan energi After production',
   ],
-  workHint: [
-    'Use actual reading times. Matching times share readings across periods.',
-    '填写实际抄表时间。各时段共用日期和时间相同的读数。',
-    'Isi waktu pengambilan yang sebenarnya. Periode dengan tanggal dan jam yang sama berbagi data.',
-  ],
   workDate: ['Shift date', '班次日期', 'Tanggal shift'],
   workStart: ['Morning reading time', '早晨抄表时间', 'Waktu reading pagi'],
   workEnd: ['After-work reading time', '下班抄表时间', 'Waktu reading selesai kerja'],
-  workNotice: [
-    '{date} · {start} to {end} WIB. After-production report.',
-    '{date} · {start} 至 {end} WIB。生产时段用电报告。',
-    '{date} · {start} ke {end} WIB. Laporan After production.',
-  ],
   workMorning: [
     'Use matching 08:00 daily reading',
     '使用日期匹配的每日 08:00 读数',
@@ -294,7 +284,7 @@ export const workingHoursMessages = {
   workNextHint: [
     'Next day reuses the recorded next morning as After production start. Unknown readings stay empty. Save completed shifts before moving on.',
     '下一天将已记录的次日早晨读数用于生产时段开始。未知读数留空。继续前请保存已完成班次。',
-    'Next day memakai reading pagi berikutnya sebagai awal After production. Reading yang belum ada tetap kosong. Simpan shift lengkap sebelum lanjut.',
+    'Lanjut hari berikutnya memakai reading pagi berikutnya sebagai awal After production. Reading yang belum ada tetap kosong. Simpan shift lengkap sebelum lanjut.',
   ],
   workImportHint: [
     'Without a Reading time line, import uses the selected column time. Morning/evening date labels are optional and never choose a shift.',
@@ -305,11 +295,6 @@ export const workingHoursMessages = {
     'Enter a valid reading time before exporting.',
     '导出前请填写有效抄表时间。',
     'Isi waktu reading yang valid sebelum ekspor.',
-  ],
-  workGraphHint: [
-    'Saved energy and utilities for the selected period. Actual reading times are retained. Older electricity-only records have no utility values.',
-    '显示所选时段已保存的能源与公用工程数据，并保留实际抄表时间。旧的纯电力记录没有公用工程数值。',
-    'Energi dan utility tersimpan untuk periode terpilih. Waktu reading asli dipertahankan. Catatan lama yang hanya listrik tidak memiliki nilai utility.',
   ],
   draftFormatChanged: [
     'The reading format has changed. Reload before saving; your tab copy is retained.',
@@ -322,11 +307,6 @@ export const workingHoursMessages = {
     'NIGHT SHIFT · sore ke pagi berikutnya',
   ],
   nightTitle: ['Night shift energy report', '夜班能源报表', 'Laporan energi Night shift'],
-  nightNotice: [
-    '{date} {start} to {endDate} {end} WIB. Night shift uses the starting date.',
-    '{date} {start} 至 {endDate} {end} WIB。夜班报告使用开始日期。',
-    '{date} {start} ke {endDate} {end} WIB. Night shift memakai tanggal awal.',
-  ],
   nightStart: ['Evening reading time', '晚间抄表时间', 'Waktu reading sore'],
   nightEnd: ['Next morning reading time', '次日早晨抄表时间', 'Waktu reading pagi berikutnya'],
   nextMorningReading: ['Next morning reading', '次日早晨读数', 'Reading pagi berikutnya'],
@@ -334,8 +314,8 @@ export const workingHoursMessages = {
   allReportPeriods: ['24 HOURS + both shifts', '24小时 + 两个班次', '24 HOURS + kedua shift'],
   reportOptionsHint: [
     'Raw readings can be copied independently. Save and Excel row use the edited period; gas and Water follow each selected period.',
-    '原始读数可单独复制。保存和Excel行采用当前编辑时段；各所选时段均包含燃气和水。',
-    'Data raw bisa disalin terpisah. Save dan baris Excel memakai periode yang diisi; gas dan Water mengikuti setiap periode pilihan.',
+    '原始读数可单独复制。保存和Excel行采用当前编辑时段；各所选时段均包含气体和水。',
+    'Data raw bisa disalin terpisah. Simpan dan baris Excel memakai periode yang diisi; gas dan Water mengikuti setiap periode pilihan.',
   ],
   selectionIncomplete: [
     'Complete the readings and dates for the selected report sections. Raw export needs only its selected column.',

@@ -4,7 +4,7 @@ The site needs Node.js 22, PostgreSQL and one HTTPS origin. The built files and 
 
 ## Environment variables
 
-Set values in the host environment or a private file. Never put secrets into Git, a build or a log. Development and production have separate databases, accounts and secrets. [.env.example](../.env.example) is a start; the flags for gas and meter configuration and `WEB_ANALYTICS` are listed only here.
+Set values in the host environment or a private file. Never put secrets into Git, a build or a log. Development and production have separate databases, accounts and secrets. [.env.example](../.env.example) is the template.
 
 ### Required
 
@@ -59,6 +59,8 @@ npm start
 - On a serverless platform, publish `dist`, run `api/` and copy the rewrites and headers of [vercel.json](../vercel.json).
 - The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.
 - USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/MANUAL.md#adaptive-gateway-uplink)).
+
+![Fig. 10. Website on one server in the factory](figures/factory-server.svg)
 
 Check after every deployment:
 

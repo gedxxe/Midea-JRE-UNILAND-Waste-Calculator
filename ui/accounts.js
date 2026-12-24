@@ -648,6 +648,10 @@ export function createAccounts({
   $('users-dialog').addEventListener('close', () => {
     $('temporary-password').value = '';
     $('temporary-result').hidden = true;
+    // The menu item that opened it is hidden again, so the browser cannot return the focus.
+    const focused = document.activeElement;
+    if (focused === document.body || $('users-dialog').contains(focused))
+      $('account-session').querySelector('summary').focus({ preventScroll: true });
   });
   $('create-user-form').addEventListener('submit', (event) => {
     event.preventDefault();

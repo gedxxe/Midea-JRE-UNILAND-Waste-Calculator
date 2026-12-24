@@ -161,8 +161,6 @@ export const graphMessages = {
     '{count} 个每日时段使用已保存读数。补充时间未知时，气体用量留空。',
     '{count} periode harian memakai reading tercatat. Gas tetap kosong jika waktu refill belum diketahui.',
   ],
-  graphDataSource: ['Values', '数据', 'Data'],
-  graphWorkingSource: ['Latest autosave', '最新自动保存', 'Autosave terbaru'],
   graphCheckpointSource: ['Saved versions', '已保存版本', 'Versi tersimpan'],
   graphEmptyWorking: [
     'No calculated values; check paired readings',
@@ -241,7 +239,7 @@ export const graphMessages = {
   graphPeriodHint: [
     '24 hours: morning to next morning. After production: morning to evening. Night shift: evening to next morning. Each period retains its own saved consumption.',
     '24 小时：早上至次日早上。生产时段：早上至傍晚。夜班：傍晚至次日早上。各时段使用各自保存的用量。',
-    '24 jam: pagi hingga pagi berikutnya. Jam kerja: pagi hingga sore. Shift malam: sore hingga pagi berikutnya. Setiap periode memakai konsumsi tersimpannya sendiri.',
+    '24 jam: pagi hingga pagi berikutnya. After production: pagi hingga sore. Night shift: sore hingga pagi berikutnya. Setiap periode memakai konsumsi tersimpannya sendiri.',
   ],
   graphDateRange: ['{start} to {end}', '{start} 至 {end}', '{start} s.d. {end}'],
   graphDepartment: ['Department', '部门', 'Departemen'],
@@ -249,7 +247,6 @@ export const graphMessages = {
   graphAbout: ['Chart notes', '图表说明', 'Keterangan Grafik'],
   graphDownload: ['Download', '下载', 'Unduh'],
   graphAdvanced: ['Scale & units', '范围与单位', 'Skala & Satuan'],
-  graphSeriesCount: ['{count} series', '{count} 个变量', '{count} variabel'],
   graphSeriesHint: [
     'Compare 2–3 related variables. Split charts when scales differ.',
     '建议比较 2–3 个相关变量。量级差异较大时请分图。',
@@ -261,8 +258,8 @@ export const graphMessages = {
     'Judul ini mengikuti bahasa yang dipilih.',
   ],
   graphDaily: ['24 hours', '24 小时', '24 Jam'],
-  graphAfter: ['After production', '生产时段', 'Jam Kerja'],
-  graphNight: ['Night shift', '夜班', 'Shift Malam'],
+  graphAfter: ['After production', '生产时段', 'After production'],
+  graphNight: ['Night shift', '夜班', 'Night shift'],
   graphPlotDesc: [
     'Saved consumption. Missing values remain gaps; overlapping periods are excluded.',
     '已保存用量。缺失值留空，重叠时段不绘制。',
@@ -342,8 +339,6 @@ export const graphMessages = {
   graphRemove: ['Remove graph', '删除图表', 'Hapus grafik'],
   graphDuplicate: ['Duplicate graph', '复制图表', 'Duplikat grafik'],
   graphConfigure: ['Configure graph', '设置图表', 'Atur grafik'],
-  graphTitleEn: ['English title', '英文标题', 'Judul English'],
-  graphTitleZh: ['Chinese title', '中文标题', 'Judul Chinese'],
   graphUnit: ['Unit', '单位', 'Satuan'],
   graphVariables: ['Variables / legend', '变量 / 图例', 'Variabel / legend'],
   graphEmpty: [
@@ -375,8 +370,8 @@ export const graphMessages = {
   ],
   graphOverlap: [
     '{count} saved periods overlap and are not plotted. The dates and related periods are listed below.',
-    '{count} 份报告与其他时段重叠，已从图中排除。请检查数据表和历史记录中的日期。',
-    '{count} laporan memiliki periode bertumpang tindih dan tidak diplot. Periksa tanggalnya di tabel data dan historian.',
+    '{count} 个已保存时段相互重叠，不绘制。日期和相关时段见下方列表。',
+    '{count} periode tersimpan bertumpang tindih dan tidak diplot. Tanggal dan periode terkait ada di daftar di bawah.',
   ],
   graphRecordedReadings: [
     'Calculated from recorded daily readings',

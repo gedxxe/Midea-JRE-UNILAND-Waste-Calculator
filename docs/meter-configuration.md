@@ -34,6 +34,8 @@ Correct a wrong version with a new version. Do not delete rows or drop the table
 - The effective time has minute precision and is at least 2026-12-05 00:00 WIB. Each version must be later than the one before.
 - The version of a period is the last one with an effective time at or before the period **start**, in WIB. A combined period uses its first start, also when a new version begins inside it. A draft without dates uses version 0.
 
+![Fig. 8. Versions of a meter configuration](figures/config-versions.svg)
+
 ## Document
 
 Format `meter-config/v1` with the keys `schema`, `factory`, `rows`, `report`, `worksheet`, `graph` and `excel`.

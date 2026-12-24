@@ -6,9 +6,9 @@
 
 [English](#english) · [简体中文](#简体中文) · [Indonesia](#indonesia) · [Changelog](CHANGELOG.md) · [Example deployment](https://midea-jre.vercel.app/)
 
-![Browser, API, database, meter nodes and Gateway](docs/figures/architecture.svg)
+![Fig. 1. System architecture](docs/figures/architecture.svg)
 
-![A reading from entry to report, autosave, graphs and Excel](docs/figures/reading-flow.svg)
+![Fig. 2. Path of a reading](docs/figures/reading-flow.svg)
 
 ## English
 
@@ -34,7 +34,7 @@ Use Node.js 22 and a separate development database configured from [.env.example
 ```sh
 npm ci
 npm run dev                 # http://127.0.0.1:3000
-npm run verify              # secret, source and format checks, unit tests, build
+npm run verify              # secret, source, figure and format checks, unit tests, build
 npm run security:audit
 npm run test:integration    # needs TEST_DATABASE_URL to a disposable database
 npx playwright install chromium
@@ -57,7 +57,7 @@ Original work is [rights reserved](LICENSE); public visibility is not an open-so
 
 ### 使用
 
-1. 打开**每日报告**，选择 JRE 或 UNILAND、记录模式和日期（WIB）。24 HOURS 为 08:00 至次日 08:00。AFTER PRODUCTION 和 NIGHT SHIFT 使用实际抄表时间。报告日期取开始日期。
+1. 打开**每日报告**，选择 JRE 或 UNILAND、记录模式和日期（WIB）。24小时为 08:00 至次日 08:00。生产时段和夜班使用实际抄表时间。报告日期取开始日期。
 2. 填写仪表显示的数字。小数可用逗号或点，不加千位分隔符。无法取得的读数填 `-`，待录入的读数留空。依次填写水表、JRE 空压机流量、储罐气体和补充记录。[计算规则](docs/calculation.md)。
 3. **导入读数**可使用原始抄表文本，应用前请核对目标时段。**导出原始表格数据**可复制一列读数，报告未完成时也可使用。
 4. 核对结果，选择文本报告包含的时段，然后复制。**复制 Excel 行**使用当前时段：JRE 从 E 列粘贴，UNILAND 从 BE 列粘贴。
@@ -73,7 +73,7 @@ Original work is [rights reserved](LICENSE); public visibility is not an open-so
 ```sh
 npm ci
 npm run dev                 # http://127.0.0.1:3000
-npm run verify              # 密钥、源码和格式检查，单元测试，构建
+npm run verify              # 密钥、源码、插图和格式检查，单元测试，构建
 npm run security:audit
 npm run test:integration    # 需要 TEST_DATABASE_URL 指向一次性数据库
 npx playwright install chromium
@@ -112,7 +112,7 @@ Pakai Node.js 22 dan basis data pengembangan terpisah sesuai [.env.example](.env
 ```sh
 npm ci
 npm run dev                 # http://127.0.0.1:3000
-npm run verify              # cek rahasia, sumber dan format, uji unit, build
+npm run verify              # cek rahasia, sumber, gambar dan format, uji unit, build
 npm run security:audit
 npm run test:integration    # perlu TEST_DATABASE_URL ke basis data sekali pakai
 npx playwright install chromium

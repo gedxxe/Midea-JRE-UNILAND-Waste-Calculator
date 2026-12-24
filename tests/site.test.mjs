@@ -126,6 +126,39 @@ test('all fifty sign-in greetings have three localized lines, intact emoji and d
   assert.match(catalog.signinGreeting02[0], /READY WHEN YOU ARE 😊/);
 });
 
+test('interface text groups never replace each other and every text is used', async () => {
+  const groups = await Promise.all(
+    ['accounts', 'entry', 'graphs'].map((name) => import(`../i18n/${name}.js`)),
+  );
+  const own = [...fs.readFileSync('i18n/catalog.js', 'utf8').matchAll(/^ {2}(\w+): \[/gm)];
+  const keys = groups
+    .flatMap((group) => Object.entries(group))
+    .filter(([name]) => name.endsWith('Messages'))
+    .flatMap(([, messages]) => Object.keys(messages))
+    .concat(own.map((match) => match[1]));
+  assert.deepEqual(
+    keys.filter((key, index) => keys.indexOf(key) !== index),
+    [],
+  );
+  assert.equal(new Set(keys).size, Object.keys(catalog).length);
+  // t('error_' + code) and the numbered greetings are built from parts.
+  const code = ['index.html', 'i18n/index.js', ...fs.readdirSync('ui').map((name) => 'ui/' + name)]
+    .concat(fs.readdirSync('.').filter((name) => name.endsWith('.js')))
+    .map((name) => fs.readFileSync(name, 'utf8'))
+    .join('\n');
+  const quoted = new Set([...code.matchAll(/['"`](\w+)['"`]/g)].map((match) => match[1]));
+  // ui/utilities.js shows the Water errors with the airFlow texts for the Air Compressor.
+  for (const key of ['waterIncomplete', 'waterInvalid', 'waterDecreased']) {
+    const flow = key.replace('water', 'airFlow');
+    assert.ok(quoted.has(key) && catalog[flow], flow);
+    quoted.add(flow);
+  }
+  assert.deepEqual(
+    keys.filter((key) => !/^(error_|signinGreeting)/.test(key) && !quoted.has(key)),
+    [],
+  );
+});
+
 test('unknown language falls back to English; placeholders remain plain text', () => {
   assert.equal(setLanguage('unsupported'), 'en');
   assert.equal(
