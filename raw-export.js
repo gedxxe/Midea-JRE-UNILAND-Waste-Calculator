@@ -286,7 +286,8 @@ export function parseRawReading(text, draft, side = 'end', prepare, { config, lo
       );
     parsed.time ||= sourceTime.time;
     readingSlot(parsed, draft);
-    const next = structuredClone(prepare ? prepare(parsed, side) : draft);
+    const known = prepare ? prepare(parsed, side) : draft;
+    const next = structuredClone(known);
     const endpoint = (s) => rawEndpoint(next, s);
     if (parsed.date !== next[side + 'Date'] || parsed.time !== observationTime(next, side))
       throw Error('Select the matching date and time before importing all readings.');
@@ -550,6 +551,18 @@ export function parseRawReading(text, draft, side = 'end', prepare, { config, lo
         sameFormatting(normalizeSnapshot(canonical))
     )
       throw Error('Raw sections do not match the current format. No data was imported.');
+    // A blank field was not supplied, so the known reading stays.
+    next.additionalReadings?.forEach((row, i) => {
+      row[side] ||= known.additionalReadings?.[i]?.[side] || '';
+    });
+    if (next.water) next.water[side] ||= known.water?.[side] || '';
+    next.gas.entries.forEach((entry, i) => {
+      const old = known.gas?.entries[i];
+      if (!old || entry[side].reading || entry[side].temperature) return;
+      if (!old[side].reading && !old[side].temperature) return;
+      entry.enabled = old.enabled;
+      entry[side] = structuredClone(old[side]);
+    });
     parsed.raw = next;
     return parsed;
   } catch (error) {
