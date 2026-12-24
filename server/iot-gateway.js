@@ -189,12 +189,20 @@ export async function listGateways(db, user, includeArchived) {
 const gatewayFields =
   'gateway_id,display_name,location,active,archived_at,created_at,last_seen_at,firmware,network_id,region,frequency_khz';
 const cardFields = 'd.device_id,d.plant,d.meter_id,d.meter_profile,d.display_name,d.location';
-const unbind = (client, gateway, node) =>
-  client.query('SELECT meter_app.iot_unbind_gateway_node($1,$2,$3)', [
+// The caller holds the Gateway row lock. Only a binding that existed is recorded.
+async function unbind(client, gateway, node) {
+  const { rows } = await client.query(
+    'SELECT 1 FROM meter_app.iot_gateway_bindings WHERE gateway_id=$1 AND lora_node_id=$2',
+    [gateway.gateway_id, node],
+  );
+  if (!rows.length) return;
+  await client.query('SELECT meter_app.iot_unbind_gateway_node($1,$2,$3)', [
     gateway.gateway_id,
     node,
     gateway.owner_id,
   ]);
+  await audit(client, gateway.owner_id, 'iot.gateway.unbind', gateway.owner_id);
+}
 const bearerContext = (id) => 'gateway:' + id;
 const CANDIDATE_LIMIT = 16;
 
@@ -324,7 +332,6 @@ async function gatewayAction(client, gateway, body, env) {
   if (body.action === 'bind') return bind(client, gateway, body, env);
   if (body.action === 'unbind') {
     await unbind(client, gateway, body.lora_node_id);
-    await audit(client, gateway.owner_id, 'iot.gateway.unbind', gateway.owner_id);
     return { status: 200 };
   }
   const {
@@ -464,7 +471,6 @@ export function iotGatewaysHandler(database = getPool, env = process.env) {
         const { token_hash, token_sealed, owner_id, ...gateway } = current;
         if (action === 'unbind') {
           await unbind(client, current, body.lora_node_id);
-          await audit(client, user.id, 'iot.gateway.unbind', user.id);
           return { gateway };
         }
         if (!current.active) fail(409, 'DEVICE_INACTIVE');

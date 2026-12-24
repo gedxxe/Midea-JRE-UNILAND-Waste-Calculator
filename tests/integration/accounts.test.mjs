@@ -4113,7 +4113,23 @@ test('Gateway administration, device actions, shared transport dedup and operato
           "UPDATE meter_app.iot_gateways SET window_start=now()-interval '1 minute' WHERE gateway_id=$1",
           [gatewayId],
         );
+        const unbound = async () =>
+          (
+            await dbRow(
+              "SELECT count(*)::int AS n FROM meter_app.audit_events WHERE actor_id=$1 AND action='iot.gateway.unbind'",
+              [owner.id],
+            )
+          ).n;
+        const recorded = await unbound();
+        assert.deepEqual(await forward({ action: 'unbind', lora_node_id: 99 }, bearer), {
+          status: 200,
+          value: {},
+          cookie: undefined,
+        });
+        assert.equal((await manage('unbind', { lora_node_id: 99 })).status, 200);
+        assert.equal(await unbound(), recorded, 'nothing was bound, so nothing is recorded');
         assert.equal((await forward({ action: 'unbind', lora_node_id: 2 }, bearer)).status, 200);
+        assert.equal(await unbound(), recorded + 1);
         assert.equal((await lora()).status, 403);
         assert.equal((await card({ action: 'lora_credential', device_id: id })).status, 409);
         await assertStatus(
