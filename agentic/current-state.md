@@ -1,10 +1,10 @@
 # Current state
 
-Last updated: 24 December 2026. Only what is true now and what is open. The coordinator replaces old facts at the end of every session; history is in `git log` and [CHANGELOG.md](../CHANGELOG.md).
+Last updated: 25 December 2026. Only what is true now and what is open. The coordinator replaces old facts at the end of every session; history is in `git log` and [CHANGELOG.md](../CHANGELOG.md).
 
 ## Website
 
-- `main` is v0.13.12-alpha. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
+- `main` is v0.13.13-alpha. It corrects four ways in which a reading became blank while the page said Saved, found by a random test with two devices. Operators must reload open pages to get the correction. The second audit of security and reliability on 24 December is v0.13.11-alpha: do not roll back below that version while an account has two values for one shared shift reading ([deployment](../docs/deployment.md)).
 - The operators use the intranet server since 21 December, when the Neon quota ran out. It takes each merge into `main` by itself. v0.13.10-alpha was read there on 24 December. Later versions are not confirmed: read `/build-info.json` in the office network. Vercel serves v0.13.11-alpha.
 - In work: nothing. The browser tests share their mocks in `tests/browser/fixtures.js`; use them for new tests.
 - Only 273 bytes are left under the limit for public files in `scripts/check.mjs`. The next feature must raise it by its measured size.

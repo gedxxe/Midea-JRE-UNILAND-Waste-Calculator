@@ -937,7 +937,7 @@ function navigatePeriods(targets, install, keep) {
           if (autosave.conflicted()) {
             toast(t('draftConflictNavigate'));
             $('sync-menu').open = true;
-          }
+          } else toast(t('draftJoinedNavigate'));
         }
       } catch (error) {
         if (owner === accounts.getUser()?.id) mountPlant();

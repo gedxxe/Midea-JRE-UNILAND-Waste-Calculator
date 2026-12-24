@@ -519,10 +519,10 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
     mimeType: 'application/json',
     buffer: Buffer.from(raw),
   });
-  async function setup(page) {
+  async function setup(page, initial = workspace()) {
     const errors = pageErrors(page);
     const state = {
-      workspace: workspace(),
+      workspace: initial,
       version: 1,
       writes: 0,
       reports: 0,
@@ -582,6 +582,26 @@ test('reverting to an old saved value keeps a newer-device conflict and recovery
     await page.locator('#sync-menu > summary').click();
     await page.locator('#draft-storage-status').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('draft-status.png') });
+    expect(errors).toEqual([]);
+  });
+
+  test('a date change says why it stops when another device added undated readings', async ({
+    page,
+  }) => {
+    const undated = workspace();
+    undated.drafts.JRE = createDraft('JRE');
+    const { state, errors } = await setup(page, undated);
+    await expect(page.locator('#start-date')).toHaveValue('');
+    state.workspace = structuredClone(undated);
+    state.workspace.drafts.JRE.rows[0].start[0] = '10007';
+    state.version = 9;
+    await page.locator('#start-date').fill('2026-10-05');
+    await page.locator('#end-date').fill('2026-10-06');
+    await page.locator('#end-date').press('Tab');
+    await page.clock.runFor(2000);
+    await expect(page.locator('#toast')).toContainText('Readings from another device were added');
+    await expect(cell(page)).toHaveValue('10007');
+    await expect(page.locator('#end-date')).toHaveValue('');
     expect(errors).toEqual([]);
   });
 
