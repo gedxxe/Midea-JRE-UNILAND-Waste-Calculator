@@ -1166,8 +1166,12 @@ export function createDraftAutosave({
     // `keep`: the readings on the page have no period record yet, so they join the stored copy.
     async navigate(targets, install, keep = false) {
       if (!user) return false;
-      const join = (stored, target) =>
-        keep ? mergePeriodEdits(stored, emptyPeriodBaseline(target), target) : stored;
+      const join = (stored, target) => {
+        if (!keep) return stored;
+        // Example numbers and the example mark must not reach a stored period.
+        if (target.isExample) throw Error('DRAFT_CONFLICT');
+        return mergePeriodEdits(stored, emptyPeriodBaseline(target), target);
+      };
       const navigationEpoch = epoch;
       const flushed = await flushAll();
       if (navigationEpoch !== epoch || !user) return false;

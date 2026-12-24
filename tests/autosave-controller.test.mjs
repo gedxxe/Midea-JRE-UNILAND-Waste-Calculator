@@ -912,3 +912,21 @@ test('an equal workspace of another device does not confirm a queued correction'
   assert.equal(sent.baseVersion, 2);
   assert.equal(sent.periods[0].rows[0].start[0], '777');
 });
+
+test('an example without dates does not join a stored period', async (t) => {
+  const { autosave, gates, read, setDraft } = await harness(t);
+  const stored = createDraft('JRE', '2026-10-05', '2026-10-06');
+  stored.rows[0].start[0] = '200';
+  gates.periodDocument = (key) => ({ key, draft: stored, version: 4 });
+  const example = createDraft('JRE');
+  example.isExample = true;
+  example.rows[1].start[0] = '777';
+  setDraft(example);
+  autosave.changed();
+  const target = changeDraftPeriod(example, '2026-10-05', '2026-10-06');
+  await assert.rejects(
+    autosave.navigate([target], () => assert.fail('must not open'), true),
+    /DRAFT_CONFLICT/,
+  );
+  assert.equal(read().drafts.JRE.rows[1].start[0], '777');
+});
