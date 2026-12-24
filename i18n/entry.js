@@ -132,6 +132,21 @@ export const waterMessages = {
     '自2026年11月12日08:00 WIB起适用，之前的报表保持原计算。',
     'Berlaku mulai 12 November 2026, 08.00 WIB. Laporan sebelumnya tetap memakai perhitungan lama.',
   ],
+  airFlowIncomplete: [
+    'Enter both Air Compressor flow readings.',
+    '请填写起止压缩空气流量读数。',
+    'Isi kedua reading flow Air Compressor.',
+  ],
+  airFlowInvalid: [
+    'Use nonnegative readings with up to six decimal places.',
+    '请输入非负读数，最多六位小数。',
+    'Gunakan reading nonnegatif, maksimal enam angka desimal.',
+  ],
+  airFlowDecreased: [
+    'The flow reading decreased. Check the readings or a meter reset.',
+    '流量读数下降。请检查读数或仪表是否重置。',
+    'Reading flow menurun. Periksa reading atau kemungkinan reset meter.',
+  ],
   airFlowUnavailable: [
     'Air Compressor flow is unavailable.',
     '压缩空气流量不可用。',

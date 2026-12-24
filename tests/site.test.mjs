@@ -147,6 +147,12 @@ test('interface text groups never replace each other and every text is used', as
     .map((name) => fs.readFileSync(name, 'utf8'))
     .join('\n');
   const quoted = new Set([...code.matchAll(/['"`](\w+)['"`]/g)].map((match) => match[1]));
+  // ui/utilities.js shows the Water errors with the airFlow texts for the Air Compressor.
+  for (const key of ['waterIncomplete', 'waterInvalid', 'waterDecreased']) {
+    const flow = key.replace('water', 'airFlow');
+    assert.ok(quoted.has(key) && catalog[flow], flow);
+    quoted.add(flow);
+  }
   assert.deepEqual(
     keys.filter((key) => !/^(error_|signinGreeting)/.test(key) && !quoted.has(key)),
     [],
