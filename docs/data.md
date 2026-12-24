@@ -63,15 +63,15 @@ NUL and unpaired surrogates are removed where text enters the draft, because Pos
 
 When the account copy is newer (409 `DRAFT_CONFLICT`), the tab reads it and compares three copies field by field: the tab, the account and the last copy that this tab confirmed.
 
-| Case                                                    | Result                                       |
-| ------------------------------------------------------- | -------------------------------------------- |
-| Field changed only in this tab                          | Value of the tab                             |
-| Field changed only in the account                       | Value of the account                         |
-| Field changed on both sides to different values         | **Review sync**, both copies stay            |
-| A reading would move to another shift time              | **Review sync**, both copies stay            |
-| Draft not changed in this tab, or empty and never dated | Account draft, also when it has a new period |
-| Empty draft that this tab dated                         | Keeps its date                               |
-| Account draft without dates but with readings           | Never replaced                               |
+| Case                                                                                                   | Result                                       |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Field changed only in this tab                                                                         | Value of the tab                             |
+| Field changed only in the account                                                                      | Value of the account                         |
+| Field changed on both sides to different values                                                        | **Review sync**, both copies stay            |
+| A reading would move to another shift time, or its meter does not exist at the start time that is kept | **Review sync**, both copies stay            |
+| Draft not changed in this tab, or empty and never dated                                                | Account draft, also when it has a new period |
+| Empty draft that this tab dated                                                                        | Keeps its date                               |
+| Account draft without dates but with readings                                                          | Never replaced                               |
 
 Refill lists changed on both sides, an R32 unit conflict, a deleted account copy and a period without a known last copy also stop at **Review sync**. The operator chooses **Load saved draft** or **Keep this draft**. The merged copy is written in the same save, with at most three merges for one write. The cursor stays in its field. **Undo** stays available after such a merge and keeps what the merge added. When a write got no answer but was stored, the tab recognises its own copy and does not ask.
 

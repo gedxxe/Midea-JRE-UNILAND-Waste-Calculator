@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { createDraft, createWorkingHoursDraft, createNightShiftDraft } from '../engine.js';
 import { changeDraftPeriod, restoreWorkspace, STORAGE_KEY } from '../storage.js';
 import { createDraftAutosave } from '../ui/drafts.js';
-async function harness(t, { tombstone = false, journal = false, journalUnchanged = false } = {}) {
+import { createMeterConfigResolver } from '../meter-config.js';
+import { positiveMeterConfig } from './fixtures/meter-config-positive.mjs';
+async function harness(
+  t,
+  { tombstone = false, journal = false, journalUnchanged = false, options: extra = {} } = {},
+) {
   const savedGlobals = Object.fromEntries(
     ['document', 'window', 'sessionStorage', 'localStorage', 'confirm'].map((k) => [
       k,
@@ -86,6 +91,7 @@ async function harness(t, { tombstone = false, journal = false, journalUnchanged
   const writes = [],
     gates = {};
   const autosave = createDraftAutosave({
+    ...extra,
     read: () => workspace,
     apply: (w) => {
       workspace = w || structuredClone(initial);
@@ -200,6 +206,29 @@ test('two-field period changes preserve the original observation without archivi
   );
   assert.equal(writes[0].workspace.drafts.JRE.rows[0].start[0], '110');
   assert.equal(writes[0].periods[0].rows[0].end[0], '110');
+});
+
+test('a first read with an unknown meter version asks for the versions and then saves', async (t) => {
+  const { resolver } = positiveMeterConfig('JRE');
+  let known = createMeterConfigResolver();
+  const { autosave, read, cloud, reopen, advanceVersion } = await harness(t, {
+    options: {
+      lookup: (factory, version) => known.get(factory, version),
+      beforeWrite: async () => {
+        known = resolver;
+        return true;
+      },
+    },
+  });
+  // Another device saved with a version that was published after this page read the versions.
+  known = createMeterConfigResolver();
+  const next = createDraft('JRE', '2026-12-06', '2026-12-07', resolver.get('JRE', 1));
+  cloud().drafts.JRE = next;
+  advanceVersion(5);
+  reopen();
+  assert.equal(await autosave.flush(), false);
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.meterConfigVersion, 1);
 });
 
 test('Save verification recreates an active workspace after a nonzero-version tombstone', async (t) => {
@@ -888,6 +917,30 @@ test('a correction back to the last saved value replaces a write without an answ
   assert.equal(await autosave.flushAll(), true);
   assert.equal(read().drafts.JRE.rows[0].end[0], '12');
   assert.equal(cloud().drafts.JRE.rows[0].end[0], '12');
+});
+
+test('another device that saves in between does not bring an undone write back', async (t) => {
+  const { autosave, gates, read, cloud, advanceVersion } = await harness(t);
+  const type = (value) => {
+    read().drafts.JRE.rows[0].end[0] = value;
+    autosave.changed();
+  };
+  type('12');
+  assert.equal(await autosave.flushAll(), true);
+  type('');
+  gates.loseAnswer = true;
+  assert.equal(await autosave.flush(), false);
+  gates.loseAnswer = false;
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '');
+  // The other device changed the other factory only.
+  cloud().drafts.UNILAND = createDraft('UNILAND', '2026-10-03', '2026-10-04');
+  cloud().drafts.UNILAND.rows[1].start[0] = '7';
+  advanceVersion(9);
+  type('12');
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(read().drafts.JRE.rows[0].end[0], '12');
+  assert.equal(cloud().drafts.JRE.rows[0].end[0], '12');
+  assert.equal(cloud().drafts.UNILAND.rows[1].start[0], '7');
 });
 
 test('another device that changed the same reading after a lost answer is still a conflict', async (t) => {

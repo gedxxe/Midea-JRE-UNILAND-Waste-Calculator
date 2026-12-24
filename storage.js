@@ -503,6 +503,18 @@ function assertReadingTimes(result, stored, edited) {
   }
 }
 
+// The start time decides the version. A version without the meter would drop its reading.
+function assertKnownMeters(result, kept, lookup) {
+  const rows = (draft) => meterConfigForDraft(draft, lookup).document.rows;
+  const known = new Set(rows(kept).flatMap(({ meters }) => meters.map(({ id }) => id)));
+  rows(result).forEach(({ meters }, row) =>
+    meters.forEach(({ id }, i) => {
+      if (!known.has(id) && ['start', 'end'].some((side) => result.rows[row][side][i].trim()))
+        throw Error('DRAFT_CONFLICT');
+    }),
+  );
+}
+
 // Preserve stored fields that have not been explicitly edited after navigation.
 export function mergePeriodEdits(stored, seed, edited, lookup) {
   if (sameWorkspace(seed, edited)) return structuredClone(stored);
@@ -512,8 +524,12 @@ export function mergePeriodEdits(stored, seed, edited, lookup) {
     stored?.plantKey &&
     (stored.meterConfigVersion !== edited.meterConfigVersion ||
       seed.meterConfigVersion !== edited.meterConfigVersion)
-  )
-    return mergePeriodEdits(...alignVersions([stored, seed, edited], lookup));
+  ) {
+    const merged = mergePeriodEdits(...alignVersions([stored, seed, edited], lookup));
+    if (stored.startTime !== edited.startTime)
+      assertKnownMeters(merged, merged.startTime === stored.startTime ? stored : edited, lookup);
+    return merged;
+  }
   const point = [stored, seed, edited].every(
     (p) => p && typeof p.reading === 'string' && typeof p.temperature === 'string',
   );

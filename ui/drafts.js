@@ -384,7 +384,12 @@ export function createDraftAutosave({
           const mine = local[collection]?.[plant],
             theirs = remoteCopy[collection]?.[plant],
             key = periodKey(mine);
-          const known = acknowledged?.[collection]?.[plant];
+          // An unanswered write of this page may be stored below a newer write of another device.
+          const known =
+            unanswered
+              .map((copy) => copy.workspace?.[collection]?.[plant])
+              .find((draft) => periodKey(draft) && sameWorkspace(draft, theirs)) ??
+            acknowledged?.[collection]?.[plant];
           // A slot this tab did not change (or never dated and left empty) takes the
           // account copy as it is, including another device's move to a new period.
           if (
@@ -527,7 +532,10 @@ export function createDraftAutosave({
       status(dirty ? 'draftPending' : saved.workspace ? 'draftSynced' : 'draftIdle');
       return true;
     } catch {
-      if (identity === epoch) status('draftOffline');
+      if (identity !== epoch) return false;
+      status('draftOffline');
+      // The account copy may use meters that were published after this page was opened.
+      void beforeWrite();
       return false;
     }
   }
