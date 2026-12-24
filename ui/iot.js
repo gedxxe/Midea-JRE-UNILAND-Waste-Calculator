@@ -73,6 +73,7 @@ export function createIotReading({ request, opened, getUser }) {
       badge,
       transport,
       contact,
+      heard,
       date,
       capture,
       relative,
@@ -84,6 +85,7 @@ export function createIotReading({ request, opened, getUser }) {
       badge.textContent = t(
         {
           connected: 'iotConnected',
+          gateway: 'iotConnectedGateway',
           offline: 'iotOffline',
           disabled: 'iotDisabled',
           unknown: 'iotUnknown',
@@ -108,6 +110,9 @@ export function createIotReading({ request, opened, getUser }) {
           : device.last_received_at
             ? t('iotLastContact') + ': ' + date(device.last_received_at)
             : t('iotNeverReceived');
+      heard.hidden = !device.active || !device.gateway_contact_at;
+      if (!heard.hidden)
+        heard.textContent = t('iotGatewayContact', { time: date(device.gateway_contact_at) });
       if (capture && Number.isFinite(now)) {
         const age = Math.max(0, now - Date.parse(capture.dateTime));
         const minutes = Math.floor(age / 60000);
@@ -173,7 +178,8 @@ export function createIotReading({ request, opened, getUser }) {
         Number.isFinite(now) &&
         now - requested < IOT_MANUAL_TIMEOUT_SECONDS * 1000;
       hasPending ||= pending;
-      const connected = checked && iotPresence(d, now) === 'connected';
+      const presence = iotPresence(d, checked ? now : NaN);
+      const connected = presence === 'connected';
       const state = manualBusy
         ? 'requesting'
         : pending
@@ -195,7 +201,15 @@ export function createIotReading({ request, opened, getUser }) {
       );
       count.textContent = cooldown > 0 ? Math.ceil(cooldown) + 's' : '';
       read.title = t(
-        pending ? 'iotWaiting' : !checked ? 'iotUnknown' : !connected ? 'iotOffline' : 'iotReadNow',
+        pending
+          ? 'iotWaiting'
+          : !checked
+            ? 'iotUnknown'
+            : presence === 'gateway'
+              ? 'iotReadDirect'
+              : !connected
+                ? 'iotOffline'
+                : 'iotReadNow',
       );
       read.setAttribute(
         'aria-label',
@@ -548,6 +562,7 @@ export function createIotReading({ request, opened, getUser }) {
           const transport = node('span', null, 'iot-presence');
           transport.hidden = true;
           const contact = node('p', null, 'iot-meta');
+          const heard = node('p', null, 'iot-meta');
           const timestamp = d.latest_reading?.captured_at;
           const capture = timestamp && node('time', date(timestamp), 'iot-meta');
           if (capture) {
@@ -561,6 +576,7 @@ export function createIotReading({ request, opened, getUser }) {
             badge,
             transport,
             contact,
+            heard,
             date,
             capture,
             relative,
@@ -609,6 +625,7 @@ export function createIotReading({ request, opened, getUser }) {
           details.append(
             summary,
             contact,
+            heard,
             node('p', [d.device_id, d.meter_id + ' / ' + d.meter_profile].join(' · '), 'iot-meta'),
           );
           for (const [key, value] of [

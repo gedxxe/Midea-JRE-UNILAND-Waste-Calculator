@@ -22,6 +22,9 @@ import {
   secretToken,
 } from './auth.js';
 import {
+  gatewayContact,
+  gatewayContactFields,
+  gatewayContactJoin,
   gatewayEnabled,
   gatewayReady,
   listGateways,
@@ -352,11 +355,11 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
         `SELECT d.device_id,d.plant,d.meter_id,d.meter_profile,d.active,d.last_received_at,
          to_jsonb(d)->>'display_name' AS display_name, to_jsonb(d)->>'archived_at' AS archived_at,
          CASE WHEN d.owner_id=$1 THEN to_jsonb(d)->>'token_sealed' IS NOT NULL END AS credential_stored,
-         ${gateways ? transportFields + ',' : ''}
+         ${gateways ? transportFields + ',' + gatewayContactFields + ',' : ''}
          ${latestField}
          ${refreshFields}
          FROM meter_app.iot_devices d
-         ${gateways ? transportJoins : ''}
+         ${gateways ? transportJoins + ' ' + gatewayContactJoin : ''}
          ${refreshJoin}
          ${latestJoin} WHERE ${visibleIotSource} AND ($3::boolean OR to_jsonb(d)->>'archived_at' IS NULL)
          AND ($4::boolean OR d.meter_profile<>ALL($5::text[])) ORDER BY d.device_id LIMIT 100`,
@@ -382,7 +385,7 @@ export function iotReadingsHandler(database = getPool, env = process.env) {
     send(res, 200, {
       enabled: true,
       status_only: statusOnly,
-      devices: devices.map((device) => ({
+      devices: (gateways ? devices.map(gatewayContact) : devices).map((device) => ({
         ...device,
         connection_status: iotPresence(device, new Date(serverTime).getTime()),
       })),

@@ -115,6 +115,56 @@ test('an open meter panel repaints the last accepted transport on status refresh
   expect(statusPolls).toBe(2);
 });
 
+test('a card that only its Gateway hears says so, without a newer reading', async ({ page }) => {
+  await setup(page, { role: 'admin' });
+  const time = '2026-12-16T01:00:02Z';
+  const old = '2026-12-16T00:20:00Z';
+  await page.clock.install({ time: new Date(time) });
+  let heard = '2026-12-16T00:59:52Z';
+  await mockMeters(page, () => ({
+    server_time: time,
+    connection: {
+      gateway_ready: true,
+      manual_refresh_enabled: true,
+      telemetry_interval_seconds: 600,
+    },
+    devices: [
+      powerMeter('gateway-card', {
+        last_received_at: old,
+        last_transport: 'lora',
+        last_gateway_id: 'gateway_test',
+        lora_gateway_id: 'gateway_test',
+        lora_node_id: 2,
+        gateway_display_name: 'Test Gateway',
+        gateway_contact_at: heard,
+        latest_reading: {
+          captured_at: old,
+          received_at: old,
+          readings: { active_energy_kwh: '12' },
+        },
+      }),
+    ],
+  }));
+  await page.goto('/iot-power-meter-reading');
+  const card = page.locator('[data-iot-device="gateway-card"]');
+  const badge = card.locator('.iot-card-heading .iot-presence').first();
+  await expect(badge).toHaveText('Connected through Gateway');
+  await expect(badge).toHaveAttribute('data-state', 'gateway');
+  await expect(card.locator('.iot-sample .iot-presence')).toHaveText('Stale');
+  await expect(card.locator('.iot-sample time')).toHaveText('40 min. ago');
+  await expect(card.locator('.iot-read-now')).toBeDisabled();
+  await expect(card.locator('.iot-read-now')).toHaveAttribute('title', /direct Wi-Fi/);
+  await card.getByText('Device details', { exact: true }).click();
+  await expect(card.getByText(/^Last heard by the Gateway · /)).toBeVisible();
+  // The page keeps ageing the contact between two checks.
+  await page.clock.fastForward(175000);
+  await expect(badge).toHaveText('Offline');
+  heard = null;
+  await page.locator('#iot-refresh').click();
+  await expect(card).toContainText('Offline');
+  await expect(card.getByText(/^Last heard by the Gateway/)).toHaveCount(0);
+});
+
 test('an admin Gateway card shows reported diagnostics, including zero and unbound nodes', async ({
   page,
 }) => {

@@ -4152,6 +4152,48 @@ test('Gateway administration, device actions, shared transport dedup and operato
         assert.equal(shown.nodes[0].reported_fingerprint, node.device_fingerprint);
         assert.equal(shown.nodes[0].lora_credential, undefined);
         assert.equal(shown.token_hash, undefined);
+
+        // Contact through the Gateway: only for the right card, an active Gateway and a fresh sync.
+        const seen = async (status, message) => {
+          const { devices } = (await call('/api/iot-readings?status_only=1', { actor: viewer }))
+            .value;
+          const device = devices.find((item) => item.device_id === id);
+          assert.equal(device.connection_status, status, message);
+          assert.equal(device.reported_fingerprint, undefined);
+          assert.equal(device.last_received_at, null, 'contact is not a reading');
+          return device.gateway_contact_at;
+        };
+        assert.equal(await seen('unknown', 'fingerprint of another card'), null);
+        node.device_fingerprint = report.value.bindings[0].device_fingerprint;
+        const heard = (nodes) => forward({ ...sync, nodes }, bearer);
+        assert.equal((await heard([{ ...node, device_fingerprint: null }])).status, 200);
+        assert.equal(await seen('unknown', 'fingerprint not reported'), null);
+        assert.equal((await heard([node])).status, 200);
+        assert.ok(await seen('gateway'));
+        assert.equal((await heard([{ ...node, seen_age_s: 181 }])).status, 200);
+        assert.ok(await seen('unknown', 'the Gateway syncs but has not heard the node'));
+        assert.equal((await heard([{ ...node, seen_age_s: 0xffffffff }])).status, 200);
+        await seen('unknown', 'largest age');
+        assert.equal((await heard([node])).status, 200);
+        const gatewayState = (change) =>
+          db.query(`UPDATE meter_app.iot_gateways SET ${change} WHERE gateway_id=$1`, [gatewayId]);
+        await gatewayState('active=false');
+        assert.equal(await seen('unknown', 'disabled Gateway'), null);
+        await gatewayState('active=true,last_seen_at=NULL');
+        assert.equal(await seen('unknown', 'replaced Gateway key'), null);
+        assert.equal((await heard([])).status, 200);
+        await db.query(
+          `UPDATE meter_app.iot_gateway_bindings SET seen_at=seen_at-interval '3 minutes'
+           WHERE gateway_id=$1`,
+          [gatewayId],
+        );
+        assert.ok(await seen('unknown', 'no fresh report of this node'));
+        assert.equal((await heard([node])).status, 200);
+        // Read now needs a heartbeat of the node itself, which a Gateway does not forward.
+        assert.equal(
+          (await call('/api/iot-refresh', { actor: owner, body: { device_id: id } })).status,
+          409,
+        );
       },
     );
 

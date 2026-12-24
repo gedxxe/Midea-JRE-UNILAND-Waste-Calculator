@@ -143,6 +143,27 @@ test('presence uses server receipt freshness, expires at three minutes and never
   assert.equal(iotPresence(device, NaN), 'unknown');
   assert.equal(iotPresence({ ...device, active: false }, now), 'disabled');
 });
+test('a node that only the Gateway hears has its own state, never the state of a direct contact', () => {
+  const now = Date.parse('2026-11-05T02:00:00Z');
+  const old = '2026-11-05T01:00:00Z';
+  const device = {
+    active: true,
+    last_received_at: old,
+    gateway_contact_at: '2026-11-05T01:57:01Z',
+  };
+  assert.equal(iotPresence(device, now), 'gateway');
+  assert.equal(iotPresence({ ...device, last_received_at: null }, now), 'gateway');
+  assert.equal(iotPresence(device, now + 1000), 'offline');
+  assert.equal(iotPresence({ ...device, last_received_at: null }, now + 1000), 'unknown');
+  assert.equal(
+    iotPresence({ ...device, last_received_at: '2026-11-05T01:59:00Z' }, now),
+    'connected',
+  );
+  assert.equal(iotPresence({ ...device, active: false }, now), 'disabled');
+  assert.equal(iotPresence(device, NaN), 'unknown');
+  for (const gateway_contact_at of [null, undefined, 'invalid', '2026-11-05T02:00:01Z'])
+    assert.equal(iotPresence({ ...device, gateway_contact_at }, now), 'offline');
+});
 test('IoT preserves exact primary kWh and validates firmware capture windows without changing input', () => {
   const e = event(),
     copy = structuredClone(e);

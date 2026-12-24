@@ -400,6 +400,17 @@ export const catalog = {
   iotReceived: ['Received', '接收时间', 'Diterima'],
   iotLastContact: ['Last device contact', '设备最后通信', 'Kontak perangkat terakhir'],
   iotConnected: ['Connected', '已连接', 'Terhubung'],
+  iotConnectedGateway: ['Connected through Gateway', '通过网关连接', 'Terhubung melalui Gateway'],
+  iotGatewayContact: [
+    'Last heard by the Gateway · {time}',
+    '网关上次收到信号 · {time}',
+    'Terakhir terdengar oleh Gateway · {time}',
+  ],
+  iotReadDirect: [
+    'Read now needs a direct Wi-Fi connection of the device',
+    '立即读取需要设备直接通过 Wi-Fi 连接',
+    'Baca sekarang memerlukan koneksi Wi-Fi langsung dari perangkat',
+  ],
   iotOffline: ['Offline', '离线', 'Offline'],
   iotDisabled: ['Disabled', '已停用', 'Dinonaktifkan'],
   iotUnknown: ['Unverified', '未验证', 'Belum terverifikasi'],
