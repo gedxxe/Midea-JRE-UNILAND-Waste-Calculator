@@ -11,6 +11,7 @@ import {
   hasEnteredData as enteredData,
   PERIOD_BATCH_SIZE,
   WORKSPACE_COLLECTIONS,
+  workspaceDrafts,
 } from '../storage.js';
 import { $, node } from './dom.js';
 import { t, getLanguage } from '../i18n/index.js';
@@ -946,8 +947,17 @@ export function createDraftAutosave({
           periodVersions.set(key, current.version);
           navigationSeeds.delete(key);
           replacements.delete(key);
+          if (current.draft) bases.set(key, current.draft);
         }
       }
+      // The reviewed account copy is the baseline of the next merge.
+      if (useRemote) bases.clear();
+      for (const draft of workspaceDrafts(saved.workspace))
+        if (periodKey(draft)) bases.set(periodKey(draft), structuredClone(draft));
+      serverCopy = {
+        version: saved.version,
+        workspace: saved.workspace && normalized(saved.workspace),
+      };
       updateReferences(saved.records);
       previous = structuredClone(read());
       periodSequence = null;
