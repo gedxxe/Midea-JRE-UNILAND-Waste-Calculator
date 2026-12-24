@@ -89,6 +89,6 @@ for (const file of PUBLIC_FILES) {
   }
 }
 // Limits everything the browser can download. Review what grew before raising it.
-assert.ok(size < 1678470, `Static assets grew to ${size} bytes; review the footprint.`);
+assert.ok(size < 1678609, `Static assets grew to ${size} bytes; review the footprint.`);
 for (const file of RUNTIME_FILES) await readFile(resolve(root, file));
 console.log(`Source checks passed. Public assets: ${size} bytes; version ${pkg.version}.`);

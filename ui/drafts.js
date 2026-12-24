@@ -741,7 +741,10 @@ export function createDraftAutosave({
             !navigationSeeds.has(key)
           ) {
             const seed = structuredClone(
-              bases.get(key) || previous?.[collection]?.[plant] || emptyPeriodBaseline(next),
+              bases.get(key) ||
+                // Another period is no baseline for this one.
+                [previous?.[collection]?.[plant]].find((draft) => periodKey(draft) === key) ||
+                emptyPeriodBaseline(next),
             );
             for (const field of ['startDate', 'endDate', 'startTime', 'endTime'])
               if (field in next) seed[field] = next[field];
