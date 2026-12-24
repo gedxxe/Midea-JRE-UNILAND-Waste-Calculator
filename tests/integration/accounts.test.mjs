@@ -3897,6 +3897,117 @@ test('working graph reads resolve nested dates from owner-scoped raw readings wi
   assert.deepEqual(await read(), before);
 });
 
+test('one event sent over Wi-Fi and a Gateway at the same time is stored once, also after a lost commit answer', async () => {
+  const owner = await login(await seed('admin'));
+  const [id, gateway] = ['race-' + randomUUID(), 'race-gw-' + randomUUID()];
+  const [key, bearer] = ['d'.repeat(43), 'g'.repeat(43)];
+  await addDevice(id, owner, key);
+  await db.query(
+    'INSERT INTO meter_app.iot_gateways(gateway_id,owner_id,token_hash,token_sealed) VALUES($1,$2,$3,$4)',
+    [gateway, owner.id, tokenHash(bearer), 'v1.' + 'a'.repeat(100)],
+  );
+  await db.query(
+    `INSERT INTO meter_app.iot_gateway_bindings(gateway_id,lora_node_id,device_id,owner_id,lora_credential)
+     VALUES($1,2,$2,$3,$4)`,
+    [gateway, id, owner.id, 'v1.' + 'a'.repeat(100)],
+  );
+  // A pause after the search for the event gives the other request time to store it.
+  let slow = false;
+  let lose = false;
+  const pool = {
+    query: (...args) => runtime.query(...args),
+    async connect() {
+      const client = await runtime.connect();
+      return {
+        async query(sql, params) {
+          const result = await client.query(sql, params);
+          if (slow && sql.startsWith('SELECT payload_hash'))
+            await new Promise((resolve) => setTimeout(resolve, 60));
+          if (lose && sql === 'COMMIT') throw new Error('connection lost');
+          return result;
+        },
+        release: () => client.release(),
+      };
+    },
+  };
+  const live = { ...env, IOT_GATEWAY_ENABLED: '1' };
+  const wifi = iotIngestHandler(() => pool, live);
+  const lora = iotGatewayHandler(() => pool, live);
+  const post = async (handler, headers, body) => {
+    const res = { setHeader() {}, end: (text) => (res.value = JSON.parse(text)) };
+    await handler(
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      },
+      res,
+    );
+    return { status: res.statusCode, value: res.value };
+  };
+  const send = [
+    (event) => post(wifi, { 'x-device-id': id, authorization: 'Bearer ' + key }, event),
+    (event) =>
+      post(
+        lora,
+        { 'x-gateway-id': gateway, authorization: 'Bearer ' + bearer },
+        { action: 'ingest', lora_node_id: 2, event },
+      ),
+  ];
+  const event = (name, energy = '10.5') => ({
+    schema_version: 1,
+    event_id: name,
+    device_id: id,
+    meter_id: 'meter_1',
+    meter_profile: 'fort',
+    event_type: 'telemetry',
+    captured_at: '2025-12-31T17:00:00Z',
+    quality: 'valid',
+    readings: { active_energy_kwh: energy },
+  });
+  slow = true;
+  for (let round = 0; round < 4; round++) {
+    const name = 'race_' + round;
+    const answers = await Promise.all([
+      send[round % 2](event(name)),
+      send[1 - (round % 2)](event(name)),
+      send[round % 2](event(name, '99')),
+    ]);
+    const stored = await dbRows(
+      'SELECT payload FROM meter_app.iot_readings WHERE device_id=$1 AND event_id=$2',
+      [id, name],
+    );
+    assert.equal(stored.length, 1);
+    const first = stored[0].payload.readings.active_energy_kwh === '10.5';
+    assert.deepEqual(
+      answers.map(({ status }) => status).sort(),
+      first ? [200, 201, 409] : [201, 409, 409],
+    );
+    for (const { status, value } of answers)
+      if (status === 409) assert.equal(value.error, 'EVENT_CONFLICT');
+  }
+  slow = false;
+  const log = console.error;
+  for (const [index, request] of send.entries()) {
+    const name = 'lost_' + index;
+    lose = true;
+    console.error = () => {};
+    try {
+      assert.equal((await request(event(name))).status, 503);
+    } finally {
+      lose = false;
+      console.error = log;
+    }
+    assert.deepEqual(await request(event(name)), {
+      status: 200,
+      value: { event_id: name, duplicate: true },
+    });
+  }
+  await db.query('DELETE FROM meter_app.iot_readings WHERE device_id=$1', [id]);
+  await db.query('DELETE FROM meter_app.iot_devices WHERE device_id=$1', [id]);
+  await db.query('DELETE FROM meter_app.iot_gateways WHERE gateway_id=$1', [gateway]);
+});
+
 test('Gateway administration, device actions, shared transport dedup and operator visibility', async (t) => {
   const owner = await login(await seed('admin'));
   const stranger = await login(await seed('admin'));
