@@ -624,3 +624,17 @@ test('a restored backup does not blank unsent readings of a period that is not o
   assert.deepEqual(fillRestoredPeriods(active, [typed, other], []), [other]);
   expected(active.drafts.JRE);
 });
+
+test('a restored backup never moves a reading to another shift time', () => {
+  const collection = (create) => ({ JRE: create('JRE'), UNILAND: create('UNILAND') });
+  const workspace = {
+    drafts: collection(createDraft),
+    workingHours: collection(createWorkingHoursDraft),
+    nightShifts: collection(createNightShiftDraft),
+  };
+  const waiting = createWorkingHoursDraft('JRE', '2026-12-01', '08:00', '16:00');
+  waiting.rows[1].end[0] = '777';
+  const backup = createWorkingHoursDraft('JRE', '2026-12-01', '08:00', '17:00');
+  backup.rows[0].end[0] = '500';
+  assert.throws(() => fillRestoredPeriods(workspace, [waiting], [backup]), /shiftConflict/);
+});

@@ -682,6 +682,9 @@ export function fillRestoredPeriods(workspace, waiting, restored, lookup) {
   const fill = (draft) => {
     const old = held.get(periodKey(draft));
     if (!old) return draft;
+    // The dates name the period, not its times. Readings must not move to another time.
+    if (old.startTime !== draft.startTime || old.endTime !== draft.endTime)
+      throw Error('shiftConflict');
     const [before, blank, now] = alignVersions(
       [old, emptyPeriodBaseline(draft, lookup), draft],
       lookup,
