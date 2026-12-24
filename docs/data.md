@@ -89,7 +89,7 @@ Two other answers stop a save: `DRAFT_FORMAT_CHANGED` (an older page would drop 
 
 **Draft backup and restore** in the sync menu writes a JSON file (`midea-energy-draft-backup`, version 5, up to 2 MiB) with all modes, both factories, incomplete work and waiting periods. It has no session and no link to a report. Only the same account can restore it. It contains readings: keep it private.
 
-A restore checks the whole file before it changes anything, then uses the normal autosave. **Undo** brings the previous workspace back. Versions 1 to 4 (up to 256 KiB) can still be read; parts that they do not have stay as they are. A file with two values for one shared reading is refused.
+A restore checks the whole file before it changes anything, then uses the normal autosave. When the account already holds a restored period, blank fields are filled; different values for one reading open the conflict choice. **Undo** brings the previous workspace back. Versions 1 to 4 (up to 256 KiB) can still be read; parts that they do not have stay as they are. A file with two values for one shared reading is refused.
 
 This file is not a database backup. For that see [deployment](deployment.md).
 

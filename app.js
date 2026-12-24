@@ -27,6 +27,7 @@ import {
   shareElectricityEdits,
   electricityConflicts,
   columnEdits,
+  valueAt,
 } from './observations.js';
 import {
   isWorkingHours,
@@ -707,7 +708,12 @@ const accounts = createAccounts({
     reportFollowsMode = true;
     setCurrent(draft);
     autosave.authorizeRestore(draft);
-    changed(false, columnEdits(current(), undefined, undefined, lookupMeterConfig));
+    // A blank cell must not clear the same reading in another period.
+    const edits = columnEdits(draft, undefined, undefined, lookupMeterConfig);
+    changed(
+      false,
+      edits.filter((edit) => valueAt(draft, edit, edit.side).trim()),
+    );
     mountPlant();
   },
 });
