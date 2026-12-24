@@ -8,7 +8,9 @@ import { createLocalServer } from '../scripts/local-server.mjs';
 import { once } from 'node:events';
 import { get } from 'node:http';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { migrate } from '../scripts/migrations.mjs';
 import { createTimeService, timeLog } from '../server/ntp.js';
 import { createDraft } from '../engine.js';
@@ -114,6 +116,29 @@ test('the build hash and the secret scan cover every server file and migration',
     for (const name of await readdir(folder))
       if (!known.has(folder + '/' + name)) missing.push(folder + '/' + name);
   assert.deepEqual(missing, []);
+});
+
+test('the built site keeps the files of its start and lets a browser check them again', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'meter-dist-'));
+  await writeFile(join(dist, 'app.js'), 'first build');
+  const server = createLocalServer({ built: true, dist });
+  await writeFile(join(dist, 'app.js'), 'second build');
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/app.js';
+    const first = await fetch(url);
+    assert.equal(await first.text(), 'first build');
+    assert.equal(first.headers.get('cache-control'), 'no-cache');
+    const again = (tag) => fetch(url, { headers: { 'If-None-Match': tag } });
+    const same = await again(first.headers.get('etag'));
+    assert.deepEqual([same.status, await same.text()], [304, '']);
+    const other = await again('"older"');
+    assert.deepEqual([other.status, await other.text()], [200, 'first build']);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(dist, { recursive: true });
+  }
 });
 
 test('start rejects non-loopback binds without an explicit application origin', () => {

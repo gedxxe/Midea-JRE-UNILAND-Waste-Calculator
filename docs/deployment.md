@@ -56,6 +56,7 @@ npm start
 ```
 
 - Put a proxy with HTTPS (Caddy, nginx, IIS) before the Node port and keep that port private. The proxy passes host and scheme and adds the client address as the last entry of `X-Forwarded-For`.
+- The server reads `dist` once at the start. A build changes nothing for open pages until the restart, and a browser never mixes files of two versions. For an update, build first, apply the migrations, then restart.
 - On a serverless platform, publish `dist`, run `api/` and copy the rewrites and headers of [vercel.json](../vercel.json).
 - The certificate must name the host or IP address that clients use. For a private CA, install its long-lived root on every browser, Client and Gateway; then a renewed certificate needs no visit to the devices. Keep TLS verification on. PostgreSQL has its own certificate settings.
 - USB commands for a private address or CA: `website-endpoint` on the Client ([manual](https://github.com/gedxxe/esp32-modbus-energy/blob/main/docs/MANUAL.md#private-website-endpoint)), `website-ca` and `wifi-enterprise` on the Gateway ([manual](https://github.com/gedxxe/esp32-modbus-energy-gateway/blob/main/docs/MANUAL.md#adaptive-gateway-uplink)).
