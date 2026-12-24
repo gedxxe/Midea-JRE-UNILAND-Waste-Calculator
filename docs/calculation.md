@@ -306,7 +306,7 @@ A missing part makes the group `-`.
 
 ## Raw text
 
-**Copy raw readings** copies one column without any calculation, also from an incomplete period. Scope: all readings (default) or electricity only. The full copy has these sections in this order: electricity, `Selected observation:`, T1 to T4, `Gas readings:`, Water, Air Compressor flow, `Refill observations for`, `Manual period totals for`, `Notes:`. The public blank template has `____` in place of values and no equipment notes.
+**Export Raw Table Data** copies one column without any calculation, also from an incomplete period. Under **Include** choose all readings (default) or electricity only. The full copy has these sections in this order: electricity, `Selected observation:`, T1 to T4, `Gas readings:`, Water, Air Compressor flow, `Refill observations for`, `Manual period totals for`, `Notes:`. The public blank template has `____` in place of values and no equipment notes.
 
 Import rules:
 

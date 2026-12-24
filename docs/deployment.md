@@ -4,7 +4,7 @@ The site needs Node.js 22, PostgreSQL and one HTTPS origin. The built files and 
 
 ## Environment variables
 
-Set values in the host environment or a private file. Never put secrets into Git, a build or a log. Development and production have separate databases, accounts and secrets. [.env.example](../.env.example) is a start; the flags for gas and meter configuration and `WEB_ANALYTICS` are listed only here.
+Set values in the host environment or a private file. Never put secrets into Git, a build or a log. Development and production have separate databases, accounts and secrets. [.env.example](../.env.example) is the template.
 
 ### Required
 

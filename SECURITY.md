@@ -10,7 +10,7 @@ Write privately to the repository owner, or use GitHub private vulnerability rep
 
 - Passwords have 15 to 128 characters and are stored as salted Argon2id (19 MiB, two iterations, one lane). Initial and reset passwords are random and must be changed before any other use.
 - A session token has 256 random bits. The database stores only its SHA-256 hash. The cookie is HttpOnly and SameSite=Strict, and Secure with the `__Host-` prefix on HTTPS. It expires after eight hours. A password change, a reset or a disabled account ends the sessions.
-- Every request checks session, role and ownership on the server. A report ID or a user ID in the request gives no access. Admins manage operator accounts and cannot read their reports.
+- Every request for accounts, readings, reports, graphs and devices checks session, role and ownership on the server. Without a session only the sign-in, the time and the published meter configuration without notes are available. A report ID or a user ID in the request gives no access. Admins manage operator accounts and cannot read their reports.
 - The `X-Meter-User` header stops a stale tab from saving under another account. It is a consistency check, not authentication.
 
 ## Requests
@@ -27,8 +27,11 @@ Write privately to the repository owner, or use GitHub private vulnerability rep
 | Graph reads                               | 120   |
 | Draft saves                               | 180   |
 | Report requests that change data          | 120   |
-| Admin changes                             | 40    |
+| Admin changes per account                 | 40    |
+| **Read now** requests                     | 300   |
+| Requests of an open gas page              | 3000  |
 
+- The limits of the meter configuration are in [its document](docs/meter-configuration.md#requests), those of device uploads in the [IoT document](docs/iot.md#upload-interface).
 - Permanent deletion of a meter card and publication of a meter configuration ask for the password again. Five failed attempts lock them for the rest of the 15-minute window.
 - Meters and Gateways use their own bearer keys, never cookies. Only the hash checks an upload. A stored copy for a new download is sealed with AES-256-GCM. [Device keys](docs/iot.md#keys-and-files).
 
@@ -43,7 +46,7 @@ Write privately to the repository owner, or use GitHub private vulnerability rep
 
 - Development and production have separate databases, accounts and secrets. The server uses the restricted role `meter_app_runtime`; migrations and recovery use the maintenance connection.
 - Never commit `DATABASE_URL`, `AUTH_SECRET`, device keys, password files, private headers, backups or readings. Replace a credential that appeared in an issue, chat, screenshot or log.
-- API logs hold the request ID, status and a fixed code. They never hold bodies, cookies, passwords, SQL, raw errors or readings. Account and device actions are written to `meter_app.audit_events`.
+- The API logs server errors (status 500 and above) with request ID, status and a fixed code, and the result of the time request. The logs never hold bodies, cookies, passwords, SQL, raw errors or readings. Account and device actions are written to `meter_app.audit_events`.
 - `/build-info.json` publishes version, commit, build time, source hash and the local-change flag.
 - NTP is not authenticated. Do not use it for machine control or as a trusted audit clock. Database times come from the database server.
 - Vercel Web Analytics counts root page views on Vercel production only and never gets account or reading data. [Analytics](docs/architecture.md#analytics).
