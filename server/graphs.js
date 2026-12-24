@@ -78,7 +78,10 @@ function* recordedDailyRows(rows, plant, start, endDate, catalog) {
   const result = [...rows];
   const calculated = new Map();
   const valuesFor = (row) => {
-    if (!calculated.has(row)) calculated.set(row, graphValues(row.snapshot, plant));
+    if (!calculated.has(row)) {
+      const config = catalogLookup(catalog)(plant, row.snapshot.meterConfigVersion ?? 0);
+      calculated.set(row, graphValues(row.snapshot, plant, { config }));
+    }
     return calculated.get(row);
   };
   const measured = (row) => measuredKeys(plant, valuesFor(row), row.start_date);

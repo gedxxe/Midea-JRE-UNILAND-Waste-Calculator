@@ -16,6 +16,7 @@ import {
   graphYAxis,
 } from '../graph-schema.js';
 import { reportSnapshot } from '../server/report-data.js';
+import { positiveMeterConfig } from './fixtures/meter-config-positive.mjs';
 import { electricityConflicts, seedElectricity, utilityConflicts } from '../observations.js';
 import { graphsHandler, workingDailyRows } from '../server/graphs.js';
 import { sessionCookie } from '../server/auth.js';
@@ -884,4 +885,31 @@ test('a long graph request lets other requests run in between and gives the same
   running = false;
   assert.deepEqual(answer.records, JSON.parse(JSON.stringify(expected)));
   assert.ok(turns >= 3, turns + ' turns');
+});
+
+test('a longer period before a new meter version and a day after it stay in one graph', () => {
+  const { resolver } = positiveMeterConfig('JRE');
+  const config = resolver.get('JRE', 1);
+  const row = (id, draft, version) => {
+    draft.rows[version ? 1 : 0].start[0] = '100';
+    draft.rows[version ? 1 : 0].end[0] = '130';
+    const snapshot = reportSnapshot(draft, { allowPartial: true, config: version });
+    if (version) snapshot.meterConfigVersion = 1;
+    const { startDate: start_date, endDate: end_date } = draft;
+    return { id, revision: 1, start_date, end_date, autosaved: true, snapshot };
+  };
+  const rows = [
+    row('long', createDraft('JRE', '2026-12-02', '2026-12-04')),
+    row('new', createDraft('JRE', '2026-12-05', '2026-12-06', config), config),
+  ];
+  const catalog = { resolver };
+  const working = workingDailyRows(rows, 'JRE', '2026-12-01', '2026-12-31', [], catalog);
+  const records = graphRecords(working, 'JRE', [], { lookup: resolver.get });
+  assert.deepEqual(
+    records.map((record) => [record.id, record.values['JRE:r0']]),
+    [
+      ['long', 30],
+      ['new', 30],
+    ],
+  );
 });

@@ -2,6 +2,13 @@
 
 Dates use Asia/Jakarta. Tags are never moved. Alpha versions are not stable releases. Entries up to v0.13.6 are shortened here; their full text is in `CHANGELOG.md` of commit `76ed0e4`.
 
+## v0.13.16-alpha - 2026-12-25
+
+The random test now runs against the real server and PostgreSQL, with import, Historian, backup and restore. Two more defects are corrected:
+
+- JRE graphs failed for the whole range when it held a combined period, for example a weekend, from before 5 December 2026 together with a day of the new meter configuration. Stored readings were not affected.
+- A shared T0 reading of another device could stay blank on the page, and be saved blank for After production, while Night shift kept it.
+
 ## v0.13.15-alpha - 2026-12-25
 
 The random test of the autosave now also uses versions of the meter configuration. Three more defects are corrected, older than v0.13.12-alpha:
