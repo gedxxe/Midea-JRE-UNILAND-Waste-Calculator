@@ -1977,6 +1977,20 @@ test('malformed HTTP bodies, duplicate cookies and browser cross-site metadata c
     assert.equal((await call(path, { actor: operator, method: 'PUT' })).status, 405);
 });
 
+test('a database connection that ends inside a transaction fails that request only', async () => {
+  // Without a listener for errors of clients in use, this ends the process and all its requests.
+  await assert.rejects(
+    transaction(runtime, async (client) => {
+      const { pid } = (await client.query('SELECT pg_backend_pid() AS pid')).rows[0];
+      const lost = new Promise((resolve) => client.once('end', resolve));
+      await db.query('SELECT pg_terminate_backend($1)', [pid]);
+      await lost;
+      await client.query('SELECT 1');
+    }),
+  );
+  assert.equal((await runtime.query('SELECT 1 AS value')).rows[0].value, 1);
+});
+
 test('login throttling persists across handler instances and canonical username variations', async () => {
   const probe = await seed();
   const key = rateKey('login:user:' + probe.name, env);

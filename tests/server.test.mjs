@@ -13,7 +13,7 @@ import {
 import { appOrigin, checkOrigin } from '../server/http.js';
 import { reportSnapshot } from '../server/report-data.js';
 import { exampleDraft } from '../examples.js';
-import { createPool } from '../server/db.js';
+import { createPool, transaction } from '../server/db.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -118,6 +118,23 @@ test('only an opted-in loopback peer can supply the last forwarded address', () 
     assert.equal(clientAddress(req('127.0.0.1', forwarded), env), 'unknown');
   assert.equal(clientAddress(req('invalid', chain), env), 'unknown');
   assert.equal(clientAddress(req('127.0.0.1', chain), { ...env, VERCEL: '1' }), '203.0.113.10');
+});
+
+test('a transaction destroys a connection that cannot roll back and keeps the first error', async () => {
+  for (const answers of [true, false]) {
+    let released;
+    const client = {
+      query: async (sql) => {
+        if (sql === 'ROLLBACK' && !answers) throw new Error('Query read timeout');
+      },
+      release: (destroy) => (released = destroy),
+    };
+    const run = async () => {
+      throw new Error('first');
+    };
+    await assert.rejects(transaction({ connect: async () => client }, run), /^Error: first$/);
+    assert.equal(released, !answers);
+  }
 });
 
 test('database TLS verifies remote peers and requires explicit consent for plaintext off loopback', async () => {
