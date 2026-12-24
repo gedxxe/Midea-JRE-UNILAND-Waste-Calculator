@@ -1614,3 +1614,49 @@ for (const role of ['admin', 'operator']) {
     }
   });
 }
+
+test('a failed autosave says Offline, windows have names, and Manage accounts returns the focus', async ({
+  page,
+}) => {
+  await setup(page, { role: 'admin' });
+  await page.goto('/app');
+  await expect(page.locator('#save-status')).toHaveText(/ready|saved/i);
+  for (const id of ['history-dialog', 'import-dialog', 'users-dialog']) {
+    const title = await page.locator('#' + id).getAttribute('aria-labelledby');
+    await expect(page.locator(`#${id} h2#${title}`)).toHaveCount(1);
+  }
+  const summary = page.locator('#account-session > summary');
+  await summary.click();
+  await page.locator('#open-users').click();
+  await expect(page.locator('#users-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#users-dialog')).toBeHidden();
+  await expect(summary).toBeFocused();
+  await page.route('**/api/drafts', (route) =>
+    route.fulfill({ status: 503, json: { error: 'SERVICE_UNAVAILABLE' } }),
+  );
+  await page.locator('.meter-input').first().fill('10');
+  await page.locator('#save-report').click();
+  await expect(page.locator('#sync-pill-text')).toHaveText('Offline');
+});
+
+test('every meter row is printed, and the shift button stays inside a narrow page', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/app');
+  await expect(page.locator('#meter-table')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  expect(
+    await page
+      .locator('.table-scroll')
+      .first()
+      .evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  await page.emulateMedia({ media: null });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.locator('#language-select').selectOption('id');
+  await page.locator('#reading-mode').selectOption('workingHours');
+  const box = await page.locator('#work-copy-morning').boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+});

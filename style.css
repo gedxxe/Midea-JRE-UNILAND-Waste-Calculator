@@ -288,6 +288,7 @@ a {
   background: none;
   border: 0;
   padding: 7px 5px;
+  min-height: 24px;
   color: var(--teal);
   font-size: 14px;
   font-weight: 550;
@@ -1922,6 +1923,9 @@ html[data-graph-motion='off'] .graph-enter {
 .work-period .graph-toolbar label {
   flex: 1 1 10rem;
 }
+.work-period .button {
+  white-space: normal;
+}
 .work-period input {
   color: #111;
   font-size: 1.1rem;
@@ -2624,4 +2628,12 @@ html[data-graph-motion='off'] .graph-view-switch button {
 }
 .result-column:has(#report-view option[value='worksheet']:checked) {
   position: static;
+}
+
+/* On paper nothing scrolls: print every meter row. */
+@media print {
+  .table-scroll {
+    max-height: none;
+    overflow: visible;
+  }
 }

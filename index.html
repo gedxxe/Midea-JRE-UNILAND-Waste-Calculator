@@ -1329,9 +1329,9 @@
           <p data-i18n="graphSmoothHint"></p>
         </details>
       </dialog>
-      <dialog id="history-dialog" class="page-view">
+      <dialog id="history-dialog" class="page-view" aria-labelledby="history-title">
         <div class="dialog-heading">
-          <h2 data-i18n="history">Historian</h2>
+          <h2 id="history-title" data-i18n="history">Historian</h2>
           <button class="page-back" type="button" data-close-dialog="history-dialog">
             <span class="page-back-arrow" aria-hidden="true">←</span
             ><span data-i18n="backToDaily">Daily report</span>
@@ -1518,10 +1518,10 @@
         Copy raw data
       </button>
     </dialog>
-    <dialog id="import-dialog">
+    <dialog id="import-dialog" aria-labelledby="import-title">
       <form method="dialog">
         <div class="dialog-heading">
-          <h2 data-i18n="importTitle">Import readings from text</h2>
+          <h2 id="import-title" data-i18n="importTitle">Import readings from text</h2>
           <button
             class="text-button"
             aria-label="Close"
@@ -1566,9 +1566,9 @@
         Apply readings
       </button>
     </dialog>
-    <dialog id="users-dialog">
+    <dialog id="users-dialog" aria-labelledby="users-title">
       <div class="dialog-heading">
-        <h2 data-i18n="manageUsers">Manage accounts</h2>
+        <h2 id="users-title" data-i18n="manageUsers">Manage accounts</h2>
         <button class="text-button" data-close-dialog="users-dialog" data-i18n="close">
           Close
         </button>
