@@ -12,6 +12,7 @@ import {
   MAX_BACKUP_BYTES,
   sameWorkspace,
   undoWorkspace,
+  restorePeriodDraft,
 } from '../storage.js';
 import {
   createDraft,
@@ -578,4 +579,13 @@ test('Undo is not possible when later readings of the new period cannot get thei
   const typed = structuredClone(undated);
   typed.drafts.JRE.rows[1].start[0] = '5';
   assert.equal(undoWorkspace(before, undated, typed).changed, false);
+});
+
+test('characters that the database cannot store leave a restored draft, other text stays', () => {
+  const draft = createDraft('JRE', '2026-10-05', '2026-10-06');
+  draft.utilities[0].note = 'a\0b\ud83d c \ud83d\ude00 \udc00 \u4e2d\ufffd\\u0000';
+  assert.equal(
+    restorePeriodDraft(draft).utilities[0].note,
+    'ab c \ud83d\ude00  \u4e2d\ufffd\\u0000',
+  );
 });

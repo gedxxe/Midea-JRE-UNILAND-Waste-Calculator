@@ -42,6 +42,10 @@ import { beforeMeterReporting } from './schema.js';
 
 export const STORAGE_KEY = 'midea_energy_draft_v4';
 
+// PostgreSQL cannot store NUL or half of a surrogate pair. One such character in a note would
+// stop every save of the account.
+export const storableText = (text) => text.replace(/[\0\uD800-\uDFFF]/gu, '');
+
 // JSONB may reorder object keys. Arrays and every stored value remain significant.
 export function sameWorkspace(left, right) {
   const canonical = (input) =>
@@ -181,7 +185,9 @@ export function useDailyMorning(work, daily, lookup) {
   return next;
 }
 export function restoreDrafts(raw, lookup) {
-  const saved = JSON.parse(raw);
+  const saved = JSON.parse(raw, (_, value) =>
+    typeof value === 'string' ? storableText(value) : value,
+  );
   if (saved.version !== 4) throw new Error('Draft version does not match.');
   const result = {};
   for (const plant of ['JRE', 'UNILAND']) {

@@ -11,6 +11,7 @@ import {
   queueDepartedPeriods,
   undoWorkspace,
   hasEnteredData,
+  storableText,
 } from './storage.js';
 import { createIotReading } from './ui/iot.js';
 import { initPageViews, createNavigation, showBuildInfo } from './ui/navigation.js';
@@ -1688,6 +1689,15 @@ $('undo-change').addEventListener('click', () => {
   mountPlant();
   changed();
 });
+document.addEventListener(
+  'input',
+  ({ target }) => {
+    if (!target.closest?.('#report-workspace, #import-dialog')) return;
+    const text = storableText(target.value ?? '');
+    if (text !== (target.value ?? '')) target.value = text;
+  },
+  true,
+);
 window.addEventListener('beforeunload', (event) => {
   if (dirty || autosave?.pending() || hasPendingDate()) {
     event.preventDefault();
