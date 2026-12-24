@@ -1156,3 +1156,27 @@ test('a date change does not replace undated readings that a merge brought while
   assert.equal(cloud().drafts.JRE.rows[0].start[0], '10007');
   assert.equal(done, false);
 });
+
+test('a merge does not leave out a shared reading that only the neighbouring period shows', async (t) => {
+  const { autosave, read, cloud, advanceVersion } = await harness(t);
+  const day = createWorkingHoursDraft('JRE', '2026-10-05'),
+    night = createNightShiftDraft('JRE', '2026-10-05'),
+    counters = (side, value) =>
+      Array.from({ length: 4 }, (_, i) => ({ start: '', end: '', ...(!i && { [side]: value }) }));
+  read().workingHours.JRE = structuredClone(day);
+  read().nightShifts.JRE = structuredClone(night);
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  // Another device saves T0 at the time where both periods meet.
+  cloud().workingHours.JRE.additionalReadings = counters('end', '101');
+  cloud().nightShifts.JRE.additionalReadings = counters('start', '101');
+  advanceVersion(9);
+  // This page has read only the stored Night Shift and then enters another meter.
+  read().nightShifts.JRE.additionalReadings = counters('start', '101');
+  read().workingHours.JRE.rows[0].end[0] = '102';
+  autosave.changed();
+  assert.equal(await autosave.flushAll(), true);
+  assert.equal(cloud().workingHours.JRE.rows[0].end[0], '102');
+  assert.equal(cloud().nightShifts.JRE.additionalReadings[0].start, '101');
+  assert.equal(cloud().workingHours.JRE.additionalReadings?.[0].end, '101');
+});

@@ -438,7 +438,8 @@ export function createDraftAutosave({
       const key = periodKey(draft);
       if (key && bases.has(key)) seeds.push([key, bases.get(key)]);
     }
-    if (!sameWorkspace(merged, local)) {
+    // Compared with the page itself: normalizing a copy can fill a shared reading the page lacks.
+    if (!sameWorkspace({ ...merged, reportLinks: read().reportLinks }, read())) {
       apply({ ...merged, reportLinks: read().reportLinks }, { merged: true });
       previous = structuredClone(read());
       periodSequence = null;
